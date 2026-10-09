@@ -19,7 +19,7 @@ C
 /usr/sbin/nginx -p $D -c $D/n.conf -e $D/logs/e.log || { cat $D/logs/e.log; exit 3; }
 sleep 0.5
 IPJS="$IPJS" python3 - <<'PY'
-import ipaddress, json, os, random, subprocess, urllib.request, sys
+import ipaddress, json, random, subprocess, urllib.request, sys
 random.seed(7)
 def ask(a):
     r = urllib.request.Request("http://127.0.0.1:18081/", headers={"X-Test": a})
@@ -41,6 +41,7 @@ throttler = json.loads(subprocess.run(["node", "-e", js], input=json.dumps(cases
 def nginx_spelling(t):
     if not t.endswith("/64"): return t
     return ":".join(format(int(g, 16), "x") for g in ipaddress.IPv6Address(t[:-3]).exploded.split(":")[:4])
+assert len(throttler) == len(cases), (len(throttler), len(cases))
 bad = 0; seen = set(); want_classes = set()
 for a, t in zip(cases, throttler):
     ra, key = ask(a)

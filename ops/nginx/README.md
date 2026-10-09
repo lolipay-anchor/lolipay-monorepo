@@ -32,10 +32,11 @@ for `::ffff:`, `::1` alone, /64 for the rest of IPv6). The map parses the text o
 `$remote_addr`, so `ops/host/nginx/test-client-key.sh` runs it in a throwaway nginx and
 compares each key with what that `normalizeIp` returns for the same address, called from
 `services/coordinator/node_modules`; it must print `mismatches=0` and exit 0 after any edit to
-the map, or after the throttler is upgraded. The zone was renamed from `lolipay_auth` on 2026-10-09 because nginx refuses,
-on reload, to change the key of an existing zone (`[emerg] limit_req "lolipay_auth" uses the
-"$lolipay_client_key" key while previously it used the "$binary_remote_addr" key`); `nginx -t`
-does not catch that, and `systemctl reload` still exits 0, so the error log is the only witness.
+the map, or after the throttler is upgraded. The zone was renamed from `lolipay_auth` on
+2026-10-09 because nginx refuses, on reload, to change the key of an existing zone (`[emerg]
+limit_req "lolipay_auth" uses the "$lolipay_client_key" key while previously it used the
+"$binary_remote_addr" key`); `nginx -t` does not catch that, and `systemctl reload` still exits
+0, so the error log is the only witness.
 
 **It is deliberately far above the application's own limit in rate, and that is the point.**
 The coordinator already throttles per IP — 120/min on `/auth`, 30/min on

@@ -1,7 +1,8 @@
 # Host configuration
 
-The serving layer — eight nginx sites, `nginx.conf`, the websocket upgrade map and the systemd
-units — lived only on the VPS and in no repository. Losing the machine meant rebuilding it from
+The serving layer — eight nginx sites, `nginx.conf`, the websocket upgrade map, the Cloudflare
+real-IP include `cloudflare-realip.conf` and the systemd units — lived only on the VPS and in no
+repository. Losing the machine meant rebuilding it from
 memory. These are copies, kept here so that is no longer true.
 
 **They are a record, not the source of truth.** Nothing deploys from this directory. If you
@@ -27,12 +28,17 @@ done
 for s in $(ls /etc/nginx/sites-enabled); do
   [ -e "ops/host/nginx/sites-available/$s" ] || echo "no copy of site $s"
 done
+for c in $(ls /etc/nginx/conf.d); do
+  [ -e "ops/host/nginx/conf.d/$c" ] || echo "no copy of conf.d $c"
+done
 for u in $(ls /etc/systemd/system | grep -F lolipay); do
   [ -e "ops/host/systemd/$u" ] || [ -e "ops/backup/$u" ] || echo "no copy of unit $u"
 done
 ```
 
-Every `cmp` must say `identical`, the site loop must print nothing, and the unit loop must name
+Every `cmp` must say `identical`, the site and `conf.d` loops must print nothing — the `cmp` loops
+only compare the copies that exist here, so a file added on the host and never copied back is
+caught by these two alone — and the unit loop must name
 exactly the four probe units below and nothing else. On 2026-09-30 that is what the block prints:
 13 `identical` lines — 7 sites, `nginx.conf`, the upgrade map and the 4 units tracked here — and
 four `no copy of unit` lines: `lolipay-heartbeat.service`, `lolipay-heartbeat.timer`,
@@ -102,9 +108,33 @@ Cloudflare's HTTP request headers reference says a cross-zone Worker subrequest 
 own log line or rate-limit key; pointing another zone's Host or SNI at this origin is an
 Enterprise-only override, and a name that is not ours is refused by `lolipay-default` anyway. The
 `403` added nothing to those, and it refused every wallet hosted on a Worker on `stellar.toml`,
-SEP-10 and SEP-24, which an anchor cannot do. One consequence follows and is accepted: every
-cross-zone Worker request shares one rate-limit bucket — the /64 of that address — both in nginx
-and in the coordinator's throttle, so Worker-hosted wallets share one allowance on `/auth`.
+SEP-10 and SEP-24, which an anchor cannot do.
+
+One consequence follows, and it is wider than `/auth`. Every cross-zone Worker request shares one
+rate-limit bucket, the /64 `2a06:98c0:3600::/64`, in nginx on `/auth` and in the coordinator on
+**every throttled route**: `ThrottlerGuard` is registered as a global `APP_GUARD`
+(`services/coordinator/src/app.module.ts:68-69`) and no route opts out (`SkipThrottle` appears
+nowhere in `services/coordinator/src`). The tightest are the hourly limits in
+`services/coordinator/src/sep24/sep24.controller.ts`: 60 an hour on `POST
+transactions/deposit/interactive` and `transactions/withdraw/interactive` (`:88`, `:103`), and 20
+an hour on `GET interactive/:id/fund-tx` and `interactive/:id/release-tx` (`:231`, `:241`). One
+free Worker can spend those allowances and lock every Worker-hosted wallet out of them for the
+rest of the window. This is accepted on testnet. The upgrade path is to key that one prefix by
+`$http_cf_worker` (the Worker's zone) in both layers: in the nginx map, and in the coordinator's
+throttle tracker, which is a source change for the `backend-engineer`.
+
+Two Cloudflare settings this depends on:
+
+- **Same-zone Worker subrequests are the one path where the header is the sender's.** Cloudflare's
+  HTTP request headers reference says that in a same-zone Worker subrequest `CF-Connecting-IP` is
+  copied from `X-Real-IP`, which the Worker script can set to anything. Anyone can create a zone
+  whose name points at this origin and run a Worker on it, so such a request arrives from
+  Cloudflare's ranges with a chosen address. **`lolipay-default` is the only control on that
+  path**: the request carries the other zone's SNI and `Host`, and is refused. Do not loosen
+  `lolipay-default`, and do not add a `server_name` that is not ours to any site.
+- **Pseudo IPv4 (Network settings) must stay `Off` or `Add header`.** `Overwrite headers` replaces
+  `CF-Connecting-IP` with a pseudo IPv4 address from Class E for an IPv6 visitor, which both layers
+  then key as one IPv4 address, so the /64 grouping in both layers no longer applies.
 
 Check, from this host:
 
@@ -141,11 +171,15 @@ dashboard.
    setup page (updated 2026-04-16) requires your own certificate: a CA, and a leaf signed by it
    with `basicConstraints=CA:FALSE`. The Cloudflare-provided certificate is the separate *global*
    setting, which Cloudflare's own page says is shared across all Cloudflare accounts and proves
-   only that a request came from Cloudflare's network — not enough for the second gap. Keep the
-   CA's private key off this host and out of every repository.
+   only that a request came from Cloudflare's network — not enough for the second gap. Generate
+   both the CA and the leaf, and both their private keys, on a machine other than this host; nginx
+   needs only the CA's certificate. Keep the CA's private key off this host and out of every
+   repository.
 4. **Cloudflare: upload the leaf and its key** under SSL/TLS → Origin Server → Authenticated
    Origin Pulls → Zone-level, **then switch Zone-level on.** This is safe before nginx changes:
-   Cloudflare offers the certificate only when the origin asks for one.
+   Cloudflare offers the certificate only when the origin asks for one. Once the upload is
+   accepted, delete the local copies of the leaf and its key; Cloudflare holds the only one it
+   needs, and a new leaf can be signed from the CA if it is ever replaced.
 5. **nginx: require it on every port-443 site except `lolipay-default`** — the five proxied
    names and `www`. Copy the CA certificate (not its key) to `/etc/nginx/cloudflare-aop-ca.pem`,
    add to each of those six `server` blocks
@@ -174,22 +208,32 @@ dashboard.
    answered `400` without a certificate and `200` with one. In that test the `www` site did not
    verify, so the `421` comes from the API site verifying; `www` is in step 5 so that it, too,
    refuses a client that skips Cloudflare.
-7. **Firewall: 80 and 443 from Cloudflare's ranges only.** `ufw` is installed and inactive; SSH
-   is allowed first so enabling it cannot lock the host out. The coordinator, MinIO and Postgres
-   publish nothing on a public address (`ss -ltn`), so Docker's own rules do not bypass this.
+7. **Firewall: 80 and 443 from Cloudflare's ranges only.** `ufw` is installed and inactive. The
+   ranges are taken from `cloudflare-realip.conf`, the file the range check above keeps current,
+   so the firewall and nginx trust the same list. SSH is allowed first so enabling it cannot lock
+   the host out. The block counts the ranges it extracts against the file's `set_real_ip_from`
+   lines (22 on 2026-10-09: 15 IPv4, 7 IPv6) and against the rules `ufw` accepted, and enables
+   nothing unless all three agree. The coordinator, MinIO and Postgres publish nothing on a public
+   address (`ss -ltn`), so Docker's own rules do not bypass this.
 
    ```bash
-   sudo ufw default deny incoming && sudo ufw default allow outgoing
-   sudo ufw allow 22/tcp
-   for r in $(curl -fsS https://www.cloudflare.com/ips-v4) $(curl -fsS https://www.cloudflare.com/ips-v6); do
-     sudo ufw allow proto tcp from "$r" to any port 80,443
-   done
-   sudo ufw enable
+   F=/etc/nginx/conf.d/cloudflare-realip.conf
+   R=$(grep -oE '[0-9a-f:.]+/[0-9]+' "$F"); N=$(printf '%s\n' "$R" | grep -c .)
+   if [ "$N" -gt 0 ] && [ "$N" -eq "$(grep -c '^set_real_ip_from ' "$F")" ]; then
+     sudo ufw allow 22/tcp
+     sudo ufw default deny incoming && sudo ufw default allow outgoing
+     ok=0; for r in $R; do sudo ufw allow proto tcp from "$r" to any port 80,443 && ok=$((ok+1)); done
+     if [ "$ok" -eq "$N" ]; then sudo ufw enable; else echo "only $ok of $N rules added, not enabled"; fi
+   else
+     echo "extracted $N ranges, file disagrees, nothing changed"
+   fi
    ```
 
    From a machine outside Cloudflare, a connection to the origin's address on 443 then times out.
-   The firewall list and `cloudflare-realip.conf` are two copies of Cloudflare's ranges; the range
-   check above covers the second only, so re-run the loop when it reports a change.
+   Rollback is `sudo ufw disable`, which removes every rule from the running firewall at once.
+   When the range check reports a change, update `cloudflare-realip.conf` first, then re-run the
+   block, and remove the rule for any range Cloudflare dropped with `sudo ufw delete allow proto
+   tcp from <range> to any port 80,443`.
 
 `nginx.conf` logs in `combined_host`: the combined format with `"$host"` appended, so traffic can
 be split by subdomain. Fields 1–9 are unchanged, so `awk '$9==...'` on the status still works.
@@ -210,8 +254,9 @@ none of the backups in `ops/backup/` holds; then run the block.
 
 `nginx -t` passes only once `nginx.conf`, `conf.d/` and the sites are all in place: the `lolipay`
 site references `zone=lolipay_auth_client` from `nginx.conf` and `$lolipay_connection_upgrade`
-from `conf.d/lolipay-upgrade.conf`, and without either it fails for every site at once. A fresh nginx install also enables a `default` site,
-which this host does not enable; the block removes it, and starts nginx if it is not running.
+from `conf.d/lolipay-upgrade.conf`, and without either it fails for every site at once. A fresh
+nginx install also enables a `default` site, which this host does not enable; the block removes
+it, and starts nginx if it is not running.
 
 ```bash
 sudo cp ops/host/nginx/nginx.conf /etc/nginx/nginx.conf
