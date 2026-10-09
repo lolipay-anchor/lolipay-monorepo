@@ -46,7 +46,11 @@ Setting its rate at or near the application's limit would have been worse than
 leaving it out: it would move the limit into a layer with no visibility into who is
 calling, and make the two limits indistinguishable when one fires. The burst is the
 one place nginx refuses first, and its bucket is per address
-(`$binary_remote_addr`), not per login. A login is two requests, the second built
+(`$binary_remote_addr`), not per login. Since 2026-10-09 every request arrives through a
+Cloudflare edge, and "address" still means the visitor's only because
+`ops/host/nginx/conf.d/cloudflare-realip.conf` rewrites `$remote_addr` from `CF-Connecting-IP`;
+without it every visitor arriving through one edge shares that edge's bucket, here and in the
+coordinator's throttle alike. A login is two requests, the second built
 from the answer to the first, and a person's two are seconds apart, because the
 wallet's signature sits between them. So it takes more than 21 people pressing login
 at the same instant behind one shared address, such as a mobile carrier's NAT, before

@@ -18,7 +18,9 @@ for f in ops/host/nginx/sites-available/*; do
   cmp "$f" "/etc/nginx/sites-available/$(basename "$f")" && echo "$(basename "$f") identical"
 done
 cmp ops/host/nginx/nginx.conf /etc/nginx/nginx.conf && echo nginx.conf identical
-cmp ops/host/nginx/conf.d/lolipay-upgrade.conf /etc/nginx/conf.d/lolipay-upgrade.conf && echo upgrade map identical
+for c in ops/host/nginx/conf.d/*; do
+  cmp "$c" "/etc/nginx/conf.d/$(basename "$c")" && echo "$(basename "$c") identical"
+done
 for u in ops/host/systemd/*; do
   cmp "$u" "/etc/systemd/system/$(basename "$u")" && echo "$(basename "$u") identical"
 done
@@ -37,18 +39,39 @@ four `no copy of unit` lines: `lolipay-heartbeat.service`, `lolipay-heartbeat.ti
 `lolipay-frontend-serving.service`, `lolipay-frontend-serving.timer`, on-box liveness probes that
 exist on the host and are intentionally not tracked here (see below). The five backup units in
 `ops/backup/` are not in the `cmp` loop above; `drift_report` compares them byte for byte on every
-backup run, and the last loop only confirms they have a copy.
+backup run, and the last loop only confirms they have a copy. From 2026-10-09 the block prints
+14 `identical` lines, the extra one being `cloudflare-realip.conf`.
 
 ## Layout
 
 ```
 nginx/nginx.conf         the http block, which carries the lolipay_auth rate-limit zone the API site references
 nginx/sites-available/   one file per subdomain; `lolipay` is the API, `lolipay-www` redirects www to the apex
-nginx/conf.d/            the websocket upgrade map, which must live in the http block
+nginx/conf.d/            the websocket upgrade map and the Cloudflare real-IP include, both in the http block
 systemd/                 one unit per Next.js app
 ```
 
 The five backup units are in `ops/backup/`, with their own install steps.
+
+## The visitor's real IP behind Cloudflare
+
+Since 2026-10-09 the five lolipay.app names are proxied by Cloudflare, so every connection nginx
+accepts comes from a Cloudflare edge. `conf.d/cloudflare-realip.conf` trusts `CF-Connecting-IP`
+from Cloudflare's published ranges only, which rewrites `$remote_addr` — and with it the access
+log, the `lolipay_auth` limit key and the `X-Real-IP`/`X-Forwarded-For` the coordinator's throttle
+reads — to the visitor. A direct-to-origin client is not in those ranges, so a forged header is
+ignored. The ranges are copied verbatim from https://www.cloudflare.com/ips-v4 and `/ips-v6`,
+fetched 2026-10-09 (15 IPv4, 7 IPv6). If Cloudflare adds a range, traffic from it is logged and
+limited by its edge address — the old behaviour, never a spoofable one — so this fails safe and
+is checked by hand rather than on a timer. The check prints nothing while the file is current:
+
+```bash
+diff <(grep -oE '[0-9a-f:.]+/[0-9]+' /etc/nginx/conf.d/cloudflare-realip.conf) \
+  <({ curl -fsS https://www.cloudflare.com/ips-v4; echo; curl -fsS https://www.cloudflare.com/ips-v6; echo; } | grep -v '^$')
+```
+
+`nginx.conf` logs in `combined_host`: the combined format with `"$host"` appended, so traffic can
+be split by subdomain. Fields 1–9 are unchanged, so `awk '$9==...'` on the status still works.
 
 ## Restoring after a rebuild
 
