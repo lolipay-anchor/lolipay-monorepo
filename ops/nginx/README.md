@@ -25,10 +25,14 @@ site file but without this `nginx.conf` fails `nginx -t` on an unknown zone.
 
 `$lolipay_client_key` is a `map` in the same `http` block: an IPv4 visitor's full address, an
 IPv6 visitor's /64 (its first four groups), because one IPv6 subscriber is routinely handed a
-whole /64 and could otherwise walk the limit with fresh addresses. The map parses the text of
-`$remote_addr`, so `ops/host/nginx/test-client-key.sh` checks it against Python's `ipaddress`
-on 776 addresses through a throwaway nginx; it must print `mismatches=0` and exit 0 after any
-edit to the map. The zone was renamed from `lolipay_auth` on 2026-10-09 because nginx refuses,
+whole /64 and could otherwise walk the limit with fresh addresses. An IPv4-mapped address
+(`::ffff:a.b.c.d`) is keyed as `a.b.c.d` and `::1` as itself, so nginx buckets every visitor
+the way the coordinator's throttle does (`normalizeIp` in `@nestjs/throttler` 6.7.0: dotted
+for `::ffff:`, `::1` alone, /64 for the rest of IPv6). The map parses the text of
+`$remote_addr`, so `ops/host/nginx/test-client-key.sh` runs it in a throwaway nginx and
+compares each key with what that `normalizeIp` returns for the same address, called from
+`services/coordinator/node_modules`; it must print `mismatches=0` and exit 0 after any edit to
+the map, or after the throttler is upgraded. The zone was renamed from `lolipay_auth` on 2026-10-09 because nginx refuses,
 on reload, to change the key of an existing zone (`[emerg] limit_req "lolipay_auth" uses the
 "$lolipay_client_key" key while previously it used the "$binary_remote_addr" key`); `nginx -t`
 does not catch that, and `systemctl reload` still exits 0, so the error log is the only witness.

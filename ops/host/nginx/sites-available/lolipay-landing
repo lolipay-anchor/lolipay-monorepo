@@ -1,7 +1,4 @@
 server {
-    if ($lolipay_cf_worker) {
-        return 403;
-    }
     server_name lolipay.app;
     location / {
         proxy_pass http://127.0.0.1:3004;

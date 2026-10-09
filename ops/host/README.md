@@ -39,9 +39,10 @@ four `no copy of unit` lines: `lolipay-heartbeat.service`, `lolipay-heartbeat.ti
 `lolipay-frontend-serving.service`, `lolipay-frontend-serving.timer`, on-box liveness probes that
 exist on the host and are intentionally not tracked here (see below). The five backup units in
 `ops/backup/` are not in the `cmp` loop above; `drift_report` compares them byte for byte on every
-backup run, and the last loop only confirms they have a copy. From 2026-10-09 the block prints
-16 `identical` lines: 8 sites (`lolipay-default` added), `nginx.conf`, 3 `conf.d` files
-(`cloudflare-realip.conf` and `cloudflare-worker.conf` added) and the 4 units.
+backup run, and the last loop only confirms they have a copy. From 2026-10-09 the block prints 15
+`identical` lines: 8 sites (`lolipay-default` added), `nginx.conf`, 2 `conf.d` files
+(`cloudflare-realip.conf` added) and the 4 units. (For a few hours that day a third,
+`cloudflare-worker.conf`, was installed and tracked; it was removed — see below.)
 
 ## Layout
 
@@ -49,8 +50,9 @@ backup run, and the last loop only confirms they have a copy. From 2026-10-09 th
 nginx/nginx.conf         the http block: the lolipay_auth_client rate-limit zone the API site references, and its key map
 nginx/sites-available/   one file per subdomain; `lolipay` is the API, `lolipay-www` redirects www to the apex,
                          `lolipay-default` refuses every name that is not ours
-nginx/conf.d/            the websocket upgrade map, the Cloudflare real-IP include and the CF-Worker map, all in the http block
-nginx/test-client-key.sh checks the rate-limit key map against Python's ipaddress; run it after editing the map
+nginx/conf.d/            the websocket upgrade map and the Cloudflare real-IP include, both in the http block
+nginx/test-client-key.sh checks the rate-limit key map against the coordinator throttle's normalizeIp; run it
+                         after editing the map or upgrading @nestjs/throttler
 systemd/                 one unit per Next.js app
 ```
 
@@ -59,18 +61,19 @@ The five backup units are in `ops/backup/`, with their own install steps.
 ## The visitor's real IP behind Cloudflare
 
 Since 2026-10-09 the five lolipay.app names are proxied by Cloudflare, so every connection nginx
-accepts comes from a Cloudflare edge. `conf.d/cloudflare-realip.conf` trusts `CF-Connecting-IP`
-from Cloudflare's published ranges only, which rewrites `$remote_addr` — and with it the access
-log, the `lolipay_auth_client` limit key and the `X-Forwarded-For` entry nginx appends — to the
-visitor. The coordinator's throttle keys on Express's `req.ip`, which with `trust proxy` set to 1
-(`http-setup.ts`) is that last `X-Forwarded-For` entry; it does not read `X-Real-IP`. A direct-to-origin client is not in those ranges, so a forged header is
-ignored. The ranges are copied verbatim from https://www.cloudflare.com/ips-v4 and `/ips-v6`,
-fetched 2026-10-09 (15 IPv4, 7 IPv6). The two directions of drift are not equally safe. If
-Cloudflare adds a range, traffic from it is logged and limited by its edge address — the old
-behaviour, never a spoofable one. If Cloudflare removes a range, this file still trusts it, and
-whoever is later given those addresses can set `CF-Connecting-IP` to anything and choose their own
-log line and rate-limit key. The check below catches both, and is run by hand rather than on a
-timer. It sorts both sides and prints nothing while the file is current:
+accepts through them comes from a Cloudflare edge. `conf.d/cloudflare-realip.conf` trusts
+`CF-Connecting-IP` from Cloudflare's published ranges only, which rewrites `$remote_addr` — and
+with it the access log, the `lolipay_auth_client` limit key and the `X-Forwarded-For` entry nginx
+appends — to the visitor. The coordinator's throttle keys on Express's `req.ip`, which with `trust
+proxy` set to 1 (`http-setup.ts`) is that last `X-Forwarded-For` entry; it does not read
+`X-Real-IP`. A direct-to-origin client is not in those ranges, so a forged header is ignored. The
+ranges are copied verbatim from https://www.cloudflare.com/ips-v4 and `/ips-v6`, fetched 2026-10-09
+(15 IPv4, 7 IPv6). The two directions of drift are not equally safe. If Cloudflare adds a range,
+traffic from it is logged and limited by its edge address — the old behaviour, never a spoofable
+one. If Cloudflare removes a range, this file still trusts it, and whoever is later given those
+addresses can set `CF-Connecting-IP` to anything and choose their own log line and rate-limit key.
+The check below catches both, and is run by hand rather than on a timer. It sorts both sides and
+prints nothing while the file is current:
 
 ```bash
 diff <(grep -oE '[0-9a-f:.]+/[0-9]+' /etc/nginx/conf.d/cloudflare-realip.conf | sort) \
@@ -80,37 +83,113 @@ diff <(grep -oE '[0-9a-f:.]+/[0-9]+' /etc/nginx/conf.d/cloudflare-realip.conf | 
 ## What reaches the origin, and what is refused
 
 Trusting `CF-Connecting-IP` from Cloudflare's ranges trusts every Cloudflare customer, not only
-lolipay's zone. Three things narrow that, all in place since 2026-10-09:
+lolipay's zone. Two things narrow that, both in place since 2026-10-09:
 
 - **`lolipay-default` is the `default_server`** on 80 and 443, IPv4 and IPv6. A name that is not
   ours gets `return 444` on 80; on 443 the TLS handshake is refused (`ssl_reject_handshake on`,
   nginx 1.19.4 or later; this host runs 1.24.0) unless the SNI is one of ours, and a request whose
   `Host` is not ours after a valid handshake also gets `444`. Before this, any unknown name fell
   through to the API site.
-- **A request carrying `CF-Worker` gets `403`** on every port-443 lolipay site. Cloudflare sets that
-  header on subrequests a Worker makes, so another customer's Worker cannot reach the origin
-  through our names and set its own `CF-Connecting-IP`. lolipay runs no Worker: `git grep -nIi -E
-  'cf-worker|wrangler|workers\.dev' -- . ':!*.md'` finds nothing (markdown is excluded because
-  this paragraph names all three). The map is `conf.d/cloudflare-worker.conf`; the
-  `if` is the first line of each site's 443 server.
 - **The four Next.js apps listen on `127.0.0.1` only** (`-H 127.0.0.1` in each unit), so
   `admin` on 3002 and the rest are reachable through nginx and TLS, never on the public address.
   `deploy.sh` reads the port with `grep -oP 'next start -p \K[0-9]+'`, so `-p` must stay directly
   after `next start`.
+
+**Requests from Cloudflare Workers are accepted, on purpose.** For a few hours on 2026-10-09 every
+port-443 site answered `403` to a request carrying `CF-Worker`, and that was removed the same day.
+Cloudflare's HTTP request headers reference says a cross-zone Worker subrequest arrives with
+`CF-Connecting-IP` set to `2a06:98c0:3600::103`, so another customer's Worker cannot choose its
+own log line or rate-limit key; pointing another zone's Host or SNI at this origin is an
+Enterprise-only override, and a name that is not ours is refused by `lolipay-default` anyway. The
+`403` added nothing to those, and it refused every wallet hosted on a Worker on `stellar.toml`,
+SEP-10 and SEP-24, which an anchor cannot do. One consequence follows and is accepted: every
+cross-zone Worker request shares one rate-limit bucket — the /64 of that address — both in nginx
+and in the coordinator's throttle, so Worker-hosted wallets share one allowance on `/auth`.
 
 Check, from this host:
 
 ```bash
 curl -sk --resolve attacker.example:443:127.0.0.1 https://attacker.example/   # exit 35, handshake refused
 curl -s -H 'Host: attacker.example' http://127.0.0.1/                          # exit 52, empty reply
-curl -sk -o /dev/null -w '%{http_code}\n' --resolve api.lolipay.app:443:127.0.0.1 -H 'CF-Worker: x' https://api.lolipay.app/health   # 403
+curl -sk -o /dev/null -w '%{http_code}\n' --resolve lolipay.app:443:127.0.0.1 -H 'CF-Worker: x' https://lolipay.app/.well-known/stellar.toml   # 200
 ss -ltn | grep -E ':300[1-4] '                                                 # every line 127.0.0.1
 ```
 
-Two known gaps remain. Ports 80 and 443 are open to any address, so a client that skips Cloudflare
-reaches nginx directly; a host firewall allowing only Cloudflare's ranges would close that, and is
-not in place. And a Cloudflare zone that sends our SNI and `Host` to this origin is still accepted;
-Authenticated Origin Pulls with a zone-level certificate would close that, and is not in place.
+## Known gaps, and how to close them
+
+Two gaps remain, both open on 2026-10-09.
+
+- **`www.lolipay.app` is not proxied.** Its DNS record is grey-cloud and resolves to this host's
+  public address, so the origin's address is published, and a client that connects to it directly
+  reaches every site, the API included, without passing Cloudflare.
+- **Anything that leaves from Cloudflare's ranges is trusted to set `CF-Connecting-IP`.** That is
+  meant for proxied HTTP, but a Spectrum application or any other path that relays a raw TCP
+  stream from those ranges arrives with whatever header the sender wrote, and chooses its own log
+  line and rate-limit key.
+
+Proxying `www` alone does not close either: the address stays in DNS history. The fix is three
+parts, in this order. None of it is applied, because the first steps are in the Cloudflare
+dashboard.
+
+1. **Cloudflare: SSL/TLS mode is Full (strict).** Authenticated Origin Pulls requires Full or
+   higher.
+2. **Cloudflare: proxy `www.lolipay.app`** (orange cloud). Then, from this host:
+   `dig +short @1.1.1.1 www.lolipay.app` returns only Cloudflare addresses, and
+   `sudo certbot renew --dry-run --cert-name www.lolipay.app` passes — its webroot challenge on
+   port 80 now arrives through Cloudflare.
+3. **Make a client certificate for zone-level Authenticated Origin Pulls.** Cloudflare's zone-level
+   setup page (updated 2026-04-16) requires your own certificate: a CA, and a leaf signed by it
+   with `basicConstraints=CA:FALSE`. The Cloudflare-provided certificate is the separate *global*
+   setting, which Cloudflare's own page says is shared across all Cloudflare accounts and proves
+   only that a request came from Cloudflare's network — not enough for the second gap. Keep the
+   CA's private key off this host and out of every repository.
+4. **Cloudflare: upload the leaf and its key** under SSL/TLS → Origin Server → Authenticated
+   Origin Pulls → Zone-level, **then switch Zone-level on.** This is safe before nginx changes:
+   Cloudflare offers the certificate only when the origin asks for one.
+5. **nginx: require it on every port-443 site except `lolipay-default`** — the five proxied
+   names and `www`. Copy the CA certificate (not its key) to `/etc/nginx/cloudflare-aop-ca.pem`,
+   add to each of those six `server` blocks
+
+   ```
+   ssl_client_certificate /etc/nginx/cloudflare-aop-ca.pem;
+   ssl_verify_client on;
+   ```
+
+   copy the edited site files back here, then
+   `sudo nginx -t && sudo systemctl reload nginx`, and grep `/var/log/nginx/error.log` for a new
+   `[emerg]` — a reload exits 0 even when nginx rejects the configuration. If any public URL
+   stops answering, take the two lines out and reload; that is the whole rollback.
+6. **Prove it.** Every public URL still answers through Cloudflare. From this host, a request
+   that skips Cloudflare is refused:
+
+   ```bash
+   curl -sk -o /dev/null -w '%{http_code}\n' --resolve api.lolipay.app:443:127.0.0.1 https://api.lolipay.app/health   # 400, no certificate
+   curl -sk -o /dev/null -w '%{http_code}\n' --resolve www.lolipay.app:443:127.0.0.1 -H 'Host: api.lolipay.app' https://www.lolipay.app/health   # 421
+   ```
+
+   The second line is the one that matters: nginx chooses TLS settings by SNI and the site by
+   `Host`, so a client could otherwise shake hands as `www` and then ask for the API. nginx
+   refuses that with `421` when the site the `Host` selects verifies client certificates; this
+   was checked on nginx 1.24.0 with a throwaway two-site configuration on 2026-10-09, which also
+   answered `400` without a certificate and `200` with one. In that test the `www` site did not
+   verify, so the `421` comes from the API site verifying; `www` is in step 5 so that it, too,
+   refuses a client that skips Cloudflare.
+7. **Firewall: 80 and 443 from Cloudflare's ranges only.** `ufw` is installed and inactive; SSH
+   is allowed first so enabling it cannot lock the host out. The coordinator, MinIO and Postgres
+   publish nothing on a public address (`ss -ltn`), so Docker's own rules do not bypass this.
+
+   ```bash
+   sudo ufw default deny incoming && sudo ufw default allow outgoing
+   sudo ufw allow 22/tcp
+   for r in $(curl -fsS https://www.cloudflare.com/ips-v4) $(curl -fsS https://www.cloudflare.com/ips-v6); do
+     sudo ufw allow proto tcp from "$r" to any port 80,443
+   done
+   sudo ufw enable
+   ```
+
+   From a machine outside Cloudflare, a connection to the origin's address on 443 then times out.
+   The firewall list and `cloudflare-realip.conf` are two copies of Cloudflare's ranges; the range
+   check above covers the second only, so re-run the loop when it reports a change.
 
 `nginx.conf` logs in `combined_host`: the combined format with `"$host"` appended, so traffic can
 be split by subdomain. Fields 1–9 are unchanged, so `awk '$9==...'` on the status still works.
@@ -129,8 +208,9 @@ enabled, issue each lineage listed further down with the authenticator listed fo
 plugin's first run writes the two files — or restore all of `/etc/letsencrypt` from a copy, which
 none of the backups in `ops/backup/` holds; then run the block.
 
-`nginx.conf` goes first: the `lolipay` site references `zone=lolipay_auth`, and without the zone
-`nginx -t` fails for every site at once. A fresh nginx install also enables a `default` site,
+`nginx -t` passes only once `nginx.conf`, `conf.d/` and the sites are all in place: the `lolipay`
+site references `zone=lolipay_auth_client` from `nginx.conf` and `$lolipay_connection_upgrade`
+from `conf.d/lolipay-upgrade.conf`, and without either it fails for every site at once. A fresh nginx install also enables a `default` site,
 which this host does not enable; the block removes it, and starts nginx if it is not running.
 
 ```bash
