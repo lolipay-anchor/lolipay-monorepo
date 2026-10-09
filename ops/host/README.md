@@ -114,12 +114,17 @@ One consequence follows, and it is wider than `/auth`. Every cross-zone Worker r
 rate-limit bucket, the /64 `2a06:98c0:3600::/64`, in nginx on `/auth` and in the coordinator on
 **every throttled route**: `ThrottlerGuard` is registered as a global `APP_GUARD`
 (`services/coordinator/src/app.module.ts:68-69`) and no route opts out (`SkipThrottle` appears
-nowhere in `services/coordinator/src`). The tightest are the hourly limits in
-`services/coordinator/src/sep24/sep24.controller.ts`: 60 an hour on `POST
-transactions/deposit/interactive` and `transactions/withdraw/interactive` (`:88`, `:103`), and 20
-an hour on `GET interactive/:id/fund-tx` and `interactive/:id/release-tx` (`:231`, `:241`). One
-free Worker can spend those allowances and lock every Worker-hosted wallet out of them for the
-rest of the window. This is accepted on testnet. The upgrade path is to key that one prefix by
+nowhere in `services/coordinator/src`). What matters is the routes a wallet's backend calls, which
+are the ones a Worker-hosted wallet reaches from that /64. The tightest are hourly: 60 an hour on
+`POST /sep24/transactions/deposit/interactive` and `/sep24/transactions/withdraw/interactive`
+(`services/coordinator/src/sep24/sep24.controller.ts:88`, `:103`) and 40 an hour on SEP-12
+`PUT /customer` (`services/coordinator/src/kyc/sep12.controller.ts:67`). SEP-10 `/auth` is 120 a
+minute in the coordinator (`services/coordinator/src/sep10/sep10.controller.ts:11`, `:18`) and
+10 a second, burst 20, in nginx. The popup's own routes, such as `interactive/:id/fund-tx` and
+`release-tx`, are outside that bucket: the popup's scripts fetch them from the depositor's browser
+(`services/coordinator/src/sep24/sign-script.ts`) with the session cookie the popup set, so
+legitimate requests to them never come from a Worker. One free Worker can spend the allowances
+above and lock every Worker-hosted wallet out of them for the rest of the window. This is accepted on testnet. The upgrade path is to key that one prefix by
 `$http_cf_worker` (the Worker's zone) in both layers: in the nginx map, and in the coordinator's
 throttle tracker, which is a source change for the `backend-engineer`.
 
@@ -130,7 +135,7 @@ Two Cloudflare settings this depends on:
   copied from `X-Real-IP`, which the Worker script can set to anything. Anyone can create a zone
   whose name points at this origin and run a Worker on it, so such a request arrives from
   Cloudflare's ranges with a chosen address. **`lolipay-default` is the only control on that
-  path**: the request carries the other zone's SNI and `Host`, and is refused. Do not loosen
+  path until step 5 below**: the request carries the other zone's SNI and `Host`, and is refused. Do not loosen
   `lolipay-default`, and do not add a `server_name` that is not ours to any site.
 - **Pseudo IPv4 (Network settings) must stay `Off` or `Add header`.** `Overwrite headers` replaces
   `CF-Connecting-IP` with a pseudo IPv4 address from Class E for an IPv6 visitor, which both layers
@@ -220,10 +225,12 @@ dashboard.
    F=/etc/nginx/conf.d/cloudflare-realip.conf
    R=$(grep -oE '[0-9a-f:.]+/[0-9]+' "$F"); N=$(printf '%s\n' "$R" | grep -c .)
    if [ "$N" -gt 0 ] && [ "$N" -eq "$(grep -c '^set_real_ip_from ' "$F")" ]; then
-     sudo ufw allow 22/tcp
-     sudo ufw default deny incoming && sudo ufw default allow outgoing
-     ok=0; for r in $R; do sudo ufw allow proto tcp from "$r" to any port 80,443 && ok=$((ok+1)); done
-     if [ "$ok" -eq "$N" ]; then sudo ufw enable; else echo "only $ok of $N rules added, not enabled"; fi
+     if sudo ufw allow 22/tcp && sudo ufw default deny incoming && sudo ufw default allow outgoing; then
+       ok=0; for r in $R; do sudo ufw allow proto tcp from "$r" to any port 80,443 && ok=$((ok+1)); done
+       if [ "$ok" -eq "$N" ]; then sudo ufw enable; else echo "only $ok of $N rules added, not enabled"; fi
+     else
+       echo "ssh/default rules failed, not enabled"
+     fi
    else
      echo "extracted $N ranges, file disagrees, nothing changed"
    fi
