@@ -1,6 +1,6 @@
 # Host configuration
 
-The serving layer — seven nginx sites, `nginx.conf`, the websocket upgrade map and the systemd
+The serving layer — eight nginx sites, `nginx.conf`, the websocket upgrade map and the systemd
 units — lived only on the VPS and in no repository. Losing the machine meant rebuilding it from
 memory. These are copies, kept here so that is no longer true.
 
@@ -40,14 +40,17 @@ four `no copy of unit` lines: `lolipay-heartbeat.service`, `lolipay-heartbeat.ti
 exist on the host and are intentionally not tracked here (see below). The five backup units in
 `ops/backup/` are not in the `cmp` loop above; `drift_report` compares them byte for byte on every
 backup run, and the last loop only confirms they have a copy. From 2026-10-09 the block prints
-14 `identical` lines, the extra one being `cloudflare-realip.conf`.
+16 `identical` lines: 8 sites (`lolipay-default` added), `nginx.conf`, 3 `conf.d` files
+(`cloudflare-realip.conf` and `cloudflare-worker.conf` added) and the 4 units.
 
 ## Layout
 
 ```
-nginx/nginx.conf         the http block, which carries the lolipay_auth rate-limit zone the API site references
-nginx/sites-available/   one file per subdomain; `lolipay` is the API, `lolipay-www` redirects www to the apex
-nginx/conf.d/            the websocket upgrade map and the Cloudflare real-IP include, both in the http block
+nginx/nginx.conf         the http block: the lolipay_auth_client rate-limit zone the API site references, and its key map
+nginx/sites-available/   one file per subdomain; `lolipay` is the API, `lolipay-www` redirects www to the apex,
+                         `lolipay-default` refuses every name that is not ours
+nginx/conf.d/            the websocket upgrade map, the Cloudflare real-IP include and the CF-Worker map, all in the http block
+nginx/test-client-key.sh checks the rate-limit key map against Python's ipaddress; run it after editing the map
 systemd/                 one unit per Next.js app
 ```
 
@@ -58,25 +61,65 @@ The five backup units are in `ops/backup/`, with their own install steps.
 Since 2026-10-09 the five lolipay.app names are proxied by Cloudflare, so every connection nginx
 accepts comes from a Cloudflare edge. `conf.d/cloudflare-realip.conf` trusts `CF-Connecting-IP`
 from Cloudflare's published ranges only, which rewrites `$remote_addr` — and with it the access
-log, the `lolipay_auth` limit key and the `X-Real-IP`/`X-Forwarded-For` the coordinator's throttle
-reads — to the visitor. A direct-to-origin client is not in those ranges, so a forged header is
+log, the `lolipay_auth_client` limit key and the `X-Forwarded-For` entry nginx appends — to the
+visitor. The coordinator's throttle keys on Express's `req.ip`, which with `trust proxy` set to 1
+(`http-setup.ts`) is that last `X-Forwarded-For` entry; it does not read `X-Real-IP`. A direct-to-origin client is not in those ranges, so a forged header is
 ignored. The ranges are copied verbatim from https://www.cloudflare.com/ips-v4 and `/ips-v6`,
-fetched 2026-10-09 (15 IPv4, 7 IPv6). If Cloudflare adds a range, traffic from it is logged and
-limited by its edge address — the old behaviour, never a spoofable one — so this fails safe and
-is checked by hand rather than on a timer. The check prints nothing while the file is current:
+fetched 2026-10-09 (15 IPv4, 7 IPv6). The two directions of drift are not equally safe. If
+Cloudflare adds a range, traffic from it is logged and limited by its edge address — the old
+behaviour, never a spoofable one. If Cloudflare removes a range, this file still trusts it, and
+whoever is later given those addresses can set `CF-Connecting-IP` to anything and choose their own
+log line and rate-limit key. The check below catches both, and is run by hand rather than on a
+timer. It sorts both sides and prints nothing while the file is current:
 
 ```bash
-diff <(grep -oE '[0-9a-f:.]+/[0-9]+' /etc/nginx/conf.d/cloudflare-realip.conf) \
-  <({ curl -fsS https://www.cloudflare.com/ips-v4; echo; curl -fsS https://www.cloudflare.com/ips-v6; echo; } | grep -v '^$')
+diff <(grep -oE '[0-9a-f:.]+/[0-9]+' /etc/nginx/conf.d/cloudflare-realip.conf | sort) \
+  <({ curl -fsS https://www.cloudflare.com/ips-v4; echo; curl -fsS https://www.cloudflare.com/ips-v6; echo; } | grep -v '^$' | sort)
 ```
+
+## What reaches the origin, and what is refused
+
+Trusting `CF-Connecting-IP` from Cloudflare's ranges trusts every Cloudflare customer, not only
+lolipay's zone. Three things narrow that, all in place since 2026-10-09:
+
+- **`lolipay-default` is the `default_server`** on 80 and 443, IPv4 and IPv6. A name that is not
+  ours gets `return 444` on 80; on 443 the TLS handshake is refused (`ssl_reject_handshake on`,
+  nginx 1.19.4 or later; this host runs 1.24.0) unless the SNI is one of ours, and a request whose
+  `Host` is not ours after a valid handshake also gets `444`. Before this, any unknown name fell
+  through to the API site.
+- **A request carrying `CF-Worker` gets `403`** on every port-443 lolipay site. Cloudflare sets that
+  header on subrequests a Worker makes, so another customer's Worker cannot reach the origin
+  through our names and set its own `CF-Connecting-IP`. lolipay runs no Worker: `git grep -nIi -E
+  'cf-worker|wrangler|workers\.dev' -- . ':!*.md'` finds nothing (markdown is excluded because
+  this paragraph names all three). The map is `conf.d/cloudflare-worker.conf`; the
+  `if` is the first line of each site's 443 server.
+- **The four Next.js apps listen on `127.0.0.1` only** (`-H 127.0.0.1` in each unit), so
+  `admin` on 3002 and the rest are reachable through nginx and TLS, never on the public address.
+  `deploy.sh` reads the port with `grep -oP 'next start -p \K[0-9]+'`, so `-p` must stay directly
+  after `next start`.
+
+Check, from this host:
+
+```bash
+curl -sk --resolve attacker.example:443:127.0.0.1 https://attacker.example/   # exit 35, handshake refused
+curl -s -H 'Host: attacker.example' http://127.0.0.1/                          # exit 52, empty reply
+curl -sk -o /dev/null -w '%{http_code}\n' --resolve api.lolipay.app:443:127.0.0.1 -H 'CF-Worker: x' https://api.lolipay.app/health   # 403
+ss -ltn | grep -E ':300[1-4] '                                                 # every line 127.0.0.1
+```
+
+Two known gaps remain. Ports 80 and 443 are open to any address, so a client that skips Cloudflare
+reaches nginx directly; a host firewall allowing only Cloudflare's ranges would close that, and is
+not in place. And a Cloudflare zone that sends our SNI and `Host` to this origin is still accepted;
+Authenticated Origin Pulls with a zone-level certificate would close that, and is not in place.
 
 `nginx.conf` logs in `combined_host`: the combined format with `"$host"` appended, so traffic can
 be split by subdomain. Fields 1–9 are unchanged, so `awk '$9==...'` on the status still works.
 
 ## Restoring after a rebuild
 
-Certificates come before anything in the block below. Six of the seven site files — all but
-`lolipay-frontends`, a port-80 redirect — reference a certificate under `/etc/letsencrypt` and
+Certificates come before anything in the block below. Six of the eight site files — all but
+`lolipay-frontends`, a port-80 redirect, and `lolipay-default`, which refuses the handshake and
+needs no certificate — reference a certificate under `/etc/letsencrypt` and
 include two files certbot keeps there, `options-ssl-nginx.conf` and `ssl-dhparams.pem`, so the
 block's `nginx -t` cannot pass until all of them exist. `certbot certonly --standalone` issues
 certificates but never writes those two files; the nginx plugin writes them, and only after it has
@@ -95,7 +138,7 @@ sudo cp ops/host/nginx/nginx.conf /etc/nginx/nginx.conf
 sudo cp ops/host/nginx/conf.d/* /etc/nginx/conf.d/
 sudo cp ops/host/nginx/sites-available/* /etc/nginx/sites-available/
 sudo rm -f /etc/nginx/sites-enabled/default
-for s in lolipay lolipay-admin lolipay-app lolipay-frontends lolipay-landing lolipay-lp lolipay-www; do
+for s in lolipay lolipay-admin lolipay-app lolipay-default lolipay-frontends lolipay-landing lolipay-lp lolipay-www; do
   sudo ln -sf "/etc/nginx/sites-available/$s" "/etc/nginx/sites-enabled/$s"
 done
 sudo nginx -t && sudo systemctl reload-or-restart nginx

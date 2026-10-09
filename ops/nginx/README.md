@@ -16,12 +16,22 @@ would have installed the site without the block.)
 a zone must live in the `http` block:
 
 ```
-limit_req_zone $binary_remote_addr zone=lolipay_auth:10m rate=10r/s;
+limit_req_zone $lolipay_client_key zone=lolipay_auth_client:10m rate=10r/s;
 ```
 
 and the `~ ^/auth` location applies it with `burst=20 nodelay`, answering `429`
 rather than nginx's default `503` (`limit_req_status 429`). A host rebuilt with the
 site file but without this `nginx.conf` fails `nginx -t` on an unknown zone.
+
+`$lolipay_client_key` is a `map` in the same `http` block: an IPv4 visitor's full address, an
+IPv6 visitor's /64 (its first four groups), because one IPv6 subscriber is routinely handed a
+whole /64 and could otherwise walk the limit with fresh addresses. The map parses the text of
+`$remote_addr`, so `ops/host/nginx/test-client-key.sh` checks it against Python's `ipaddress`
+on 776 addresses through a throwaway nginx; it must print `mismatches=0` and exit 0 after any
+edit to the map. The zone was renamed from `lolipay_auth` on 2026-10-09 because nginx refuses,
+on reload, to change the key of an existing zone (`[emerg] limit_req "lolipay_auth" uses the
+"$lolipay_client_key" key while previously it used the "$binary_remote_addr" key`); `nginx -t`
+does not catch that, and `systemctl reload` still exits 0, so the error log is the only witness.
 
 **It is deliberately far above the application's own limit in rate, and that is the point.**
 The coordinator already throttles per IP — 120/min on `/auth`, 30/min on
@@ -46,8 +56,8 @@ Setting its rate at or near the application's limit would have been worse than
 leaving it out: it would move the limit into a layer with no visibility into who is
 calling, and make the two limits indistinguishable when one fires. The burst is the
 one place nginx refuses first, and its bucket is per address
-(`$binary_remote_addr`), not per login. Since 2026-10-09 every request arrives through a
-Cloudflare edge, and "address" still means the visitor's only because
+(`$lolipay_client_key`), not per login. Since 2026-10-09 every request through the public
+names arrives through a Cloudflare edge, and "address" still means the visitor's only because
 `ops/host/nginx/conf.d/cloudflare-realip.conf` rewrites `$remote_addr` from `CF-Connecting-IP`;
 without it every visitor arriving through one edge shares that edge's bucket, here and in the
 coordinator's throttle alike. A login is two requests, the second built

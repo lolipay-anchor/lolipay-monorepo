@@ -15,7 +15,7 @@ Environment=TRANSFER_SERVER_SEP0024=https://api.lolipay.app/sep24
 Environment=SEP10_SIGNING_PUBLIC=GBS7GJRD4NXT6GNEP7ODBMK63P72NRML6NQMJSG7ZNHIUYJW2XJCM64C
 Environment=USDC_ASSET_CODE=USDC
 Environment=USDC_ASSET_ISSUER=GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
-ExecStart=/home/lolipay/lolipay-monorepo/frontend/apps/landing/node_modules/.bin/next start -p 3004
+ExecStart=/home/lolipay/lolipay-monorepo/frontend/apps/landing/node_modules/.bin/next start -p 3004 -H 127.0.0.1
 Restart=on-failure
 RestartSec=5
 

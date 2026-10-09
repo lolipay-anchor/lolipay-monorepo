@@ -1,4 +1,7 @@
 server {
+    if ($lolipay_cf_worker) {
+        return 403;
+    }
     listen 443 ssl;
     listen [::]:443 ssl;
     server_name lp.lolipay.app;
