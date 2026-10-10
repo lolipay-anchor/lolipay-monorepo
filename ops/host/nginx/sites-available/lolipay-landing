@@ -3,7 +3,12 @@ server {
     location ^~ /evidence/ {
         alias /var/www/lolipay-evidence/;
         autoindex off;
+        disable_symlinks on;
+        error_page 403 =404 /evidence/;
         return 404;
+        location ~ /\. {
+            return 404;
+        }
         location ~* \.(png|jpe?g)$ {
             add_header X-Content-Type-Options nosniff;
             expires 1h;

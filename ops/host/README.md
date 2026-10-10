@@ -154,13 +154,22 @@ ss -ltn | grep -E ':300[1-4] '                                                 #
 
 Since 2026-10-10 the `lolipay-landing` site serves `https://lolipay.app/evidence/<file>` from
 `/var/www/lolipay-evidence/` (root-owned, directory 0755, files 0644), so a Google Doc can import
-screenshots by URL. Only names ending in `.png`, `.jpg` or `.jpeg` are served; everything else under
-the prefix, the bare `/evidence/` included, is a 404 from nginx (`^~` keeps it away from the Next.js
-proxy), and there is no listing. Anything put here is public to the whole internet, so nothing goes
+screenshots by URL. Only names ending in `.png`, `.jpg` or `.jpeg` are served, the extension matched in
+any letter case (the file name itself is still case-sensitive on disk); everything else under the
+prefix, the bare `/evidence/` included, is a 404 from nginx (`^~` keeps it away from the Next.js
+proxy), and there is no listing. Any path with a component starting with a dot is a 404, and so is a
+symlink (`disable_symlinks on`; nginx's own 403 for it is mapped to 404), so only regular files placed
+here are served. Anything put here is public to the whole internet, so nothing goes
 in but images meant for a reader. nginx sends `Cache-Control: max-age=3600` and `nosniff`; as
 measured that day Cloudflare rewrote the browser-facing header to `max-age=14400` (most likely the zone's
 Browser Cache TTL; the setting was not read), and its edge kept serving a deleted file (`cf-cache-status: HIT`) — so a file
 removed here can stay public for an hour, longer in a browser, unless it is purged in Cloudflare.
+Cloudflare caches the 404 as well (measured in review on 2026-10-10: a second request for a missing name came back
+`404`, `cf-cache-status: HIT`, `max-age=14400`), so **install the file first, then request its URL —
+never request a name before its file exists**, or the edge can keep answering 404 after the upload.
+Install with `sudo install -m 0644 -o root -g root <src> /var/www/lolipay-evidence/<name>`. To test a
+guard without seeding the edge, ask the origin directly:
+`curl -s -o /dev/null -w '%{http_code}\n' --resolve lolipay.app:443:127.0.0.1 https://lolipay.app/evidence/<name>`.
 The directory is in no backup set; an empty one only means every image 404s. Check with
 `curl -sI https://lolipay.app/evidence/` (must be 404, not Next.js's 308).
 
