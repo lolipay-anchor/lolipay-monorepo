@@ -150,6 +150,20 @@ curl -sk -o /dev/null -w '%{http_code}\n' --resolve lolipay.app:443:127.0.0.1 -H
 ss -ltn | grep -E ':300[1-4] '                                                 # every line 127.0.0.1
 ```
 
+## `lolipay.app/evidence/` — public images for funder documents
+
+Since 2026-10-10 the `lolipay-landing` site serves `https://lolipay.app/evidence/<file>` from
+`/var/www/lolipay-evidence/` (root-owned, directory 0755, files 0644), so a Google Doc can import
+screenshots by URL. Only names ending in `.png`, `.jpg` or `.jpeg` are served; everything else under
+the prefix, the bare `/evidence/` included, is a 404 from nginx (`^~` keeps it away from the Next.js
+proxy), and there is no listing. Anything put here is public to the whole internet, so nothing goes
+in but images meant for a reader. nginx sends `Cache-Control: max-age=3600` and `nosniff`; as
+measured that day Cloudflare rewrote the browser-facing header to `max-age=14400` (most likely the zone's
+Browser Cache TTL; the setting was not read), and its edge kept serving a deleted file (`cf-cache-status: HIT`) — so a file
+removed here can stay public for an hour, longer in a browser, unless it is purged in Cloudflare.
+The directory is in no backup set; an empty one only means every image 404s. Check with
+`curl -sI https://lolipay.app/evidence/` (must be 404, not Next.js's 308).
+
 ## Known gaps, and how to close them
 
 Two gaps remain, both open on 2026-10-09.
@@ -273,6 +287,7 @@ sudo rm -f /etc/nginx/sites-enabled/default
 for s in lolipay lolipay-admin lolipay-app lolipay-default lolipay-frontends lolipay-landing lolipay-lp lolipay-www; do
   sudo ln -sf "/etc/nginx/sites-available/$s" "/etc/nginx/sites-enabled/$s"
 done
+sudo install -d -m 0755 -o root -g root /var/www/lolipay-evidence
 sudo nginx -t && sudo systemctl reload-or-restart nginx
 
 sudo cp ops/host/systemd/*.service /etc/systemd/system/

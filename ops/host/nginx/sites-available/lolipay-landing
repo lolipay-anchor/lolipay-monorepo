@@ -1,5 +1,14 @@
 server {
     server_name lolipay.app;
+    location ^~ /evidence/ {
+        alias /var/www/lolipay-evidence/;
+        autoindex off;
+        return 404;
+        location ~* \.(png|jpe?g)$ {
+            add_header X-Content-Type-Options nosniff;
+            expires 1h;
+        }
+    }
     location / {
         proxy_pass http://127.0.0.1:3004;
         proxy_http_version 1.1;
