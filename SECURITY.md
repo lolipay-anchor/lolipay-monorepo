@@ -501,6 +501,35 @@ Stated plainly rather than omitted.
   this. Moving these keys onto separately controlled signers — hardware, or a
   signer the service cannot reach — is a mainnet precondition, and the finding is
   open as internal queue item 514.
+
+  **Planned remedy.** Stellar's test network resets on 16 December 2026
+  (developers.stellar.org/docs/learn/fundamentals/networks), which removes this
+  deployment. Both contracts will then be deployed again with the administrator
+  and the resolver set in the constructor to two separate wallets, both held by
+  one person off the host, so no key on the host holds either role on the new
+  deployment. As the entry on administrator and resolver below says, one person
+  holding both is still one party. This moves the keys off the host, it does not
+  separate control. The escrow
+  constructor requires the administrator's signature and refuses any two of the
+  administrator, resolver and attestor being equal (`:43-62`). The staking
+  constructor requires the administrator's signature
+  (`contracts/staking/src/lib.rs:29-38`) but does not refuse an administrator
+  equal to the resolver, so the new deployment will keep them distinct by choice
+  of addresses, not by a check. The contract code will be built off the host
+  from a tagged commit, with its hash published beside the deploy transactions.
+  The administrator will get an offline backup signer, and the old administrator
+  and resolver identities will be removed from the host keystore and from the
+  local and off-site backups that hold them. The evidence will be
+  on chain: the deploy transactions signed by the administrator, and
+  `get_config` on both contracts. What stays on the host is the attestor, which
+  cannot move funds on its own but can mark a top-up paid, which stops the
+  escrow's permissionless refund (`refund`, `:376-380`) and leaves the provider to recover the
+  USDC through a dispute; and the refund fee payer and SEP-10 signing key, which
+  no contract names. This addresses the administrator and the resolver only. The
+  resolver stays a single key, not a multisig, so the dispute-resolution entry
+  below is unchanged, and the rest of the mainnet precondition above (queue item
+  514) stays open. Until the redeploy, everything above in this bullet remains
+  true.
 - **Withdrawn — a login challenge is single use, on both doors.** This entry used
   to say a captured challenge and signature could be replayed until it expired.
   That was true of the app's own wallet login until 2026-08-27 and is no longer
