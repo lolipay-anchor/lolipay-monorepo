@@ -9,7 +9,16 @@ const ACCOUNT = 'GACCOUNT1234567890WITHDRAWALOWNER';
 const PASSPHRASE = 'Test SDF Network ; September 2015';
 const short = (a: string) => `${a.slice(0, 5)}…${a.slice(-5)}`;
 
-type Wallet = { publicKey?: string; network?: string | null; signerAddress?: string | null };
+type Wallet = {
+  publicKey?: string;
+  network?: string | null;
+  netSilent?: boolean;
+  netError?: boolean;
+  signerAddress?: string | null;
+  sendStatus?: string;
+  built?: string;
+  noAccountAttr?: boolean;
+};
 
 function run(
   getTransactionReplies: Reply[],
@@ -24,7 +33,7 @@ function run(
   const out = { set textContent(v: string) { said.push(v); }, get textContent() { return said[said.length - 1] ?? ''; } };
   const go = {
     disabled: false,
-    getAttribute: (n: string) => (n === 'data-account' ? ACCOUNT : null),
+    getAttribute: (n: string) => (n === 'data-account' && !wallet.noAccountAttr ? ACCOUNT : null),
     addEventListener: (_: string, fn: any) => { clicked = fn; },
   };
   let polls = 0;
@@ -35,7 +44,7 @@ function run(
   const sandbox: any = {
     document: { getElementById: (id: string) => (id === 'out' ? out : go) },
     setTimeout: (fn: any, ms: number) => {
-      if (ms === 2000 || ms === 5000 || (!walletAnswers && ms === 4000)) {
+      if (ms === 2000 || ms === 5000 || ms === 10000 || (!walletAnswers && ms === 4000)) {
         clock += ms;
         Promise.resolve().then(fn);
       }
@@ -54,13 +63,13 @@ function run(
         return Promise.resolve({
           ok: true,
           json: () =>
-            Promise.resolve({ xdr: 'XDR', networkPassphrase: 'Test SDF Network ; September 2015' }),
+            Promise.resolve({ xdr: 'XDR', networkPassphrase: wallet.built ?? PASSPHRASE }),
         });
       }
       void url;
       const body = JSON.parse(init.body);
       if (body.method === 'sendTransaction') {
-        return Promise.resolve({ json: () => Promise.resolve({ result: { status: 'PENDING', hash: 'HASH' } }) });
+        return Promise.resolve({ json: () => Promise.resolve({ result: { status: wallet.sendStatus ?? 'PENDING', hash: 'HASH' } }) });
       }
       const reply = getTransactionReplies[Math.min(polls, getTransactionReplies.length - 1)];
       polls += 1;
@@ -74,15 +83,18 @@ function run(
     postMessage: (msg: any) => {
       sent.push(msg);
       if (!walletAnswers) return;
+      if (msg.type === 'REQUEST_NETWORK_DETAILS' && wallet.netSilent) return;
       const answer =
         msg.type === 'REQUEST_ACCESS'
           ? { publicKey: wallet.publicKey ?? ACCOUNT }
           : msg.type === 'REQUEST_NETWORK_DETAILS'
-            ? { networkDetails: { networkPassphrase: wallet.network === undefined ? PASSPHRASE : wallet.network } }
+            ? wallet.netError
+              ? { error: 'internal' }
+              : { networkDetails: { networkPassphrase: wallet.network === undefined ? PASSPHRASE : wallet.network } }
             : msg.type === 'SUBMIT_TRANSACTION'
               ? {
                   signedTransaction: 'SIGNED',
-                  signerAddress: wallet.signerAddress === undefined ? msg.accountToSign : wallet.signerAddress,
+                  ...(wallet.signerAddress === null ? {} : { signerAddress: wallet.signerAddress ?? ACCOUNT }),
                 }
               : { isConnected: true };
       for (const fn of [...listeners]) {
@@ -176,57 +188,124 @@ describe('running the signing script, rather than reading it', () => {
   });
 });
 
-describe('the signing script checks the wallet before it signs anything', () => {
+const KINDS: Array<'fund' | 'release'> = ['fund', 'release'];
+const TEST_NET = 'Test Net';
+const MAIN = 'Public Global Stellar Network ; September 2015';
+
+describe.each(KINDS)('the %s signing script checks the wallet before it signs anything', (kind) => {
   const types = (h: ReturnType<typeof run>) => h.sent.map((m) => m.type);
+  const ok = [{ status: 'SUCCESS' }];
 
   it('refuses a wallet on a different account, fetches nothing, sends nothing to sign, and re-enables the button', async () => {
     const other = 'GOTHERWALLET0000000000000000000000';
-    const h = run([{ status: 'SUCCESS' }], 'release', true, { publicKey: other });
+    const h = run(ok, kind, true, { publicKey: other });
     await settle(h);
     expect(h.said.join(' | ')).toContain(
       `Varial is connected to ${short(other)}, but this withdrawal belongs to ${short(ACCOUNT)}. Nothing was signed. Switch Varial to ${short(ACCOUNT)}, then press the button again.`,
     );
+    expect(h.said.join(' | ')).not.toMatch(/did not go through/i);
     expect(types(h)).not.toContain('SUBMIT_TRANSACTION');
     expect(h.go.disabled).toBe(false);
     expect(h.fetched()).toBe(0);
   });
 
   it('accepts the withdrawal account and tells the wallet which account must sign', async () => {
-    const h = run([{ status: 'SUCCESS' }]);
+    const h = run(ok, kind);
     await settle(h);
-    const submit = h.sent.find((m) => m.type === 'SUBMIT_TRANSACTION');
-    expect(submit.accountToSign).toBe(ACCOUNT);
-    expect(h.said.join(' | ')).toMatch(/the escrow has been released/i);
+    expect(h.sent.find((m) => m.type === 'SUBMIT_TRANSACTION').accountToSign).toBe(ACCOUNT);
+    expect(h.polls()).toBeGreaterThan(0);
   });
 
-  it('refuses a wallet on another network and sends nothing to sign', async () => {
-    const h = run([{ status: 'SUCCESS' }], 'release', true, { network: 'Public Global Stellar Network ; September 2015' });
+  it('names the network the withdrawal is on when the wallet is on another one', async () => {
+    const h = run(ok, kind, true, { network: MAIN });
     await settle(h);
-    expect(h.said.join(' | ')).toContain('Varial is on a different Stellar network from this withdrawal. Nothing was signed.');
+    expect(h.said.join(' | ')).toContain(
+      `This withdrawal is on ${TEST_NET}, but Varial is set to a different network. Nothing was signed. Switch Varial to ${TEST_NET}, then press the button again.`,
+    );
+    expect(types(h)).not.toContain('SUBMIT_TRANSACTION');
+    expect(h.said.join(' | ')).not.toMatch(/did not go through/i);
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('names the main network from the built passphrase rather than a fixed word', async () => {
+    const h = run(ok, kind, true, { built: MAIN, network: PASSPHRASE });
+    await settle(h);
+    expect(h.said.join(' | ')).toContain('This withdrawal is on Main Net, but Varial is set to a different network.');
+  });
+
+  it.each([
+    ['a null passphrase', { network: null }],
+    ['a silent wallet', { netSilent: true }],
+    ['an error reply', { netError: true }],
+  ] as Array<[string, Wallet]>)('does not call %s a wrong network, and signs nothing', async (_n, wallet) => {
+    const h = run(ok, kind, true, wallet);
+    await settle(h);
+    const all = h.said.join(' | ');
+    expect(all).toContain(
+      `Varial did not tell this page which network it is on. Nothing was signed. Check that Varial is set to ${TEST_NET}, then press the button again.`,
+    );
+    expect(all).not.toContain('set to a different network');
     expect(types(h)).not.toContain('SUBMIT_TRANSACTION');
     expect(h.go.disabled).toBe(false);
   });
 
-  it('refuses a wallet that does not report its network', async () => {
-    const h = run([{ status: 'SUCCESS' }], 'release', true, { network: null });
-    await settle(h);
-    expect(types(h)).not.toContain('SUBMIT_TRANSACTION');
-    expect(h.said.join(' | ')).toContain('Nothing was signed.');
-  });
-
-  it('does not submit when the signature came from a different account than the one asked', async () => {
-    const h = run([{ status: 'SUCCESS' }], 'release', true, { signerAddress: 'GSOMEONEELSE00000000000000000000' });
+  it('does not submit a signature the wallet says came from a different account', async () => {
+    const h = run(ok, kind, true, { signerAddress: 'GSOMEONEELSE00000000000000000000' });
     await settle(h);
     expect(h.polls()).toBe(0);
-    expect(h.sent.length).toBeGreaterThan(0);
-    expect(h.said.join(' | ')).toMatch(/did not go through/i);
+    expect(h.said.join(' | ')).toContain(
+      `Varial signed with ${short('GSOMEONEELSE00000000000000000000')}, but this withdrawal belongs to ${short(ACCOUNT)}. This page did not send that signature, so it moved no USDC. Switch Varial to ${short(ACCOUNT)}, then press the button again.`,
+    );
+    expect(h.said.join(' | ')).not.toMatch(/did not go through/i);
     expect(h.said.join(' | ')).not.toMatch(/Sending it to the network/i);
     expect(h.go.disabled).toBe(false);
   });
 
-  it('does not submit when the wallet reports no signer at all', async () => {
-    const h = run([{ status: 'SUCCESS' }], 'release', true, { signerAddress: null });
+  it('submits when a hardware wallet names no signer at all', async () => {
+    const h = run(ok, kind, true, { signerAddress: null });
     await settle(h);
-    expect(h.said.join(' | ')).not.toMatch(/Sending it to the network/i);
+    expect(h.polls()).toBeGreaterThan(0);
+    expect(h.said.join(' | ')).not.toMatch(/did not go through|did not send/i);
+  });
+
+  it('keeps the button disabled while the wallet has not answered, so a second press cannot start a second signature', async () => {
+    const h = run(ok, kind, false);
+    h.click();
+    expect(h.go.disabled).toBe(true);
+    expect(types(h).filter((t) => t === 'REQUEST_ACCESS')).toHaveLength(1);
+  });
+
+  it('refuses without a sentence of the wallet-switch kind when the page does not know the account', async () => {
+    const h = run(ok, kind, true, { noAccountAttr: true });
+    await settle(h);
+    expect(h.said.join(' | ')).toContain('This page does not know which account this withdrawal belongs to. Nothing was signed. Reload this page, then press the button again.');
+    expect(types(h)).not.toContain('SUBMIT_TRANSACTION');
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('says the network refused it, and that no USDC moved, when sendTransaction answers ERROR', async () => {
+    const h = run(ok, kind, true, { sendStatus: 'ERROR' });
+    await settle(h);
+    expect(h.said.join(' | ')).toContain(
+      `The Stellar network refused this transaction, so it moved no USDC. Check that Varial is using ${short(ACCOUNT)} and that the account has XLM for the network fee, then press the button again.`,
+    );
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('asks the user to wait when the network says try again later', async () => {
+    const h = run(ok, kind, true, { sendStatus: 'TRY_AGAIN_LATER' });
+    await settle(h);
+    expect(h.said.join(' | ')).toContain(
+      'The Stellar network did not accept this transaction yet, so this attempt moved no USDC. Wait a few seconds, then press the button again.',
+    );
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('follows the transaction to confirmation when the network says it already has it', async () => {
+    const h = run(ok, kind, true, { sendStatus: 'DUPLICATE' });
+    await settle(h);
+    expect(h.polls()).toBeGreaterThan(0);
+    expect(h.said.join(' | ')).not.toMatch(/did not go through|did not accept/i);
+    expect(h.reloads()).toBe(1);
   });
 });

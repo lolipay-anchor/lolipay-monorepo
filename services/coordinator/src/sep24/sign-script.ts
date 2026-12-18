@@ -15,6 +15,11 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   function say(t) { out.textContent = t; }
   function short(a) { return a.slice(0, 5) + '\u2026' + a.slice(-5); }
   function refuse(t) { return { refusal: t }; }
+  function networkName(p) {
+    if (p === 'Test SDF Network ; September 2015') return 'Test Net';
+    if (p === 'Public Global Stellar Network ; September 2015') return 'Main Net';
+    return null;
+  }
 
   function ask(type, extra, timeoutMs) {
     return new Promise(function (resolve) {
@@ -90,7 +95,9 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
     ask('REQUEST_ACCESS', {}, 120000)
       .then(function (access) {
         if (!access || !access.publicKey) throw new Error('the wallet did not give an address');
-        if (!expected) throw new Error('this page does not know which account the withdrawal belongs to');
+        if (!expected) {
+          throw refuse('This page does not know which account this withdrawal belongs to. Nothing was signed. Reload this page, then press the button again.');
+        }
         if (access.publicKey !== expected) {
           throw refuse('Varial is connected to ' + short(access.publicKey) + ', but this withdrawal belongs to ' + short(expected) + '. Nothing was signed. Switch Varial to ' + short(expected) + ', then press the button again.');
         }
@@ -104,9 +111,16 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
       })
       .then(function (built) {
         return ask('REQUEST_NETWORK_DETAILS', {}, 10000).then(function (net) {
-          var details = net && (net.networkDetails || net);
-          if (!details || details.networkPassphrase !== built.networkPassphrase) {
-            throw refuse('Varial is on a different Stellar network from this withdrawal. Nothing was signed. Switch Varial to the network this withdrawal uses, then press the button again.');
+          var details = net && net.networkDetails;
+          var reported = details && details.networkPassphrase;
+          var name = networkName(built.networkPassphrase);
+          if (!reported) {
+            throw refuse('Varial did not tell this page which network it is on. Nothing was signed. ' + (name ? 'Check that Varial is set to ' + name : 'Check Varial\\'s network setting') + ', then press the button again.');
+          }
+          if (reported !== built.networkPassphrase) {
+            throw refuse(name
+              ? 'This withdrawal is on ' + name + ', but Varial is set to a different network. Nothing was signed. Switch Varial to ' + name + ', then press the button again.'
+              : 'Varial is on a different Stellar network from this withdrawal. Nothing was signed. Switch Varial to the network this withdrawal uses, then press the button again.');
           }
           return built;
         });
@@ -120,7 +134,9 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
         }, 180000).then(function (signed) {
           if (!signed) throw new Error('the wallet never answered');
           if (signed.apiError || !signed.signedTransaction) throw new Error('the wallet refused');
-          if (signed.signerAddress !== expected) throw new Error('the wallet signed with a different account than this withdrawal belongs to, so it was not sent');
+          if (signed.signerAddress && signed.signerAddress !== expected) {
+            throw refuse('Varial signed with ' + short(signed.signerAddress) + ', but this withdrawal belongs to ' + short(expected) + '. This page did not send that signature, so it moved no USDC. Switch Varial to ' + short(expected) + ', then press the button again.');
+          }
           return { signed: signed.signedTransaction, networkPassphrase: built.networkPassphrase };
         });
       })
@@ -129,7 +145,13 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
         return rpc('sendTransaction', { transaction: r.signed }).then(function (j) {
           var status = j && j.result && j.result.status;
           if (j && j.error) throw new Error(j.error.message || 'the network refused it');
-          if (status !== 'PENDING' && status !== 'SUCCESS') {
+          if (status === 'ERROR') {
+            throw refuse('The Stellar network refused this transaction, so it moved no USDC. Check that Varial is using ' + short(expected) + ' and that the account has XLM for the network fee, then press the button again.');
+          }
+          if (status === 'TRY_AGAIN_LATER') {
+            throw refuse('The Stellar network did not accept this transaction yet, so this attempt moved no USDC. Wait a few seconds, then press the button again.');
+          }
+          if (status !== 'PENDING' && status !== 'SUCCESS' && status !== 'DUPLICATE') {
             throw new Error('the network answered ' + status);
           }
           return j.result.hash;
