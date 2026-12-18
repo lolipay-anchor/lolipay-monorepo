@@ -32,7 +32,7 @@ describe('LpService.me — ADR 0054, narrowed: the wire field is reachable, and 
   it('11a — reports reachable: true for a provider with alertEmail on file and no linked Person.email, and never the address itself', async () => {
     const prisma = makePrisma('ops@example.com');
 
-    const me = await new LpService(prisma, {} as any).me(LP_ADDR);
+    const me = await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(me).not.toBeNull();
     expect((me as any).reachable).toBe(true);
@@ -42,7 +42,7 @@ describe('LpService.me — ADR 0054, narrowed: the wire field is reachable, and 
   it('11b — reports reachable: false for a provider with neither an alertEmail nor a linked Person.email, and still never the address key', async () => {
     const prisma = makePrisma(null);
 
-    const me = await new LpService(prisma, {} as any).me(LP_ADDR);
+    const me = await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(me).not.toBeNull();
     expect((me as any).reachable).toBe(false);
@@ -52,7 +52,7 @@ describe('LpService.me — ADR 0054, narrowed: the wire field is reachable, and 
   it('11c — reports reachable: false for a provider with alertEmail NULL even though a linked Person.email is SET: a provider is reachable by alertEmail alone, never by their identity email', async () => {
     const prisma = makePrisma(null, 'linked-person@example.test');
 
-    const me = await new LpService(prisma, {} as any).me(LP_ADDR);
+    const me = await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(me).not.toBeNull();
     expect((me as any).reachable).toBe(false);

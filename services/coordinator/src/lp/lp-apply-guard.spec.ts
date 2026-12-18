@@ -14,7 +14,7 @@ describe('LpService.apply — trustline guard', () => {
       walletLink: { findUnique: jest.fn().mockResolvedValue(null) },
     } as any;
     const stellar = { hasUsdcTrustline: jest.fn().mockResolvedValue(hasTrustline) } as any;
-    return { svc: new LpService(prisma, stellar), prisma, stellar };
+    return { svc: new LpService(prisma, stellar, { kycRequireAml: true } as any), prisma, stellar };
   }
 
   it('rejects the application when the LP wallet lacks a USDC trustline', async () => {

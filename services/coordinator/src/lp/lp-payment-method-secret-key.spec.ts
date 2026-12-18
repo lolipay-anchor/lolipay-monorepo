@@ -35,7 +35,7 @@ describe('a provider who pastes a Stellar secret key into payment details is tol
 
   it.each(SEED_FIXTURES)('addPaymentMethod refuses %s with the secret-key message', async (_label, details) => {
     const prisma = makePrisma();
-    const svc = new LpService(prisma, {} as any);
+    const svc = new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 
     await expect(svc.addPaymentMethod(LP_ADDR, 'BANK' as any, 'BCA', details)).rejects.toThrow(
       PAYMENT_METHOD_SECRET_KEY_MESSAGE,
@@ -47,7 +47,7 @@ describe('a provider who pastes a Stellar secret key into payment details is tol
     'addPaymentMethod does NOT tell a provider who pasted %s to enter the full destination, which is what the unwired dispatch did',
     async (_label, details) => {
       const prisma = makePrisma();
-      const svc = new LpService(prisma, {} as any);
+      const svc = new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 
       await expect(svc.addPaymentMethod(LP_ADDR, 'BANK' as any, 'BCA', details)).rejects.not.toThrow(
         PAYMENT_METHOD_TOO_SHORT_MESSAGE,
@@ -57,7 +57,7 @@ describe('a provider who pastes a Stellar secret key into payment details is tol
 
   it.each(SEED_FIXTURES)('updatePaymentMethod refuses %s with the secret-key message', async (_label, details) => {
     const prisma = makePrisma();
-    const svc = new LpService(prisma, {} as any);
+    const svc = new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 
     await expect(svc.updatePaymentMethod(LP_ADDR, 'pm1', { details })).rejects.toThrow(
       PAYMENT_METHOD_SECRET_KEY_MESSAGE,
@@ -69,7 +69,7 @@ describe('a provider who pastes a Stellar secret key into payment details is tol
     'updatePaymentMethod does NOT tell a provider who pasted %s to enter the full destination',
     async (_label, details) => {
       const prisma = makePrisma();
-      const svc = new LpService(prisma, {} as any);
+      const svc = new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 
       await expect(svc.updatePaymentMethod(LP_ADDR, 'pm1', { details })).rejects.not.toThrow(
         PAYMENT_METHOD_TOO_SHORT_MESSAGE,
@@ -79,7 +79,7 @@ describe('a provider who pastes a Stellar secret key into payment details is tol
 
   it('a destination that really is too short still gets the too-short message, so the branch above is not swallowing everything', async () => {
     const prisma = makePrisma();
-    const svc = new LpService(prisma, {} as any);
+    const svc = new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 
     await expect(svc.addPaymentMethod(LP_ADDR, 'BANK' as any, 'BCA', 'BCA 1')).rejects.toThrow(
       PAYMENT_METHOD_TOO_SHORT_MESSAGE,
@@ -88,7 +88,7 @@ describe('a provider who pastes a Stellar secret key into payment details is tol
 
   it('a real bank destination is still accepted and still persisted', async () => {
     const prisma = makePrisma();
-    const svc = new LpService(prisma, {} as any);
+    const svc = new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 
     await svc.addPaymentMethod(LP_ADDR, 'BANK' as any, 'BCA', 'BCA 1234567890 SIGIT PRAYOGO');
 

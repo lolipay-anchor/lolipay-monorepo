@@ -38,7 +38,7 @@ describe('LpService.me — the provider is told whether orders can reach them', 
   it('asks the database the SHARED matchability rule for this one provider, so the badge cannot drift from the matcher that picks them', async () => {
     const prisma = makePrisma(ROW, 1);
 
-    await new LpService(prisma, {} as any).me(LP_ADDR);
+    await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(prisma.lp.count).toHaveBeenCalledTimes(1);
     expect(prisma.lp.count).toHaveBeenCalledWith({ where: { ...matchableLpWhere(), id: 'lp1' } });
@@ -47,7 +47,7 @@ describe('LpService.me — the provider is told whether orders can reach them', 
   it('reports matchable true when the shared rule counts this provider, and changes nothing else in the response', async () => {
     const prisma = makePrisma(ROW, 1);
 
-    const me = await new LpService(prisma, {} as any).me(LP_ADDR);
+    const me = await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(me).toMatchObject({ ...ROW, matchable: true });
   });
@@ -55,7 +55,7 @@ describe('LpService.me — the provider is told whether orders can reach them', 
   it('reports matchable false when the shared rule does not count this provider, and changes nothing else in the response', async () => {
     const prisma = makePrisma(ROW, 0);
 
-    const me = await new LpService(prisma, {} as any).me(LP_ADDR);
+    const me = await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(me).toMatchObject({ ...ROW, matchable: false });
   });
@@ -63,7 +63,7 @@ describe('LpService.me — the provider is told whether orders can reach them', 
   it('returns null for a wallet that is not a provider, and never asks the matchability question', async () => {
     const prisma = makePrisma(null, 0);
 
-    const me = await new LpService(prisma, {} as any).me(LP_ADDR);
+    const me = await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(me).toBeNull();
     expect(prisma.lp.count).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ describe('LpService.me — the provider is told whether orders can reach them', 
       },
     } as any;
 
-    const me = await new LpService(prisma, {} as any).me(LP_ADDR);
+    const me = await new LpService(prisma, {} as any, { kycRequireAml: true } as any).me(LP_ADDR);
 
     expect(me!.matchable).toBe(true);
   });

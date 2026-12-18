@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { NO_PROVIDER_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
+import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonId, PersonService } from '../person/person.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
@@ -34,6 +35,7 @@ export class MatchingService {
     private prisma: PrismaService,
     private stellar: StellarReadService,
     private people: PersonService,
+    private cfg: AppConfigService,
   ) {}
 
   async pickLp(
