@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Keypair } from '@stellar/stellar-sdk';
+import { seedVerifiedProvider } from '../../test/e2e-provider';
 import { bootAuthApp, anchorToken, sessionToken } from '../auth/auth-test-helpers';
 import { PrismaService } from '../prisma/prisma.service';
 import { PRICE_ADAPTER } from '../rate/rate.module';
@@ -36,17 +37,7 @@ describe('the withdrawal door, with the switch on', () => {
     prisma = app.get(PrismaService);
 
     const lpKp = Keypair.random();
-    const lp = await prisma.lp.create({
-      data: {
-        stellarAddress: lpKp.publicKey(),
-        status: 'APPROVED',
-        online: true,
-        lastHeartbeatAt: new Date(),
-        contact: 'lp@withdraw.test',
-        liquidityProof: 'proof',
-        approvedAt: new Date(),
-      },
-    });
+    const lp = await seedVerifiedProvider(prisma, { stellarAddress: lpKp.publicKey(), contact: 'lp@withdraw.test' });
     await prisma.paymentMethod.create({
       data: { lpId: lp.id, rail: 'BANK', label: 'BCA', details: 'BCA 1', active: true },
     });

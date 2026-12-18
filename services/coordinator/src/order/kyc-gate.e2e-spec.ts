@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Keypair } from '@stellar/stellar-sdk';
+import { seedVerifiedProvider } from '../../test/e2e-provider';
 import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
 import path from 'path';
@@ -80,13 +81,7 @@ describe('a deposit cannot be opened by an identity the anchor has not verified'
     await prisma.paymentMethod.deleteMany({});
     await prisma.lp.deleteMany({});
     lpKp = Keypair.random();
-    const lp = await prisma.lp.create({
-      data: {
-        stellarAddress: lpKp.publicKey(), status: 'APPROVED', online: true,
-        lastHeartbeatAt: new Date(), contact: 'lp@kyc.test', liquidityProof: 'proof',
-        approvedAt: new Date(),
-      },
-    });
+    const lp = await seedVerifiedProvider(prisma, { stellarAddress: lpKp.publicKey(), contact: 'lp@kyc.test' });
     await prisma.paymentMethod.create({
       data: { lpId: lp.id, rail: 'BANK', label: 'BCA', details: 'BCA 1', active: true },
     });

@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { INestApplication, ServiceUnavailableException } from '@nestjs/common';
 import request from 'supertest';
 import { Keypair } from '@stellar/stellar-sdk';
+import { seedVerifiedProvider } from '../../test/e2e-provider';
 import { AppModule } from '../app.module';
 import { AccountSignersService } from '../sep10/account-signers.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -80,13 +81,7 @@ describe('a memo in the SEP-10 subject does not strand a person the anchor has v
     await prisma.paymentMethod.deleteMany({});
     await prisma.lp.deleteMany({});
     const lpKp = Keypair.random();
-    const lp = await prisma.lp.create({
-      data: {
-        stellarAddress: lpKp.publicKey(), status: 'APPROVED', online: true,
-        lastHeartbeatAt: new Date(), contact: 'lp@memo.test', liquidityProof: 'proof',
-        approvedAt: new Date(),
-      },
-    });
+    const lp = await seedVerifiedProvider(prisma, { stellarAddress: lpKp.publicKey(), contact: 'lp@memo.test' });
     await prisma.paymentMethod.create({
       data: { lpId: lp.id, rail: 'BANK', label: 'BCA', details: 'BCA 1', active: true },
     });

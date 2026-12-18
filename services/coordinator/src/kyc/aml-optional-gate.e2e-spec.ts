@@ -14,6 +14,7 @@ import { sessionToken } from '../auth/auth-test-helpers';
 import { KYC_PROVIDER } from './kyc-provider';
 import { StubKycProvider } from './stub-kyc-provider';
 import { invalidateAllConfigCaches } from '../config/config-cache';
+import { seedVerifiedProvider } from '../../test/e2e-provider';
 
 const noopStorage = {
   increment: async () => ({ totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
@@ -61,9 +62,7 @@ describe('with AML optional, only a verification the provider delivered opens th
     await prisma.order.deleteMany({});
     await prisma.paymentMethod.deleteMany({});
     await prisma.lp.deleteMany({});
-    const lp = await prisma.lp.create({
-      data: { stellarAddress: Keypair.random().publicKey(), status: 'APPROVED', online: true, lastHeartbeatAt: new Date(), contact: 'lp@aml.test', liquidityProof: 'proof', approvedAt: new Date() },
-    });
+    const lp = await seedVerifiedProvider(prisma, { contact: 'lp@aml.test' });
     await prisma.paymentMethod.create({ data: { lpId: lp.id, rail: 'BANK', label: 'BCA', details: 'BCA 1', active: true } });
   });
 
