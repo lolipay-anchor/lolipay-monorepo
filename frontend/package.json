@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "test": "turbo run test",
+    "test": "VITEST_MAX_WORKERS=3 turbo run test",
     "lint": "turbo run lint",
     "lint:ratchet": "node lint-ratchet.mjs"
   },
