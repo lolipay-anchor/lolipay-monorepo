@@ -97,7 +97,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       - name: unit tests, one app at a time so a flake can be named
-        run: pnpm run test -- --reporter=verbose --no-file-parallelism
+        run: pnpm exec turbo run test -- --reporter=verbose --no-file-parallelism
 
   frontend-lint:
     name: frontend lint (a ceiling, not a target)
