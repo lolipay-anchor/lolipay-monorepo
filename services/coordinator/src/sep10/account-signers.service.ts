@@ -45,7 +45,8 @@ export class AccountSignersService {
     if (!Number.isInteger(medThreshold)) {
       throw new Error(`horizon returned no medium threshold for ${account}`);
     }
-    return { signers: body.signers ?? [], medThreshold: medThreshold as number };
+    const signers = (body.signers ?? []).filter((s) => s.weight > 0);
+    return { signers, medThreshold: medThreshold as number };
   }
 
   private async assertSameNetwork(): Promise<void> {
