@@ -11,7 +11,10 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   var go = document.getElementById('go');
   var base = ${JSON.stringify('/sep24/interactive/' + id)};
   var RPC = ${JSON.stringify(rpcUrl)};
+  var expected = go.getAttribute('data-account') || '';
   function say(t) { out.textContent = t; }
+  function short(a) { return a.slice(0, 5) + '\u2026' + a.slice(-5); }
+  function refuse(t) { return { refusal: t }; }
 
   function ask(type, extra, timeoutMs) {
     return new Promise(function (resolve) {
@@ -44,7 +47,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   say('Checking for a wallet in this browser…');
   ask('REQUEST_CONNECTION_STATUS', {}, 4000).then(function (reply) {
     if (!reply || !reply.isConnected) {
-      say('No wallet answered this page. This withdrawal needs a browser wallet that can sign a Soroban call. Open this link in a browser where yours is installed.');
+      say('Varial, formerly called Freighter, did not answer this page. Install the Varial browser extension in this browser, add the account ' + short(expected) + ' to it, then reload this page.');
       go.disabled = true;
       return;
     }
@@ -87,6 +90,10 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
     ask('REQUEST_ACCESS', {}, 120000)
       .then(function (access) {
         if (!access || !access.publicKey) throw new Error('the wallet did not give an address');
+        if (!expected) throw new Error('this page does not know which account the withdrawal belongs to');
+        if (access.publicKey !== expected) {
+          throw refuse('Varial is connected to ' + short(access.publicKey) + ', but this withdrawal belongs to ' + short(expected) + '. Nothing was signed. Switch Varial to ' + short(expected) + ', then press the button again.');
+        }
         say('Building the transaction…');
         return fetch(base + '/${txPath}', { credentials: 'same-origin' }).then(function (r) {
           return r.json().then(function (j) {
@@ -96,13 +103,24 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
         });
       })
       .then(function (built) {
+        return ask('REQUEST_NETWORK_DETAILS', {}, 10000).then(function (net) {
+          var details = net && (net.networkDetails || net);
+          if (!details || details.networkPassphrase !== built.networkPassphrase) {
+            throw refuse('Varial is on a different Stellar network from this withdrawal. Nothing was signed. Switch Varial to the network this withdrawal uses, then press the button again.');
+          }
+          return built;
+        });
+      })
+      .then(function (built) {
         say('Your wallet should be asking you to approve it now.');
         return ask('SUBMIT_TRANSACTION', {
           transactionXdr: built.xdr,
           networkPassphrase: built.networkPassphrase,
+          accountToSign: expected,
         }, 180000).then(function (signed) {
           if (!signed) throw new Error('the wallet never answered');
           if (signed.apiError || !signed.signedTransaction) throw new Error('the wallet refused');
+          if (signed.signerAddress !== expected) throw new Error('the wallet signed with a different account than this withdrawal belongs to, so it was not sent');
           return { signed: signed.signedTransaction, networkPassphrase: built.networkPassphrase };
         });
       })
@@ -128,6 +146,11 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
         setTimeout(function () { window.location.reload(); }, 5000);
       })
       .catch(function (e) {
+        if (e && e.refusal) {
+          say(e.refusal);
+          go.disabled = false;
+          return;
+        }
         say('That did not go through: ' + (e && e.message ? e.message : String(e)) + ' — you can press the button again.');
         go.disabled = false;
       });

@@ -71,6 +71,10 @@ const RAIL_WORDS: Record<Rail, string> = {
   QRIS: 'QRIS code',
 };
 
+function shortAccount(a: string): string {
+  return `${a.slice(0, 5)}…${a.slice(-5)}`;
+}
+
 @Injectable()
 export class Sep24Service {
   private readonly log = new Logger('Sep24');
@@ -364,7 +368,7 @@ export class Sep24Service {
         : '';
       return page(
         withdrawing ? 'How much would you like to withdraw?' : 'How much would you like to deposit?',
-        `${credits}${indicative}<form method="post" action="${escapeHtml(post('/amount'))}"><p><label>Amount in IDR<br><input name="fiat_amount" inputmode="numeric" required></label></p>${bank}<button type="submit">Continue</button></form>`,
+        `${credits}${withdrawing ? '<p>You will sign this withdrawal twice in the Varial browser extension, formerly called Freighter, with the account above. This page signs only with Varial for now, so add that account to Varial in this browser before you continue.</p>' : ''}${indicative}<form method="post" action="${escapeHtml(post('/amount'))}"><p><label>Amount in IDR<br><input name="fiat_amount" inputmode="numeric" required></label></p>${bank}<button type="submit">Continue</button></form>`,
       );
     }
     if (screen === 'waiting_on_escrow') {
@@ -393,6 +397,7 @@ export class Sep24Service {
     }
     if (screen === 'sign_funding' || screen === 'sign_release') {
       const funding = screen === 'sign_funding';
+      const signer = accountOf(row.stellarAccount);
       const o = row.order as any;
       const idrPerUsdc = effectiveIdrPerUsdc(o.fiatAmount, o.usdcAmount);
       const signBy = funding ? new Date(signingCutoffSecs(Number(o.payDeadline)) * 1000) : null;
@@ -407,6 +412,7 @@ export class Sep24Service {
       return page(
         funding ? 'Sign to lock your USDC' : 'Confirm your rupiah arrived',
         [
+          `<p>Sign with the Varial browser extension, formerly called Freighter, using the account <code>${escapeHtml(shortAccount(signer))}</code>.</p>`,
           funding
             ? [
                 `<p>Your wallet will ask you to approve moving <strong>${escapeHtml(formatUsdc(o.usdcAmount))}</strong> USDC into escrow. The provider then pays <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account, and the escrow releases to them when you confirm it arrived. Nothing leaves your wallet until you approve it.</p>`,
@@ -422,7 +428,7 @@ export class Sep24Service {
                 '<p><strong>Only press this if that money is actually in that account.</strong> Pressing it releases your USDC to the provider and cannot be undone. If it has not arrived, do not press it — the escrow still holds your USDC, and you can raise a dispute.</p>',
               ].join(''),
           `<div id="out"><p>Preparing…</p></div>`,
-          `<p><button id="go">${funding ? 'Sign in my wallet' : 'I received the rupiah — confirm'}</button></p>`,
+          `<p><button id="go" data-account="${escapeHtml(signer)}">${funding ? 'Sign in my wallet' : 'I received the rupiah — confirm'}</button></p>`,
           `<script src="${escapeHtml(this.formAction(id, funding ? '/fund.js' : '/release.js'))}"></script>`,
         ].join(''),
       );
