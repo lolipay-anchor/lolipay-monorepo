@@ -16,11 +16,21 @@ function signSep53(kp: Keypair, challenge: string): string {
 function makePrisma() {
   const links = new Map<string, any>();
   const challenges = new Map<string, any>();
+  const lps = new Map<string, any>();
+  const lpUpdateMany = async ({ where, data }: any) => {
+    const hit = [...lps.values()].filter(
+      (l) => l.stellarAddress === where.stellarAddress && l.personId === where.personId,
+    );
+    hit.forEach((l) => lps.set(l.stellarAddress, { ...l, ...data }));
+    return { count: hit.length };
+  };
+  const txLpUpdateMany = jest.fn(lpUpdateMany);
 
   const client: any = {
     person: {
       create: jest.fn(async () => ({ id: 'person-new' })),
     },
+    lp: { updateMany: jest.fn(lpUpdateMany) },
     walletLink: {
       findUnique: jest.fn(async ({ where, include }: any) => {
         const l = links.get(where.stellarAddress);
@@ -73,8 +83,8 @@ function makePrisma() {
     },
   };
   client.$executeRaw = jest.fn(async () => 0);
-  client.$transaction = jest.fn(async (cb: any) => cb(client));
-  return { client, links, challenges };
+  client.$transaction = jest.fn(async (cb: any) => cb({ ...client, lp: { updateMany: txLpUpdateMany } }));
+  return { client, links, challenges, lps, txLpUpdateMany };
 }
 
 function seedLink(links: Map<string, any>, address: string, personId: string, status = 'ACTIVE') {
@@ -94,6 +104,8 @@ async function proofFor(caller: string, kp: Keypair, svcRef?: PersonService) {
 describe('PersonService wallet linking demands a fresh, single-use proof', () => {
   let prisma: any;
   let links: Map<string, any>;
+  let lps: Map<string, any>;
+  let txLp: jest.Mock;
   let svc: PersonService;
   let kp: Keypair;
 
@@ -101,6 +113,8 @@ describe('PersonService wallet linking demands a fresh, single-use proof', () =>
     const made = makePrisma();
     prisma = made.client;
     links = made.links;
+    lps = made.lps;
+    txLp = made.txLpUpdateMany;
     svc = new PersonService(prisma);
     kp = Keypair.random();
     seedLink(links, CALLER_A, PERSON_A);
@@ -146,6 +160,29 @@ describe('PersonService wallet linking demands a fresh, single-use proof', () =>
     expect(link.stellarAddress).toBe(kp.publicKey());
     expect(link.personId).toBe(PERSON_A);
     expect(link.status).toBe('ACTIVE');
+  });
+
+  it('links a provider row that has no person to the person the new wallet is linked to', async () => {
+    lps.set(kp.publicKey(), { stellarAddress: kp.publicKey(), personId: null });
+    const challenge = await svc.issueLinkChallenge(CALLER_A, kp.publicKey());
+
+    await svc.linkWallet(CALLER_A, kp.publicKey(), { challenge, signature: signSep53(kp, challenge) });
+
+    expect(lps.get(kp.publicKey()).personId).toBe(PERSON_A);
+    expect(txLp).toHaveBeenCalledTimes(1);
+    expect(prisma.lp.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('links a provider row when a REVOKED link to the same person is reactivated', async () => {
+    seedLink(links, kp.publicKey(), PERSON_A, 'REVOKED');
+    lps.set(kp.publicKey(), { stellarAddress: kp.publicKey(), personId: null });
+    const challenge = await svc.issueLinkChallenge(CALLER_A, kp.publicKey());
+
+    const link = await svc.linkWallet(CALLER_A, kp.publicKey(), { challenge, signature: signSep53(kp, challenge) });
+
+    expect(link.status).toBe('ACTIVE');
+    expect(lps.get(kp.publicKey()).personId).toBe(PERSON_A);
+    expect(txLp).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a challenge minted for a different address', async () => {
@@ -246,6 +283,35 @@ describe('PersonService wallet linking demands a fresh, single-use proof', () =>
         signature: signSep53(kp, challenge),
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('revoking a wallet clears the provider row of that person only, and linking it again restores it', async () => {
+    seedLink(links, kp.publicKey(), PERSON_A);
+    seedLink(links, 'GKEEP', PERSON_A);
+    lps.set(kp.publicKey(), { stellarAddress: kp.publicKey(), personId: PERSON_A });
+    lps.set('GOTHER', { stellarAddress: 'GOTHER', personId: PERSON_B });
+    lps.set('GKEEP', { stellarAddress: 'GKEEP', personId: PERSON_A });
+
+    await svc.revokeWallet(CALLER_A, kp.publicKey());
+
+    expect(lps.get(kp.publicKey()).personId).toBeNull();
+    expect(lps.get('GOTHER').personId).toBe(PERSON_B);
+    expect(lps.get('GKEEP').personId).toBe(PERSON_A);
+
+    const challenge = await svc.issueLinkChallenge(CALLER_A, kp.publicKey());
+    await svc.linkWallet(CALLER_A, kp.publicKey(), { challenge, signature: signSep53(kp, challenge) });
+
+    expect(lps.get(kp.publicKey()).personId).toBe(PERSON_A);
+  });
+
+  it('revoking a wallet leaves a provider row that another person holds at the same address', async () => {
+    seedLink(links, kp.publicKey(), PERSON_A);
+    seedLink(links, 'GKEEP', PERSON_A);
+    lps.set(kp.publicKey(), { stellarAddress: kp.publicKey(), personId: PERSON_B });
+
+    await svc.revokeWallet(CALLER_A, kp.publicKey());
+
+    expect(lps.get(kp.publicKey()).personId).toBe(PERSON_B);
   });
 
   it('does not free the address when a link is revoked', async () => {

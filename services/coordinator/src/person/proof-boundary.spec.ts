@@ -8,6 +8,7 @@ function makePrisma() {
   const links = new Map<string, any>();
   const client: any = {
     person: { create: jest.fn(async () => ({ id: 'person-1' })) },
+    lp: { updateMany: jest.fn(async () => ({ count: 0 })) },
     walletLink: {
       findUnique: jest.fn(async ({ where, include }: any) => {
         const l = links.get(where.stellarAddress);

@@ -124,6 +124,62 @@ describe('IndexerService.applyEvent', () => {
     );
   });
 
+  const LOCK_HASH = 'ab'.repeat(32);
+  const lockWrites = (prisma: any) =>
+    prisma.order.updateMany.mock.calls.filter((c: any) => 'lockTxHash' in c[0].data);
+
+  it('records the lock transaction hash on trade_created, lowercased', async () => {
+    const { svc, prisma } = make('MATCHED');
+    await svc.applyEvent({
+      topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID],
+      value: VALUE_EMPTY,
+      contractId: 'CXXX',
+      txHash: LOCK_HASH.toUpperCase(),
+    });
+    expect(lockWrites(prisma)).toEqual([
+      [{ where: { id: 'ord-1', lockTxHash: null }, data: { lockTxHash: LOCK_HASH } }],
+    ]);
+  });
+
+  it('records the lock hash even when the order is already FUNDED', async () => {
+    const { svc, prisma } = make('FUNDED');
+    const advanced = await svc.applyEvent({
+      topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID],
+      value: VALUE_EMPTY,
+      contractId: 'CXXX',
+      txHash: LOCK_HASH,
+    });
+    expect(advanced).toBe(0);
+    expect(lockWrites(prisma)).toHaveLength(1);
+    expect(lockWrites(prisma)[0][0].where).toEqual({ id: 'ord-1', lockTxHash: null });
+  });
+
+  it('writes the lock hash only where none is recorded, so an existing one is never overwritten', async () => {
+    const { svc, prisma } = make('FUNDED', { orderOverrides: { lockTxHash: 'cd'.repeat(32) } });
+    await svc.applyEvent({
+      topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID],
+      value: VALUE_EMPTY,
+      contractId: 'CXXX',
+      txHash: LOCK_HASH,
+    });
+    expect(lockWrites(prisma)).toHaveLength(1);
+    expect(lockWrites(prisma).every((c: any) => c[0].where.lockTxHash === null)).toBe(true);
+  });
+
+  it('records no lock hash for a malformed hash, for another event, or for a refused contract', async () => {
+    for (const txHash of ['not-a-hash', undefined]) {
+      const { svc, prisma } = make('MATCHED');
+      await svc.applyEvent({ topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID], value: VALUE_EMPTY, contractId: 'CXXX', txHash });
+      expect(lockWrites(prisma)).toHaveLength(0);
+    }
+    const other = make('MATCHED');
+    await other.svc.applyEvent({ topic: [TOPIC_FIAT_PAID, TOPIC_TRADE_ID], value: VALUE_EMPTY, contractId: 'CXXX', txHash: LOCK_HASH });
+    expect(lockWrites(other.prisma)).toHaveLength(0);
+    const wrong = make('MATCHED');
+    await wrong.svc.applyEvent({ topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID], value: VALUE_EMPTY, contractId: 'CWRONG', txHash: LOCK_HASH });
+    expect(lockWrites(wrong.prisma)).toHaveLength(0);
+  });
+
   it('REFUSES to advance when the on-chain trade is underfunded against the order (X0)', async () => {
     const errSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const { svc, order, prisma, notifications, stellar } = make('MATCHED');
@@ -135,6 +191,7 @@ describe('IndexerService.applyEvent', () => {
       topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID],
       value: VALUE_EMPTY,
       contractId: 'CXXX',
+      txHash: LOCK_HASH,
     });
 
     expect(advanced).toBe(0);
@@ -156,6 +213,7 @@ describe('IndexerService.applyEvent', () => {
       topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID],
       value: VALUE_EMPTY,
       contractId: 'CXXX',
+      txHash: LOCK_HASH,
     });
 
     expect(advanced).toBe(0);

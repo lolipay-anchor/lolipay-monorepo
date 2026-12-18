@@ -47,6 +47,7 @@ function makeWorld(opts: { personCreateThrows?: boolean } = {}) {
         return p;
       }),
     },
+    lp: { updateMany: jest.fn(async () => ({ count: 0 })) },
     walletLink: {
       findUnique: jest.fn(async ({ where, include }: any) => {
         const l = links.get(where.stellarAddress);

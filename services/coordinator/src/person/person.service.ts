@@ -18,8 +18,16 @@ export class PersonService {
   constructor(private prisma: PrismaService) {}
 
   async proveWallet(address: string, authMethod: WalletAuthMethod): Promise<Person> {
-    const existing = await this.linkedPerson(address);
-    if (existing) return existing;
+    const link = await this.linkedPerson(address);
+    if (link) {
+      if (link.status === 'ACTIVE') {
+        await this.prisma.lp.updateMany({
+          where: { stellarAddress: address, personId: null },
+          data: { personId: link.personId },
+        });
+      }
+      return link.person;
+    }
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -27,13 +35,17 @@ export class PersonService {
         await tx.walletLink.create({
           data: { stellarAddress: address, personId: person.id, authMethod },
         });
+        await tx.lp.updateMany({
+          where: { stellarAddress: address, personId: null },
+          data: { personId: person.id },
+        });
         return person;
       });
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
       const raced = await this.linkedPerson(address);
       if (!raced) throw err;
-      return raced;
+      return raced.person;
     }
   }
 
@@ -120,15 +132,19 @@ export class PersonService {
           throw new UnauthorizedException('link challenge is unknown, spent or expired');
         }
 
-        if (existing) {
-          return tx.walletLink.update({
-            where: { stellarAddress: address },
-            data: { status: 'ACTIVE', authMethod: 'SEP53', provenAt: new Date() },
-          });
-        }
-        return tx.walletLink.create({
-          data: { stellarAddress: address, personId, authMethod: 'SEP53' },
+        const linked = existing
+          ? await tx.walletLink.update({
+              where: { stellarAddress: address },
+              data: { status: 'ACTIVE', authMethod: 'SEP53', provenAt: new Date() },
+            })
+          : await tx.walletLink.create({
+              data: { stellarAddress: address, personId, authMethod: 'SEP53' },
+            });
+        await tx.lp.updateMany({
+          where: { stellarAddress: address, personId: null },
+          data: { personId },
         });
+        return linked;
       });
     } catch (err) {
       if (isUniqueViolation(err)) {
@@ -155,15 +171,18 @@ export class PersonService {
       if (revoked.count !== 1) {
         throw new ConflictException('no active link between this person and this address');
       }
+      await tx.lp.updateMany({
+        where: { stellarAddress: address, personId },
+        data: { personId: null },
+      });
     });
   }
 
-  private async linkedPerson(address: string): Promise<Person | null> {
-    const link = await this.prisma.walletLink.findUnique({
+  private async linkedPerson(address: string): Promise<(WalletLink & { person: Person }) | null> {
+    return this.prisma.walletLink.findUnique({
       where: { stellarAddress: address },
       include: { person: true },
     });
-    return link ? link.person : null;
   }
 }
 

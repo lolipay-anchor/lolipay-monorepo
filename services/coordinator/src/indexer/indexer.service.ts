@@ -173,6 +173,16 @@ export class IndexerService {
       if (!bound) return 0;
     }
 
+    if (name === 'trade_created') {
+      const lockHash = settlementHashOf(ev);
+      if (lockHash) {
+        await this.prisma.order.updateMany({
+          where: { id: order.id, lockTxHash: null },
+          data: { lockTxHash: lockHash },
+        });
+      }
+    }
+
     if (name === 'resolved') return this.applyResolvedEvent(ev, order, toScVal);
     if (name === 'disputed') return this.applyDisputedEvent(ev, order, toScVal);
 

@@ -6,7 +6,16 @@ const ADDR_B = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
 function makePrisma() {
   const people = new Map<string, any>();
   const links = new Map<string, any>();
+  const lps = new Map<string, any>();
   let seq = 0;
+  const lpUpdateMany = async ({ where, data }: any) => {
+    const hit = [...lps.values()].filter(
+      (l) => l.stellarAddress === where.stellarAddress && l.personId === where.personId,
+    );
+    hit.forEach((l) => lps.set(l.stellarAddress, { ...l, ...data }));
+    return { count: hit.length };
+  };
+  const txLpUpdateMany = jest.fn(lpUpdateMany);
 
   const client: any = {
     person: {
@@ -17,6 +26,7 @@ function makePrisma() {
       }),
       findUnique: jest.fn(async ({ where }: any) => people.get(where.id) ?? null),
     },
+    lp: { updateMany: jest.fn(lpUpdateMany) },
     walletLink: {
       findUnique: jest.fn(async ({ where, include }: any) => {
         const l = links.get(where.stellarAddress);
@@ -29,7 +39,7 @@ function makePrisma() {
           e.code = 'P2002';
           throw e;
         }
-        links.set(data.stellarAddress, { ...data });
+        links.set(data.stellarAddress, { status: 'ACTIVE', ...data });
         return data;
       }),
     },
@@ -39,6 +49,7 @@ function makePrisma() {
     const wroteLinks: string[] = [];
     const scoped = {
       ...client,
+      lp: { updateMany: txLpUpdateMany },
       person: {
         ...client.person,
         create: jest.fn(async (args: any) => {
@@ -66,6 +77,8 @@ function makePrisma() {
   });
   client.people = people;
   client.links = links;
+  client.lps = lps;
+  client.txLpUpdateMany = txLpUpdateMany;
   return client;
 }
 
@@ -127,5 +140,48 @@ describe('PersonService.proveWallet', () => {
     expect(b.id).toBe(a.id);
     expect(prisma.walletLink.create).toHaveBeenCalledTimes(2);
     expect(prisma.people.size).toBe(1);
+  });
+
+  it('links an existing provider row with no person to the person it proves, in the same transaction', async () => {
+    const prisma = makePrisma();
+    prisma.lps.set(ADDR_A, { stellarAddress: ADDR_A, personId: null });
+    prisma.lps.set(ADDR_B, { stellarAddress: ADDR_B, personId: 'someone-else' });
+    const svc = new PersonService(prisma);
+
+    const person = await svc.proveWallet(ADDR_A, 'SEP10');
+    await svc.proveWallet(ADDR_B, 'SEP10');
+
+    expect(prisma.lps.get(ADDR_A).personId).toBe(person.id);
+    expect(prisma.lps.get(ADDR_B).personId).toBe('someone-else');
+    expect(prisma.txLpUpdateMany).toHaveBeenCalledWith({
+      where: { stellarAddress: ADDR_A, personId: null },
+      data: { personId: person.id },
+    });
+    expect(prisma.lp.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('links a provider row left unlinked when the wallet is already ACTIVE-linked', async () => {
+    const prisma = makePrisma();
+    const svc = new PersonService(prisma);
+    const person = await svc.proveWallet(ADDR_A, 'SEP10');
+    prisma.lps.set(ADDR_A, { stellarAddress: ADDR_A, personId: null });
+
+    const again = await svc.proveWallet(ADDR_A, 'SEP10');
+
+    expect(again.id).toBe(person.id);
+    expect(prisma.lps.get(ADDR_A).personId).toBe(person.id);
+  });
+
+  it('does not link a provider row through a REVOKED wallet link', async () => {
+    const prisma = makePrisma();
+    const svc = new PersonService(prisma);
+    const person = await svc.proveWallet(ADDR_A, 'SEP10');
+    prisma.links.set(ADDR_A, { ...prisma.links.get(ADDR_A), status: 'REVOKED' });
+    prisma.lps.set(ADDR_A, { stellarAddress: ADDR_A, personId: null });
+
+    await svc.proveWallet(ADDR_A, 'SEP10');
+
+    expect(prisma.lps.get(ADDR_A).personId).toBeNull();
+    expect(person.id).toBeDefined();
   });
 });

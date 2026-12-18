@@ -119,6 +119,7 @@ model Order {
   settledStatus       OrderStatus?
   eventPos            BigInt      @default(0)
   settlementTxHash    String?
+  lockTxHash          String?
   postSettleDeadline  BigInt?
   resolverDisputed    Boolean     @default(false)
   onChainDisputedBy   String?
@@ -138,6 +139,8 @@ model Order {
   @@index([liabilityEstablished, slashDeadline])
   @@index([lpId, status])
   @@index([status])
+  @@index([lockTxHash])
+  @@index([settlementTxHash])
   @@unique([proofRrn, lpId])
   sep24               Sep24Transaction?
 }
