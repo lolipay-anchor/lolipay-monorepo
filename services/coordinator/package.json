@@ -86,7 +86,8 @@
     "setupFiles": [
       "<rootDir>/jest-setup.ts"
     ],
-    "testTimeout": 30000
+    "testTimeout": 30000,
+    "maxWorkers": 4
   },
   "overrides": {
     "axios": "^1.19.0",
