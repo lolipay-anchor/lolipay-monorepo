@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
+import { onlineManager } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { makeFakeSocket } from './realtime-helpers'
@@ -121,5 +122,78 @@ describe('OrderStatus: a failed refresh', () => {
     expect(await screen.findByText('not allowed')).toBeTruthy()
     expect(screen.queryByTestId('open-dispute')).toBeNull()
     expect(screen.queryByText(REFRESH_NOTICE)).toBeNull()
+  })
+
+  describe('on a FUNDED top-up with the account shown', () => {
+    const TOP_UP = {
+      ...ORDER,
+      flow: 'TOP_UP',
+      status: 'FUNDED',
+      payment_instructions: '1234567890',
+      payment_institution: 'BCA',
+    } as Order
+    const DANGER = /do not send the rupiah yet/i
+
+    const pollTopUp = () =>
+      lastSocket.__trigger('order:update', { id: 'ord-rf-1', status: 'FUNDED', flow: 'TOP_UP', updated_at: new Date().toISOString() })
+
+    it('shows the stronger text instead of the general line, and keeps the account', async () => {
+      mockGetOrder.mockResolvedValueOnce(TOP_UP)
+      mount()
+      await screen.findByText('1234567890')
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      pollTopUp()
+      const danger = await screen.findByText(DANGER)
+      expect(danger.parentElement?.textContent).toContain('We could not refresh this order, so it may have changed.')
+      expect(danger.parentElement?.textContent).toContain('keep your receipt')
+      expect(screen.queryByTestId('refresh-failed')).toBeNull()
+      expect(screen.getByText('1234567890')).toBeTruthy()
+      expect(screen.getByText(/Send exactly/)).toBeTruthy()
+    })
+
+    it('shows it while the browser is offline and no error is set, and drops it when back online', async () => {
+      mockGetOrder.mockResolvedValue(TOP_UP)
+      mount()
+      await screen.findByText('1234567890')
+      act(() => onlineManager.setOnline(false))
+      try {
+        pollTopUp()
+        await screen.findByText(DANGER)
+        expect(screen.getByText('1234567890')).toBeTruthy()
+      } finally {
+        act(() => onlineManager.setOnline(true))
+      }
+      await waitFor(() => expect(screen.queryByText(DANGER)).toBeNull())
+    })
+
+    it('with no account shown there is no card to hold it, so the general line stays', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...TOP_UP, payment_instructions: undefined, payment_instructions_withheld: 'kyc_required' })
+      mount()
+      await screen.findByText(/identity check is complete/)
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      pollTopUp()
+      await screen.findByTestId('refresh-failed')
+      expect(screen.queryByText(DANGER)).toBeNull()
+    })
+
+    it('after the payment window the card is gone, so the general line stays', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...TOP_UP, pay_deadline: Math.floor(Date.now() / 1000) - 60 })
+      mount()
+      await screen.findByText(/Payment window closed/)
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      pollTopUp()
+      await screen.findByTestId('refresh-failed')
+      expect(screen.queryByText(DANGER)).toBeNull()
+    })
+
+    it('another state shows only the general line', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...TOP_UP, status: 'FIAT_PAID' })
+      mount()
+      await screen.findByTestId('open-dispute')
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      pollAgain()
+      await screen.findByTestId('refresh-failed')
+      expect(screen.queryByText(DANGER)).toBeNull()
+    })
   })
 })

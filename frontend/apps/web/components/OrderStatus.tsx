@@ -145,7 +145,7 @@ export function OrderStatus({ id, submitFn }: Props) {
     toast('Reference copied', 'success')
   }
 
-  const { data: order, isLoading, error } = useQuery({
+  const { data: order, isLoading, error, fetchStatus } = useQuery({
     queryKey: ['order', id],
     queryFn: () => getOrder(client, id),
     refetchInterval: (q) => {
@@ -201,13 +201,16 @@ export function OrderStatus({ id, submitFn }: Props) {
     postSettleDeadlineMs != null && postSettleDeadlineMs > Date.now() && !decidedForUser
 
   const paymentWindowClosed = pastDeadline || (payDeadlineMs !== null && payDeadlineMs <= Date.now())
+  const cannotRefresh = !!error || fetchStatus === 'paused'
+  const dangerousStale =
+    cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
   const refundWindowOpen = refundElapsed || (refundOpensAtMs !== null && refundOpensAtMs <= Date.now())
 
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
       <main className="flex flex-1 flex-col gap-3.5 px-[18px] pt-4 animate-lp-rise">
-        {error && (
-          <p role="status" className="text-[11.5px] text-lp-faint" data-testid="refresh-failed">
+        {cannotRefresh && !dangerousStale && (
+          <p role="status" className="text-[13px] text-lp-ink" data-testid="refresh-failed">
             We could not refresh this order. What you see may be out of date.
           </p>
         )}
@@ -321,6 +324,14 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <p className="mb-1 font-geist-mono text-[11px] uppercase tracking-[.08em] text-lp-muted">
                   Transfer to
                 </p>
+                {dangerousStale && (
+                  <div className="mb-2 flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]" data-testid="stale-do-not-send">
+                    <AlertTriangle size={17} strokeWidth={1.8} className="mt-0.5 flex-none text-lp-amber" aria-hidden="true" />
+                    <p className="text-xs leading-[1.45] text-lp-ink">
+                      <strong>Do not send the rupiah yet.</strong> We could not refresh this order, so it may have changed. This page tries again by itself while it is open. Send only after this message is gone. Already sent it? Do not send it again, and keep your receipt.
+                    </p>
+                  </div>
+                )}
                 <p
                   className="mb-1 text-[13.5px] font-semibold text-lp-ink"
                   dir={order.payment_institution ? 'ltr' : undefined}
