@@ -41,6 +41,7 @@ import { ConfigCache } from '../config/config-cache';
 import {
   OrderStatusService,
   isAhead,
+  disputeTimeFrom,
   REFRESH_FROM_CHAIN_STATUSES,
 } from './order-status.service';
 import { OrderTxService } from './order-tx.service';
@@ -428,7 +429,7 @@ export class OrderService {
           where: { id, status: order.status },
           data: {
             status: onChain.status as any,
-            ...(onChain.status === 'DISPUTED' && !order.disputeAt ? { disputeAt: new Date() } : {}),
+            ...disputeTimeFrom(onChain),
             ...settlementFieldsFrom(onChain),
           },
         });

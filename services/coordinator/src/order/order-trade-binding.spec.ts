@@ -112,15 +112,18 @@ describe('OrderService — an on-chain trade must bind to the order before it co
     });
 
     it.each([
-      ['empty', null, true],
-      ['already set', new Date('2026-01-01T00:00:00.000Z'), false],
-    ])('a chain DISPUTED read stamps disputeAt when it is %s: %s', async (_label, existing, expectStamp) => {
+      ['empty', null],
+      ['already set', new Date('2026-01-01T00:00:00.000Z')],
+    ])('a chain DISPUTED read stamps the chain time of the raise when disputeAt is %s', async (_label, existing) => {
+      const raisedAt = NOW_SECS - 600;
       const { svc, prisma } = makeSvc(
         { status: 'FIAT_PAID', disputeAt: existing },
         {
           getTradeStatusStrict: jest
             .fn()
-            .mockImplementation(async () => onChainTradeFor(makeOrder(), 'DISPUTED')),
+            .mockImplementation(async () =>
+              onChainTradeFor(makeOrder(), 'DISPUTED', { resolverDeadline: BigInt(raisedAt + 86_400) }),
+            ),
         },
       );
 
@@ -129,8 +132,7 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       const write = prisma.order.updateMany.mock.calls[0][0];
       expect(write.where).toEqual({ id: 'order-1', status: 'FIAT_PAID' });
       expect(write.data.status).toBe('DISPUTED');
-      if (expectStamp) expect(write.data.disputeAt).toBeInstanceOf(Date);
-      else expect(write.data).not.toHaveProperty('disputeAt');
+      expect(write.data.disputeAt).toEqual(new Date(raisedAt * 1000));
     });
 
     it('still refuses the cancel when the on-chain trade genuinely binds and is funded', async () => {
