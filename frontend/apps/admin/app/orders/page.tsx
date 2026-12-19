@@ -17,14 +17,33 @@ import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 
 export type SubmitFn = (signedXdr: string, networkPassphrase: string) => Promise<unknown>
 
-async function defaultSubmit(signedXdr: string, networkPassphrase: string) {
+export async function defaultSubmit(signedXdr: string, networkPassphrase: string) {
   const server = new rpc.Server(
     process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org',
   )
   const tx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase)
   const res = await server.sendTransaction(tx)
   if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
+  await waitForTx(server, res.hash)
   return res
+}
+
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+export async function waitForTx(
+  server: { getTransaction: (hash: string) => Promise<{ status: string }> },
+  hash: string,
+  sleep: (ms: number) => Promise<void> = sleepMs,
+  tries = 20,
+  delayMs = 1500,
+): Promise<'SUCCESS' | 'UNCONFIRMED'> {
+  for (let i = 0; i < tries; i++) {
+    const { status } = await server.getTransaction(hash)
+    if (status === 'SUCCESS') return 'SUCCESS'
+    if (status === 'FAILED') throw new Error('The transaction failed on the network.')
+    await sleep(delayMs)
+  }
+  return 'UNCONFIRMED'
 }
 
 const TX_HASH = /^[0-9a-f]{64}$/i
@@ -762,6 +781,7 @@ export function SlashAction({
   const full = order.usdc_amount
   const [amount, setAmount] = React.useState('')
   const [sent, setSent] = React.useState(false)
+  const fieldId = React.useId()
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [state, setState] = React.useState<{
@@ -820,6 +840,7 @@ export function SlashAction({
   const decidedAgainstProvider = order.resolution === (order.flow === 'TOP_UP' ? 'released' : 'refunded')
   const notLiable = state?.established === false && !decidedAgainstProvider
   const overRemaining = state !== null && amount !== '' && BigInt(amount) > BigInt(state.remaining)
+  const recoverLabel = amount !== '' && amount !== '0' ? `Recover ${exactUSDC(BigInt(amount))} USDC` : 'Recover'
   const behindVerdict = state?.established === false && decidedAgainstProvider
   if (notLiable && order.status !== 'DISPUTED') return null
 
@@ -847,9 +868,14 @@ export function SlashAction({
           }}
           disabled={busy}
           aria-label="Amount to recover, in USDC base units"
+          aria-invalid={overRemaining}
+          aria-describedby={overRemaining ? `${fieldId}-over` : `${fieldId}-unit`}
           data-testid="slash-amount"
           className="flex-1 rounded bg-lp-surface border border-lp-line px-2 py-1 text-xs text-lp-text"
         />
+        <span id={`${fieldId}-unit`} className="text-[11px] text-lp-muted" data-testid="slash-unit">
+          base units of USDC, 10000000 = 1 USDC
+        </span>
         <Button
           size="sm"
           variant="outline"
@@ -870,9 +896,9 @@ export function SlashAction({
           disabled={busy || notLiable || amount === '' || amount === '0' || overRemaining}
           onClick={slash}
           data-testid="slash-submit"
-          aria-label="Recover from bond"
+          aria-label={`${recoverLabel} from bond`}
         >
-          Recover
+          {recoverLabel}
         </Button>
       </div>
       {sent && (
@@ -881,7 +907,7 @@ export function SlashAction({
         </p>
       )}
       {overRemaining && state && (
-        <p className="text-xs font-semibold text-lp-danger" role="alert" data-testid="slash-over">
+        <p id={`${fieldId}-over`} className="text-xs font-semibold text-lp-danger" role="alert" data-testid="slash-over">
           {state.remaining === '0'
             ? 'This trade has already been recovered in full. There is nothing left to take.'
             : `The amount is more than is left to recover on this trade. Type ${state.remaining} or less. That is ${exactUSDC(BigInt(state.remaining))} USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than the amount you type, Recover is refused and no USDC moves.`}
@@ -935,10 +961,21 @@ function OrdersList() {
   const statusParam = filter === 'ALL' || filter === 'DISPUTED' ? undefined : (filter as OrderStatus)
   const qc = useQueryClient()
 
-  const { data: rawOrders, isLoading, error } = useQuery({
+  const { data: listOrders, isLoading, error } = useQuery({
     queryKey: ['adminOrders', filter],
     queryFn: () => getAdminOrders(client, statusParam),
   })
+  const { data: disputedOrders } = useQuery({
+    queryKey: ['adminOrders', filter, 'by-status'],
+    queryFn: () => getAdminOrders(client, 'DISPUTED'),
+    enabled: filter === 'DISPUTED',
+  })
+  const rawOrders = React.useMemo(() => {
+    if (!listOrders) return listOrders
+    if (!disputedOrders) return listOrders
+    const seen = new Set(listOrders.map((o) => o.id))
+    return [...listOrders, ...disputedOrders.filter((o) => !seen.has(o.id))]
+  }, [listOrders, disputedOrders])
   const orders = React.useMemo(
     () =>
       filter === 'DISPUTED'
@@ -976,17 +1013,23 @@ function OrdersList() {
         <p className="text-lp-muted text-sm text-center py-8">Loading…</p>
       )}
 
-      {error && !isLoading && (
+      {error && !isLoading && !orders && (
         <p className="text-lp-danger text-sm text-center py-8">
           Failed to load orders. Please try again.
         </p>
       )}
 
-      {!isLoading && !error && orders && orders.length === 0 && (
+      {error && !isLoading && orders && (
+        <p className="text-lp-danger text-xs text-center py-2" role="status" data-testid="orders-stale">
+          Could not refresh the list. Showing the last list that loaded.
+        </p>
+      )}
+
+      {!isLoading && orders && orders.length === 0 && !error && (
         <p className="text-lp-muted text-sm text-center py-8">No orders found.</p>
       )}
 
-      {!isLoading && !error && orders && orders.length > 0 && (
+      {!isLoading && orders && orders.length > 0 && (
         <ul className="space-y-3">
           {orders.map((o) => (
             <li key={o.id}>

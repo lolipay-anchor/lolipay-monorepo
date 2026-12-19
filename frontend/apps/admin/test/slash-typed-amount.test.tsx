@@ -172,3 +172,22 @@ it('keeps the leading zeros of the fraction: 10000001 reads 1.0000001', async ()
   type('20000000')
   expect(screen.getByTestId('slash-over').textContent).toContain('That is 1.0000001 USDC,')
 })
+
+it('keeps the amount, resets nothing and reads nothing again while the submission has no result yet', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  let done: () => void = () => {}
+  const submit = vi.fn().mockReturnValue(new Promise<void>((r) => { done = r }))
+  render(wrap(B, submit))
+  await settle()
+  const reads = vi.mocked(api.getSlashState).mock.calls.length
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(amt()).toBe('10000000')
+  expect(screen.queryByTestId('slash-sent')).toBeNull()
+  expect(vi.mocked(api.getSlashState).mock.calls.length).toBe(reads)
+  await act(async () => { done() })
+  await settle()
+  expect(amt()).toBe('')
+  expect(vi.mocked(api.getSlashState).mock.calls.length).toBeGreaterThan(reads)
+})
