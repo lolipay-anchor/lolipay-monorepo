@@ -308,11 +308,7 @@ it is built: the status function does not read the settled status, so the regres
 current behaviour. This paragraph will be replaced, not deleted, when that ships.
 
 **What this implementation does about it, stated as implementation rather than protocol.** SEP-24's
-`message` field exists precisely to carry a human explanation alongside a status, and this anchor
-emits it for a few states — a withdrawal waiting for the user's funding signature or the
-user's confirmation, and a deposit that is funded, with or without the user's claim, or refunded — and
-**for none of the four gaps above** (corrected 2026-09-30; this sentence used to give a count, which
-had already aged). Closing that is implementation work,
+`message` field exists precisely to carry a human explanation alongside a status, and this anchor emits it for a few states: a withdrawal waiting for the user's funding signature or the user's confirmation; a deposit that is funded, with or without the user's claim, or refunded; and a deposit or withdrawal that reports `expired`. For gap 2 the message tells the person what to do next, not which of the two causes closed the order. For gap 1, no message tells a deposit still looking for a provider from one that has found one. For gaps 3 and 4, a transaction in dispute carries no message (corrected 2026-12-19; this paragraph used to say that none of the four gaps had a message). Adding what is missing is implementation work,
 not a protocol limitation, and naming it here is more useful than claiming the protocol is at fault.
 `more_info_url` is served on every transaction and is where the full situation can be described.
 Neither `on_change_callback` nor the one-shot `callback`, both defined by SEP-24 for exactly this
