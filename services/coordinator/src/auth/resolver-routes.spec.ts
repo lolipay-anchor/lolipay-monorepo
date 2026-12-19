@@ -22,6 +22,7 @@ async function boot(resolverAddress: string | undefined) {
     buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'x' }),
     orderForSlashState: jest.fn().mockResolvedValue({ tradeId: 't', usdcAmount: 1n, contractId: null }),
     slashState: jest.fn().mockResolvedValue({ tradeAmount: 1n, recovered: 0n, remaining: 1n, deadline: null, liabilityEstablished: true }),
+    stakingContractId: jest.fn().mockReturnValue('CSTAKING'),
   };
   const orders = { getOrder: jest.fn().mockResolvedValue({}), postDispute: jest.fn() };
   const proofs = {
@@ -33,6 +34,7 @@ async function boot(resolverAddress: string | undefined) {
     config: jest.fn().mockResolvedValue({ id: 1 }),
     setStatus: jest.fn(),
     listOrders: jest.fn().mockResolvedValue([]),
+    currentEscrowId: jest.fn().mockReturnValue('CCURRENT'),
     getOrderRisk: jest.fn(),
   };
   const mod = await Test.createTestingModule({

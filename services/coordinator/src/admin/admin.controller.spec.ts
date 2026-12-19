@@ -19,6 +19,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
     register: jest.fn().mockResolvedValue({ id: VALID_UUID_V4, status: 'APPROVED' }),
     list: jest.fn().mockResolvedValue([]),
     listOrders: jest.fn().mockResolvedValue([]),
+    currentEscrowId: jest.fn().mockReturnValue('CCURRENT'),
     config: jest.fn().mockResolvedValue({ id: 1 }),
     updateConfigTransactional: jest.fn(),
     listMarkets: jest.fn().mockResolvedValue([]),

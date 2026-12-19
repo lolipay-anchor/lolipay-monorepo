@@ -444,6 +444,10 @@ export class AdminService {
     return updated;
   }
 
+  currentEscrowId(): string {
+    return this.cfg.escrowContractId;
+  }
+
   async getOrderRisk(id: string, caller?: { role: string; address: string }): Promise<OrderRisk> {
     const order = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
     if (!order) throw new NotFoundException();

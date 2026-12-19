@@ -133,6 +133,7 @@ export class OrderController {
       remaining: st.remaining.toString(),
       slash_deadline: st.deadline,
       liability_established: st.liabilityEstablished,
+      staking_contract_id: this.tx.stakingContractId(),
     };
   }
 

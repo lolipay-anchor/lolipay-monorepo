@@ -384,6 +384,10 @@ export class OrderTxService {
     }
   }
 
+  stakingContractId(): string {
+    return this.cfg.stakingContractId;
+  }
+
   async orderForSlashState(
     orderId: string,
     caller?: { role: string; address: string },

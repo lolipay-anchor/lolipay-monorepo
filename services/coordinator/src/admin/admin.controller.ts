@@ -96,7 +96,12 @@ export class AdminController {
       this.admin.config(),
     ]);
 
-    return orders.map((o) => serializeOrderBase(o, config));
+    const current = this.admin.currentEscrowId();
+    return orders.map((o) => ({
+      ...serializeOrderBase(o, config),
+      contract_id: o.contractId ?? null,
+      current_escrow_contract_id: current,
+    }));
   }
 
   @Get('orders/:id/risk')
