@@ -126,7 +126,7 @@ export class Sep12Service {
         this.log.warn(
           `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: this anchor cannot show it opened that session`,
         );
-        if (!tagged || refusing) {
+        if (!tagged) {
           this.refusals.droppedOutOfSession(
             'a delivery named a session this anchor cannot show it opened',
             refusing,

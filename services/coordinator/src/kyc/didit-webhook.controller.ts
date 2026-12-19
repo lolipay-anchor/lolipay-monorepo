@@ -32,7 +32,6 @@ export class DiditWebhookController {
     });
 
     if (!verdict.trusted) {
-      this.log.warn(`refused a delivery on /webhooks/didit: ${verdict.reason}`);
       this.refusals.couldNotAuthenticate(verdict.reason ?? 'unknown');
       throw new UnauthorizedException('this delivery was not signed by the shared secret');
     }
