@@ -62,7 +62,6 @@ function make(status: string, stellarOverrides: Record<string, any> = {}, orderO
   const cfg = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [] } as any;
   const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
   const stellar = {
-    getTradeStatus: jest.fn(),
     getTradeStatusStrict: jest.fn(),
     ...stellarOverrides,
   } as any;
@@ -120,7 +119,7 @@ describe('the indexer refuses to lose an event it could not verify', () => {
       prisma,
       cfg,
       { notifyOrderStatus: jest.fn() } as any,
-      { getTradeStatus: jest.fn(), getTradeStatusStrict: jest.fn() } as any,
+      { getTradeStatusStrict: jest.fn() } as any,
       { recordDisputeLost: jest.fn() } as any,
     ) as any;
 
@@ -136,7 +135,7 @@ describe('the indexer refuses to lose an event it could not verify', () => {
 
   it('an ordinary settlement still advances when only the timestamp read failed', async () => {
     const { svc, prisma } = make('DISPUTED', {
-      getTradeStatus: jest.fn().mockRejectedValue(new Error('rpc down')),
+      getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')),
     });
     const advanced = await svc.applyEvent({
       id: eventAt(100, 0, 127).id,

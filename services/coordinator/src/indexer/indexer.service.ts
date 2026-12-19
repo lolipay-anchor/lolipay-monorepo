@@ -230,7 +230,7 @@ export class IndexerService {
       if (target === 'RELEASED' || target === 'REFUNDED') {
         let onChain;
         try {
-          onChain = await this.stellar.getTradeStatus(evContractId, order.tradeId);
+          onChain = await this.stellar.getTradeStatusStrict(evContractId, order.tradeId);
         } catch {
           onChain = null;
         }
@@ -386,7 +386,7 @@ export class IndexerService {
       const pos = eventPosOf(ev);
       let onChain;
       try {
-        onChain = await this.stellar.getTradeStatus(contractId, order.tradeId);
+        onChain = await this.stellar.getTradeStatusStrict(contractId, order.tradeId);
       } catch {
         onChain = null;
       }

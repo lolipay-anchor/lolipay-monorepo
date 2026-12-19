@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { nativeToScVal } from '@stellar/stellar-sdk';
 import { IndexerService } from './indexer.service';
+import { StellarReadService } from '../stellar/stellar-read.service';
 import { eventAt, withDefaultPosition } from './indexer-test-kit';
 import { eventPosOf } from './event-position';
 
@@ -104,7 +105,6 @@ describe('IndexerService.applyEvent', () => {
     const cfg = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [], ...opts.cfgOverrides } as any;
     const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
     const stellar = {
-      getTradeStatus: jest.fn(),
       getTradeStatusStrict: jest.fn().mockResolvedValue(boundTrade(order)),
       ...opts.stellarOverrides,
     } as any;
@@ -472,7 +472,7 @@ describe('IndexerService.applyEvent', () => {
 
   it('carries the chain-latched dispute deadline into the order on a direct settlement', async () => {
     const { svc, prisma, stellar } = make('FIAT_PAID');
-    stellar.getTradeStatus.mockResolvedValue({
+    stellar.getTradeStatusStrict.mockResolvedValue({
       status: 'RELEASED',
       settledAt: 1_700_000_000,
       postSettleDeadline: 1_700_003_600n,
@@ -489,7 +489,7 @@ describe('IndexerService.applyEvent', () => {
 
   it('does not persist a zero deadline, which only ever means not yet settled', async () => {
     const { svc, prisma, stellar } = make('FIAT_PAID');
-    stellar.getTradeStatus.mockResolvedValue({
+    stellar.getTradeStatusStrict.mockResolvedValue({
       status: 'RELEASED',
       settledAt: 1_700_000_000,
       postSettleDeadline: 0n,
@@ -505,7 +505,7 @@ describe('IndexerService.applyEvent', () => {
 
   it('leaves the latched deadline unset rather than inventing one when the chain read fails', async () => {
     const { svc, prisma, stellar } = make('FIAT_PAID');
-    stellar.getTradeStatus.mockRejectedValue(new Error('rpc down'));
+    stellar.getTradeStatusStrict.mockRejectedValue(new Error('rpc down'));
     await svc.applyEvent({
       topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)],
       value: VALUE_EMPTY,
@@ -517,7 +517,7 @@ describe('IndexerService.applyEvent', () => {
 
   it('a resolved settlement does not persist a zero deadline either', async () => {
     const { svc, prisma, stellar } = make('DISPUTED');
-    stellar.getTradeStatus.mockResolvedValue({
+    stellar.getTradeStatusStrict.mockResolvedValue({
       status: 'RELEASED',
       settledAt: 1_700_000_500,
       postSettleDeadline: 0n,
@@ -534,7 +534,7 @@ describe('IndexerService.applyEvent', () => {
 
   it('a dispute resolved into a settlement latches its deadline too', async () => {
     const { svc, prisma, stellar } = make('DISPUTED');
-    stellar.getTradeStatus.mockResolvedValue({
+    stellar.getTradeStatusStrict.mockResolvedValue({
       status: 'RELEASED',
       settledAt: 1_700_000_500,
       postSettleDeadline: 1_700_004_100n,
@@ -595,7 +595,7 @@ describe('IndexerService.applyEvent', () => {
       ['early_released', TOPIC_EARLY],
       ['refunded', TOPIC_REFUNDED],
     ])('a %s event records its position on the order, monotone and with no status in the write', async (_n, topic) => {
-      const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       await svc.applyEvent(settle(topic, at(500, 3, 1)));
       const pos = eventPosOf(eventAt(500, 3, 1));
       expect(eventPos()).toBe(pos);
@@ -627,7 +627,7 @@ describe('IndexerService.applyEvent', () => {
     });
 
     it('a pre-settlement verdict records its position too, because it is a settlement', async () => {
-      const { svc, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       await svc.applyEvent({
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
         value: nativeToScVal({ released: true, post_settle: false }),
@@ -638,7 +638,7 @@ describe('IndexerService.applyEvent', () => {
     });
 
     it('a refund and its verdict in one operation both land, because the verdict write is not guarded by the position', async () => {
-      const { svc, prisma, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, prisma, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       await svc.applyEvent(settle(TOPIC_REFUNDED, at(600, 2, 0)));
       await svc.applyEvent({
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
@@ -662,7 +662,7 @@ describe('IndexerService.applyEvent', () => {
       ...position,
       ...extra,
     });
-    const neverRead = () => ({ getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')), getTradeStatus: jest.fn().mockRejectedValue(new Error('rpc down')) });
+    const neverRead = () => ({ getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')) });
 
     it.each(['FUNDED', 'FIAT_PAID', 'DISPUTED'])(
       'a raise on a %s row writes the status, the event time and its position in one clause that requires a newer position',
@@ -678,7 +678,7 @@ describe('IndexerService.applyEvent', () => {
         expect(eventPos()).toBe(pos);
         expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
         expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
-        expect(stellar.getTradeStatus).not.toHaveBeenCalled();
+        expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
       },
     );
 
@@ -730,7 +730,7 @@ describe('IndexerService.applyEvent', () => {
     });
 
     it('resolve then raise in one ledger, then a replay of the raise: the raise applies once and the replay does not re-dispute the row (PIN 8)', async () => {
-      const { svc, notifications, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, notifications, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       await svc.applyEvent({ topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(700, 5, 0) });
       expect(eventPos()).toBe(eventPosOf(at(700, 5, 0)));
       notifications.notifyOrderStatus.mockClear();
@@ -760,7 +760,7 @@ describe('IndexerService.applyEvent', () => {
       ['refund then verdict', true],
       ['verdict then refund', false],
     ])('a refund and its pre-settlement verdict from one operation: the verdict write settles the row in either order, %s (B1)', async (_l, refundFirst) => {
-      const { svc, prisma, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, prisma, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       const refund = () => svc.applyEvent({ topic: [TOPIC_REFUNDED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(600, 2, 0) });
       const verdict = () =>
         svc.applyEvent({
@@ -785,7 +785,7 @@ describe('IndexerService.applyEvent', () => {
       ['refund', TOPIC_REFUNDED],
       ['release', TOPIC_RELEASED],
     ])('a %s and a raise from one operation through a wrapper contract: the raise applies, then a replay of both changes nothing (H1)', async (_l, settleTopic) => {
-      const { svc, prisma, notifications, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, prisma, notifications, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       const settleEv = () => ({ topic: [settleTopic, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(800, 4, 0) });
       const raiseEv = () => raised(at(800, 4, 1), { ledgerClosedAt: '2026-03-04T05:06:09.000Z' });
       expect(await svc.applyEvent(settleEv())).toBe(1);
@@ -802,7 +802,7 @@ describe('IndexerService.applyEvent', () => {
     it.each([['null chain read', null], ['chain read with settledAt 0', { status: 'RELEASED', settledAt: 0 }]])(
       'a settlement whose %s is dated by its ledger close time, never by the server clock (L1)',
       async (_l, chain) => {
-        const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(chain) } });
+        const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(chain) } });
         expect(await svc.applyEvent({ topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(800, 4, 0), ledgerClosedAt: '2026-03-04T05:06:07.000Z' })).toBe(1);
         const write = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.status === 'RELEASED');
         expect(write[0].data.settledAt).toEqual(new Date('2026-03-04T05:06:07.000Z'));
@@ -810,7 +810,7 @@ describe('IndexerService.applyEvent', () => {
     );
 
     it('a settlement event with no ledger close time is refused rather than dated by the clock (L1)', async () => {
-      const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       await expect(svc.applyEvent({ topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(800, 4, 0), ledgerClosedAt: undefined })).rejects.toThrow(/close time/);
       expect(prisma.order.updateMany).not.toHaveBeenCalled();
     });
@@ -822,7 +822,7 @@ describe('IndexerService.applyEvent', () => {
     });
 
     it('a settlement whose stale chain answer carries settledAt 0 is dated by its ledger close time, in the past (F1)', async () => {
-      const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }) } });
+      const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }) } });
       await svc.applyEvent({ topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(810, 0, 0), ledgerClosedAt: '2020-01-02T03:04:05.000Z' });
       const write = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.status === 'RELEASED');
       expect(write[0].data.settledAt).toEqual(new Date('2020-01-02T03:04:05.000Z'));
@@ -831,7 +831,7 @@ describe('IndexerService.applyEvent', () => {
     it.each([['null chain read', null], ['stale chain answer with settledAt 0', { status: 'DISPUTED', settledAt: 0 }]])(
       'a pre-settlement verdict with a %s is dated by its ledger close time, in the past, and notifies (F1)',
       async (_l, chain) => {
-        const { svc, prisma, notifications } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(chain) } });
+        const { svc, prisma, notifications } = make('DISPUTED', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(chain) } });
         await svc.applyEvent({
           topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
           value: nativeToScVal({ released: true, post_settle: false }),
@@ -844,6 +844,40 @@ describe('IndexerService.applyEvent', () => {
         expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'RELEASED');
       },
     );
+
+    describe('the deadline a settlement stores is read strictly, past the four-second page cache (row 813)', () => {
+      const DEADLINE = 1_800_086_400n;
+      const realReader = (afterSettlement: any) => {
+        const real = new StellarReadService({} as any);
+        const decode = jest
+          .spyOn(real as any, 'decodeTradeStatus')
+          .mockResolvedValueOnce({ status: 'FIAT_PAID', settledAt: 0 })
+          .mockResolvedValue(afterSettlement);
+        return { real, decode, overrides: { getTradeStatus: real.getTradeStatus.bind(real), getTradeStatusStrict: real.getTradeStatusStrict.bind(real) } };
+      };
+
+      it.each([
+        ['released', 'FIAT_PAID', TOPIC_RELEASED, VALUE_EMPTY, 'RELEASED'],
+        ['resolved with post_settle false', 'DISPUTED', TOPIC_RESOLVED, nativeToScVal({ released: true, post_settle: false }), 'resolution'],
+      ])('a page read caches deadline 0, then %s arrives: the chain deadline is stored', async (_l, status, topic, value, marker) => {
+        const { real, overrides } = realReader({ status: 'RELEASED', settledAt: 1_800_000_000, postSettleDeadline: DEADLINE });
+        const { svc, prisma } = make(status, { stellarOverrides: overrides });
+        await real.getTradeStatus('CXXX', TRADE_ID_A);
+        await svc.applyEvent({ topic: [topic, tradeIdTopic(TRADE_ID_A)], value, contractId: 'CXXX', ...at(840, 0, 0) });
+        const write = prisma.order.updateMany.mock.calls.find((c: any) => (marker === 'RELEASED' ? c[0].data.status === 'RELEASED' : c[0].data.resolution === 'released'));
+        expect(write[0].data.postSettleDeadline).toBe(DEADLINE);
+      });
+
+      it.each([
+        ['released', 'FIAT_PAID', TOPIC_RELEASED, VALUE_EMPTY, 'RELEASED'],
+        ['resolved with post_settle false', 'DISPUTED', TOPIC_RESOLVED, nativeToScVal({ released: true, post_settle: false }), 'resolution'],
+      ])('the chain cannot be read while %s settles: the order still settles, with no deadline', async (_l, status, topic, value, marker) => {
+        const { svc, prisma } = make(status, { stellarOverrides: { getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')) } });
+        expect(await svc.applyEvent({ topic: [topic, tradeIdTopic(TRADE_ID_A)], value, contractId: 'CXXX', ...at(850, 0, 0) })).toBe(1);
+        const write = prisma.order.updateMany.mock.calls.find((c: any) => (marker === 'RELEASED' ? c[0].data.status === 'RELEASED' : c[0].data.resolution === 'released'));
+        expect(write[0].data.postSettleDeadline).toBeUndefined();
+      });
+    });
 
     it('a fiat_paid event for an order a raise already moved to DISPUTED writes nothing (H1)', async () => {
       const { svc, prisma } = make('DISPUTED');
@@ -864,7 +898,7 @@ describe('IndexerService.applyEvent', () => {
     });
 
     it('a raise and its pre-settlement verdict in one ledger both apply', async () => {
-      const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) } });
       expect(await svc.applyEvent(raised(at(700, 1, 0)))).toBe(1);
       await svc.applyEvent({
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
@@ -1160,7 +1194,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     expect(prisma.order.update).not.toHaveBeenCalled();
 
-    expect(stellar.getTradeStatus).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
+    expect(stellar.getTradeStatusStrict).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
     expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'RELEASED');
   });
 
@@ -1178,7 +1212,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
       where: { id: 'ord-1', OR: expect.arrayContaining([{ status: { in: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'DISPUTED', 'EXPIRED', 'CANCELLED'] }, resolution: null }]) },
       data: { status: 'REFUNDED', settledStatus: 'REFUNDED', settledAt: expect.any(Date), resolution: 'refunded' },
     });
-    expect(stellar.getTradeStatus).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
+    expect(stellar.getTradeStatusStrict).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
   });
 
   it('replayed resolved event on an already-terminal (RELEASED) order: guarded updateMany no-ops, no duplicate notify', async () => {
@@ -1193,7 +1227,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     expect(advanced).toBe(0);
     expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
 
-    expect(stellar.getTradeStatus).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
+    expect(stellar.getTradeStatusStrict).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
   });
 
   it('post_settle=true: reads on-chain status via the EVENT\'s own contract id (not cfg.escrowContractId) and bypasses the monotonic guard DISPUTED→RELEASED', async () => {
@@ -1227,7 +1261,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
   it('post_settle=true, order already NOT DISPUTED (re-seen event / already reconciled): updateMany no-ops, no notify', async () => {
     const { svc, prisma, notifications, stellar } = make('DISPUTED', {
       updateManyCount: 0,
-      stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue({ status: 'REFUNDED' }) },
+      stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'REFUNDED' }) },
       orderContractId: 'CEVENTCONTRACT',
     });
     const value = nativeToScVal({ released: false, post_settle: true });
@@ -1263,7 +1297,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     'post_settle=true, on-chain status is not a terminal status (%s): hard no-op',
     async (onChainStatus) => {
       const { svc, prisma, notifications, stellar } = make('DISPUTED', {
-        stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue({ status: onChainStatus }) },
+        stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue({ status: onChainStatus }) },
         orderContractId: 'CEVENTCONTRACT',
       });
       const value = nativeToScVal({ released: true, post_settle: true });
@@ -1286,7 +1320,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
   it('direct released event: settledAt comes from the on-chain trade.settledAt (converted from unix-seconds)', async () => {
     const { svc, prisma, stellar } = makeBase('FIAT_PAID', {
       stellarOverrides: {
-        getTradeStatus: jest.fn().mockResolvedValue({ status: 'RELEASED', settledAt: ON_CHAIN_SECS }),
+        getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'RELEASED', settledAt: ON_CHAIN_SECS }),
       },
     });
     const advanced = await svc.applyEvent({
@@ -1295,7 +1329,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
       contractId: 'CXXX',
     });
     expect(advanced).toBe(1);
-    expect(stellar.getTradeStatus).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
+    expect(stellar.getTradeStatusStrict).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
     expect(prisma.order.updateMany).toHaveBeenCalledWith({
       where: { id: 'ord-1', status: { in: expect.arrayContaining(['FIAT_PAID']) }, eventPos: { lt: expect.any(BigInt) } },
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: new Date(ON_CHAIN_SECS * 1000) },
@@ -1305,7 +1339,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
   it('direct refunded event: settledAt comes from the on-chain trade.settledAt', async () => {
     const { svc, prisma } = makeBase('FUNDED', {
       stellarOverrides: {
-        getTradeStatus: jest.fn().mockResolvedValue({ status: 'REFUNDED', settledAt: ON_CHAIN_SECS }),
+        getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'REFUNDED', settledAt: ON_CHAIN_SECS }),
       },
     });
     const advanced = await svc.applyEvent({
@@ -1322,7 +1356,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
 
   it('direct released event: on-chain read THROWS — falls back to new Date(), RELEASED transition still happens (never blocked)', async () => {
     const { svc, prisma, notifications } = makeBase('FIAT_PAID', {
-      stellarOverrides: { getTradeStatus: jest.fn().mockRejectedValue(new Error('rpc down')) },
+      stellarOverrides: { getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')) },
     });
     const advanced = await svc.applyEvent({
       topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)],
@@ -1339,7 +1373,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
 
   it('direct released event: on-chain read returns null (not found) — falls back to new Date()', async () => {
     const { svc, prisma } = makeBase('FIAT_PAID', {
-      stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) },
+      stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue(null) },
     });
     const advanced = await svc.applyEvent({
       topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)],
@@ -1356,7 +1390,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
   it('direct released event: on-chain settledAt is 0 (trade struct default, not yet snapshotted) — falls back to new Date()', async () => {
     const { svc, prisma } = makeBase('FIAT_PAID', {
       stellarOverrides: {
-        getTradeStatus: jest.fn().mockResolvedValue({ status: 'RELEASED', settledAt: 0 }),
+        getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'RELEASED', settledAt: 0 }),
       },
     });
     const advanced = await svc.applyEvent({
@@ -1374,7 +1408,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
   it('resolved event (post_settle=false, first-time dispute settlement): settledAt comes from the already-read on-chain trade', async () => {
     const { svc, prisma, stellar } = makeBase('DISPUTED', {
       stellarOverrides: {
-        getTradeStatus: jest.fn().mockResolvedValue({ status: 'RELEASED', settledAt: ON_CHAIN_SECS }),
+        getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'RELEASED', settledAt: ON_CHAIN_SECS }),
       },
     });
     const value = nativeToScVal({ released: true, post_settle: false });
@@ -1386,7 +1420,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
     });
     expect(advanced).toBe(1);
 
-    expect(stellar.getTradeStatus).toHaveBeenCalledTimes(1);
+    expect(stellar.getTradeStatusStrict).toHaveBeenCalledTimes(1);
     expect(prisma.order.updateMany).toHaveBeenCalledWith({
       where: { id: 'ord-1', OR: expect.arrayContaining([{ status: { in: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'DISPUTED', 'EXPIRED', 'CANCELLED'] }, resolution: null }]) },
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: new Date(ON_CHAIN_SECS * 1000), resolution: 'released' },
@@ -1395,7 +1429,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
 
   it('resolved event (post_settle=false): on-chain read fails — falls back to new Date(), RELEASED transition still happens', async () => {
     const { svc, prisma, notifications } = makeBase('DISPUTED', {
-      stellarOverrides: { getTradeStatus: jest.fn().mockRejectedValue(new Error('rpc down')) },
+      stellarOverrides: { getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')) },
     });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
@@ -1700,7 +1734,7 @@ describe('IndexerService.applyEvent — disputed metadata reconciliation (INERT-
     prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
     const cfg = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [] } as any;
     const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
-    const stellar = { getTradeStatus: jest.fn(), getTradeStatusStrict: jest.fn() } as any;
+    const stellar = { getTradeStatusStrict: jest.fn() } as any;
     const userReputation = { recordDisputeLost: jest.fn().mockResolvedValue(undefined) } as any;
     return {
       svc: withDefaultPosition(new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any),
@@ -2185,7 +2219,6 @@ function makeBase(
   const cfg = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [], ...opts.cfgOverrides } as any;
   const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
   const stellar = {
-    getTradeStatus: jest.fn(),
     getTradeStatusStrict: jest.fn().mockResolvedValue(boundTrade(order)),
     ...opts.stellarOverrides,
   } as any;
@@ -2214,7 +2247,7 @@ describe('IndexerService.applyEvent — a verdict closes the dispute round (ADR 
   async function withRow(orderStatus: string, row: Record<string, any>, stellarOverrides: Record<string, any> = {}) {
     const base = makeBase(orderStatus, {
       stellarOverrides: {
-        getTradeStatus: jest.fn().mockResolvedValue({ settledAt: 1_700_000_000, postSettleDeadline: 1_700_086_400n }),
+        getTradeStatusStrict: jest.fn().mockResolvedValue({ settledAt: 1_700_000_000, postSettleDeadline: 1_700_086_400n }),
         ...stellarOverrides,
       },
     });
