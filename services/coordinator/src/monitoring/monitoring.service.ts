@@ -512,7 +512,7 @@ export class MonitoringService {
         text:
           `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
           `A refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: ` +
-          `a stranger naming a customer, a replaced webhook secret, or a session from before signing began, which needs no action. ` +
+          `a stranger naming a customer or a replaced webhook secret needs action; a session from before signing began needs none. ` +
           `Most recent reason: ${refusals.outOfSessionReason}.`,
       });
     }

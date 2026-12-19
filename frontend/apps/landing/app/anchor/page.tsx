@@ -303,12 +303,12 @@ export default async function AnchorPage() {
         <H3>What to build instead: open the interactive page and poll the record.</H3>
         <P>
           {
-            "That signature happens in the interactive page's own browser context, so the page needs a wallet there that answers an injected request and response protocol over window.postMessage. It posts messages carrying source: 'FREIGHTER_EXTERNAL_MSG_REQUEST' and listens for source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE' from the same window, asking for a connection, then an address, then a signature. Any wallet that answers that protocol can answer both of a withdrawal's signing requests. Between them sit the provider's rupiah transfer and the provider's own on-chain call marking it sent, and your wallet drives neither: a withdrawal whose provider never sends sits at pending_anchor, and no second signature is asked for. Two further things stay yours. The protocol is Freighter's, and its SUBMIT_TRANSACTION message asks your wallet to sign, not to send - it answers with signedTransaction, and the interactive page broadcasts it, so a wallet that reads the name literally and submits will put the same transaction on the network twice. And the approval prompt is yours: a wallet that answers a signing request without asking the person, and without checking which origin asked, is a signer that any page can drive. A withdrawal asks for two signatures on it, not one: the first locks the USDC in escrow, the second releases it once the rupiah has arrived."
+            "That signature happens in the interactive page's own browser context, so the page needs a wallet there that answers an injected request and response protocol over window.postMessage. It posts messages carrying source: 'FREIGHTER_EXTERNAL_MSG_REQUEST' and listens for source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE' from the same window, asking for a connection, then an address, then the network details, then a signature. The network details request is REQUEST_NETWORK_DETAILS, and the page reads networkDetails.networkPassphrase from the reply. The address must be the withdrawal's own account. The passphrase must equal the one the transaction was built for, which is the testnet one, Test SDF Network ; September 2015. If the reply to SUBMIT_TRANSACTION names a signerAddress, it must be the same account. If the address is missing or is not that account, or if the passphrase is missing or different, the page stops before it asks for a signature, so nothing is signed. If signerAddress names another account, the wallet has already signed, but the page does not send that signature to the network. A withdrawal makes two of these signing requests. Between them sit the provider's rupiah transfer and the provider's own on-chain call marking it sent, and your wallet drives neither: a withdrawal whose provider never sends sits at pending_anchor, and no second signature is asked for. Two further things stay yours. The protocol is Freighter's, and its SUBMIT_TRANSACTION message asks your wallet to sign, not to send - it answers with signedTransaction, and the interactive page broadcasts it, so a wallet that reads the name literally and submits will put the same transaction on the network twice. And the approval prompt is yours: a wallet that answers a signing request without asking the person, and without checking which origin asked, is a signer that any page can drive. A withdrawal asks for two signatures on it, not one: the first locks the USDC in escrow, the second releases it once the rupiah has arrived."
           }
         </P>
         <P>
           {
-            'The consequence to design around: if your wallet opens SEP-24 interactive URLs in an embedded webview with no injected provider, a withdrawal cannot finish there. The page says so in words rather than failing silently - it tells the person to open the link in a browser where their wallet is installed. A deposit asks your wallet for no signature at all - the interactive page never puts a signing request in front of a depositor. What it does ask for comes earlier and applies to both directions: identity is settled before any amount is entered or any escrow exists, and the screen that hands the person to our verification partner is a link marked to open in a new window. If your webview does not open one, an unverified depositor stops at that screen and no order is created - so test that link in whatever context you open interactive URLs in. What a deposit waits on after that is described under pending_user_transfer_start and pending_anchor below.'
+            'The consequence to design around: if your wallet opens SEP-24 interactive URLs in an embedded webview with no injected provider, a withdrawal cannot finish there. The page says so in words rather than failing silently - when it cannot reach a wallet for the first signature it tells the person to install the Varial browser extension, formerly called Freighter, and add the account of the withdrawal to it, or to turn Varial on, and then to reload the page. A deposit asks your wallet for no signature at all - the interactive page never puts a signing request in front of a depositor. What it does ask for comes earlier and applies to both directions: identity is settled before any amount is entered or any escrow exists, and the screen that hands the person to our verification partner is a link marked to open in a new window. If your webview does not open one, an unverified depositor stops at that screen and no order is created - so test that link in whatever context you open interactive URLs in. What a deposit waits on after that is described under pending_user_transfer_start and pending_anchor below.'
           }
         </P>
         <P>
@@ -361,7 +361,7 @@ export default async function AnchorPage() {
         <P>SEP-12 lives at KYC_SERVER and every route needs a SEP-10 token.</P>
         <Points
           items={[
-            'GET /customer returns what this anchor holds and what it still needs. It is where your wallet reads identity state; the SEP-24 transaction record also carries kyc_verified.',
+            'GET /customer returns what this anchor holds and what it still needs. It is where your wallet reads identity state; the SEP-24 transaction record also carries kyc_verified. On testnet, kyc_verified can be true after a test identity check, which does not confirm a real document.',
             'PUT /customer accepts the fields it names and answers 202. The account and memo you send must match the ones your token speaks for, or it is refused.',
             'DELETE /customer/:account removes the verification this anchor holds for that person and clears the contact detail stored with it. One thing it does not remove: a refusal. The anchor keeps the fact that an identity was refused and clears its details.',
           ]}
@@ -375,6 +375,11 @@ export default async function AnchorPage() {
 
       <Band>
         <H2>The transaction record</H2>
+        <P>
+          {
+            'This anchor does not send callback or on_change_callback. A wallet learns of a change by polling GET /sep24/transaction.'
+          }
+        </P>
         <FieldList
           id="deposit-statuses"
           caption="Deposit, and the statuses this anchor reports"
@@ -425,12 +430,12 @@ export default async function AnchorPage() {
             {
               term: 'pending_anchor',
               detail:
-                'The anchor is working: the USDC is locked and the provider has been asked to send the rupiah. Nothing is being asked of the person.',
+                'The anchor is working: the USDC is locked and the provider has been asked to send the rupiah. Nothing is being asked of the person. A withdrawal in dispute has the same status, so this status alone does not mean the provider is paying.',
             },
             {
               term: 'pending_user',
               detail:
-                'The person has something to sign or confirm in the interactive page. message says which of the two signatures is being asked for, and user_action_required_by carries the deadline where there is one. To send the person back, open more_info_url in the browser they started in. While their session there lasts and their identity check still stands, it returns them to the interactive page on pending_user, and on pending_anchor while the order is being prepared or the provider is paying. Otherwise it shows a public status page with nothing to sign.',
+                'The person has something to sign or confirm in the interactive page. message says which of the two signatures is being asked for, and user_action_required_by carries the deadline where there is one. To send the person back, open more_info_url in the browser they started in. While their session there lasts and their identity check still stands, it returns them to the interactive page on pending_user, and on pending_anchor while the provider is paying. Otherwise it shows a public status page with nothing to sign.',
             },
             {
               term: 'completed',

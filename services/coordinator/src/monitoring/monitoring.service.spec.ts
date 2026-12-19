@@ -310,7 +310,8 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(dropped.text).toContain('1 refusal');
     expect(dropped.text).toContain('1 delivery in the last 24 hours was dropped');
     expect(dropped.text).not.toContain('late refusal lands');
-    expect(dropped.text).toContain('a replaced webhook secret');
+    expect(dropped.text).toContain('a replaced webhook secret needs action');
+    expect(dropped.text).toContain('a session from before signing began needs none');
   });
 
   it('sends a new alert when a second refusal is dropped after the first, instead of waiting out the repeat window', async () => {
