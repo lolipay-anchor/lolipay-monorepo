@@ -1069,6 +1069,17 @@ describe('a stronger refusal for a session the row does not follow, signed with 
     expect(refusals.state()).toMatchObject({ outOfSession: 1, outOfSessionRefusals: 1, outOfSessionRefusalSessions: ['sess-older'] });
   });
 
+  it('writes one log line with the session label and no wallet address', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { s } = svc(standing());
+    await s.applyDelivery(refused({ providerRef: 'sess-older', customerTag: oldTag, rejectionReason: FINAL_DECLINE }), AT);
+    const lines = warn.mock.calls.map((c) => String(c[0]));
+    warn.mockRestore();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('sess-older');
+    expect(lines[0]).not.toContain(REF);
+  });
+
   it('stays silent for a reason that is not stronger', async () => {
     const { s, refusals } = svc(standing());
     await s.applyDelivery(refused({ providerRef: 'sess-older', customerTag: oldTag, rejectionReason: MILD }), AT);

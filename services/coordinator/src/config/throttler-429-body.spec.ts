@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { HeartbeatThrottlerGuard } from '../lp/heartbeat-throttler.guard';
 import { AppConfigService } from './app-config.service';
+import { PrismaService } from '../prisma/prisma.service';
 import request from 'supertest';
 
 @Controller('probe')
@@ -21,7 +22,7 @@ describe('characterisation: the 429 body of the coordinator limiter, which the a
     const mod = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 1 }])],
       controllers: [ProbeController],
-      providers: [{ provide: APP_GUARD, useClass: HeartbeatThrottlerGuard }, { provide: AppConfigService, useValue: {} }],
+      providers: [{ provide: APP_GUARD, useClass: HeartbeatThrottlerGuard }, { provide: AppConfigService, useValue: {} }, { provide: PrismaService, useValue: {} }],
     }).compile();
     app = mod.createNestApplication();
     await app.init();

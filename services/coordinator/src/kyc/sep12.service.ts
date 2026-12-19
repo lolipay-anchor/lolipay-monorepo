@@ -148,13 +148,14 @@ export class Sep12Service {
       if (standing?.status === 'REJECTED') {
         if (!strongerThan(conclusion.rejectionReason, standing.rejectionReason)) return;
         if (!followed && !(refusing && tagged)) {
-          if (!tagged) {
-            this.refusals.droppedOutOfSession(
-              'a delivery named a session this anchor cannot show it opened',
-              true,
-              sessionLabel(conclusion.providerRef),
-            );
-          }
+          this.log.warn(
+            `dropped a stronger refusal for session ${JSON.stringify(sessionLabel(conclusion.providerRef))}: the row does not follow that session and the delivery carries no valid tag`,
+          );
+          this.refusals.droppedOutOfSession(
+            'a delivery named a session this anchor cannot show it opened',
+            true,
+            sessionLabel(conclusion.providerRef),
+          );
           return;
         }
         await tx.kycVerification.update({ where: { customerRef }, data: { rejectionReason: conclusion.rejectionReason } });

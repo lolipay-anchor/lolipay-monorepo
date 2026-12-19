@@ -10,7 +10,7 @@ import { StellarReadService } from '../stellar/stellar-read.service';
 import { AttestorService } from '../stellar/attestor.service';
 import { AppConfigService } from '../config/app-config.service';
 import { baseUnitsToUsdcString } from '../money/money';
-import { cooldownFloorSecs } from '../config/contract-limits';
+import { cooldownFloorSecs, LONGEST_TAIL_PAST_SETTLEMENT_SECS, SLASH_CEILING_PAST_POST_SETTLE_SECS } from '../config/contract-limits';
 import { checkAnchorIdentity } from '../anchor/consistency';
 import { HEARTBEAT_STALE_MS, matchableLpWhere, withoutPresence } from '../matching/matching.service';
 import {
@@ -42,27 +42,33 @@ const DISPUTE_URGENT_ADVICE =
   'Sign nothing against a side before it answers or its answer time ends. ' +
   'Then the contract admin signs only if the resolver cannot decide, or the signing time in the e-mail thread has passed. ' +
   'If the thread has none, add it now. ' +
-  'Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.';
+  'If a stake payment is still possible, sign it right after the verdict. Steps: ADR 0061, decision 2.';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const HOUR_MS = 60 * 60 * 1000;
+
+function utcToTheMinute(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
+}
 
 function stakePaymentSentence(o: { settledAt?: Date | null; postSettleDeadline?: bigint | null }): string {
   const ceiling = o.postSettleDeadline
-    ? Number(o.postSettleDeadline) * 1000 + 72 * HOUR_MS
+    ? Number(o.postSettleDeadline) * 1000 + SLASH_CEILING_PAST_POST_SETTLE_SECS * 1000
     : o.settledAt
-      ? o.settledAt.getTime() + 96 * HOUR_MS
+      ? o.settledAt.getTime() + LONGEST_TAIL_PAST_SETTLEMENT_SECS * 1000
       : null;
   if (ceiling === null) return '';
-  const d = new Date(ceiling);
-  const two = (n: number) => String(n).padStart(2, '0');
-  return ` It is settled: if the provider has the USDC, a stake payment is possible until ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC at the latest.`;
+  if (Date.now() > ceiling) {
+    return ` It is settled, and no stake payment is possible any more: that ended on ${utcToTheMinute(ceiling)} at the latest. A verdict is still needed, but it moves no USDC.`;
+  }
+  return ` It is settled: if the provider has the USDC, a stake payment is possible until ${utcToTheMinute(ceiling)} at the latest.`;
 }
 
 const OUT_OF_SESSION_REFUSAL_ADVICE =
   'None of these was saved, so someone approved before may still trade. ' +
   'Was the Didit webhook secret replaced after these sessions opened? If not, do nothing. ' +
-  'If so, find each in Didit. Act only if its vendor data is a wallet address, a dot and 64 characters: suspend the provider if that person is one. ' +
+  'If so, find each in Didit. Act only if its vendor data is a wallet address, sometimes a colon and a number, then a dot and 64 characters: suspend the provider if that person is one. ' +
   'A user cannot be refused from the console. ' +
   '"none" names no session.';
 
