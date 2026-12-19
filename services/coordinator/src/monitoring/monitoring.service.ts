@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { Alert, AlertsService, Urgency, familyOf } from './alerts.service';
 import { DiditRefusalsService } from './didit-refusals.service';
-import { acceptedUnscreenedSince, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun } from '../kyc/screening-requirement';
+import { HIT_REFUSAL, acceptedUnscreenedSince, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun } from '../kyc/screening-requirement';
 import { OutboxService } from '../outbox/outbox.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { AttestorService } from '../stellar/attestor.service';
@@ -63,7 +63,7 @@ export const MONITORING_ALERT_SCOPE = [
   'didit_screening_unavailable',
   'didit_refused_last_day',
   'didit_out_of_session_deliveries',
-  'didit_refusal_strengthened',
+  'didit_sanctions_match',
   'didit_unscreened_acceptances_last_day',
   'didit_provider_unreachable',
   'didit_deliveries_unauthenticated',
@@ -256,6 +256,7 @@ export class MonitoringService {
     noteOverflow('release_overdue', releaseOverdue, 'orders past their confirm deadline');
     noteOverflow('fiat_payment_overdue', fiatOverdue, 'orders still FUNDED past their deadline');
 
+    let adviceGiven = false;
     const alerts: Alert[] = [
       ...overflow,
       ...disputes.map((o) => {
@@ -264,15 +265,17 @@ export class MonitoringService {
         const stale = days >= DISPUTE_STALE_DAYS;
         const hours = o.disputeAt ? Math.floor((Date.now() - o.disputeAt.getTime()) / (60 * 60 * 1000)) : 0;
         const overdue = !stale && hours >= DISPUTE_URGENT_HOURS;
+        const text = stale
+          ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
+          : overdue
+            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it — it needs a decision now.${adviceGiven ? '' : ` ${DISPUTE_URGENT_ADVICE}`}`
+            : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`;
+        if (overdue) adviceGiven = true;
         return {
           key: `open_dispute:${o.id}`,
           fingerprint: stale ? 'stale' : overdue ? 'day' : 'open',
           urgency: (stale || overdue ? 'urgent' : 'routine') as Urgency,
-          text: stale
-            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
-            : overdue
-              ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it — it needs a decision now. ${DISPUTE_URGENT_ADVICE}`
-              : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`,
+          text,
         };
       }),
       ...releaseOverdue.map((o) => ({
@@ -517,6 +520,25 @@ export class MonitoringService {
       this.log.warn(`could not count the refusals of the last day: ${e instanceof Error ? e.message : String(e)}`);
     }
 
+    try {
+      const matched = await this.prisma.kycVerification.count({
+        where: { status: 'REJECTED', rejectionReason: HIT_REFUSAL, updatedAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
+      });
+      if (matched > 0) {
+        alerts.push({
+          key: 'didit_sanctions_match',
+          fingerprint: String(matched),
+          urgency: 'routine',
+          text:
+            `${matched} ${matched === 1 ? 'customer was' : 'customers were'} refused for a sanctions or watchlist match in the last 24 hours. ` +
+            `The refusal stands. Read the match in Didit before anything else is decided about the person, and do not set a refusal back.`,
+        });
+      }
+    } catch (e) {
+      incomplete.add('didit_sanctions_match');
+      this.log.warn(`could not count the sanctions matches of the last day: ${e instanceof Error ? e.message : String(e)}`);
+    }
+
     if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
       const n = refusals.outOfSession;
       const refusalsNote =
@@ -531,19 +553,6 @@ export class MonitoringService {
           `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
           `${refusals.outOfSessionRefusals > 0 ? OUT_OF_SESSION_REFUSAL_ADVICE : 'None of them was a refusal, so no session has to be looked up.'} ` +
           `Most recent reason: ${refusals.outOfSessionReason}.`,
-      });
-    }
-
-    if (refusals.strengthenedRefusals > 0) {
-      const n = refusals.strengthenedRefusals;
-      alerts.push({
-        key: 'didit_refusal_strengthened',
-        fingerprint: refusals.strengthenedSessions[0],
-        urgency: 'urgent',
-        text:
-          `${n} ${n === 1 ? 'customer' : 'customers'} already refused for a milder reason ${n === 1 ? 'was' : 'were'} reported as a sanctions or watchlist match in the last 24 hours ` +
-          `(most recent sessions first: ${refusals.strengthenedSessions.join(', ')}). The refusal stands and its recorded reason is now the match. ` +
-          `Read the session at the vendor before anything else is decided about this person, and do not set either refusal back.`,
       });
     }
 

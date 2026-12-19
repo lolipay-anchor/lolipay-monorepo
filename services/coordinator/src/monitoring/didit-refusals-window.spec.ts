@@ -19,15 +19,4 @@ describe('a dropped delivery stops counting after a day', () => {
     for (const id of ['a', 'b', 'c', 'a', 'd', 'e', 'f']) r.droppedOutOfSession('x', true, id);
     expect(r.state().outOfSessionRefusalSessions).toEqual(['f', 'e', 'd', 'a', 'c']);
   });
-
-  it('ages a strengthened refusal out after a day and names the newest sessions first', () => {
-    jest.setSystemTime(Date.parse('2026-12-19T00:00:00Z'));
-    const r = new DiditRefusalsService();
-    r.refusalStrengthened('sess-a');
-    jest.setSystemTime(Date.parse('2026-12-19T12:00:00Z'));
-    r.refusalStrengthened('sess-b');
-    expect(r.state()).toMatchObject({ strengthenedRefusals: 2, strengthenedSessions: ['sess-b', 'sess-a'] });
-    jest.setSystemTime(Date.parse('2026-12-20T00:00:01Z'));
-    expect(r.state()).toMatchObject({ strengthenedRefusals: 1, strengthenedSessions: ['sess-b'] });
-  });
 });

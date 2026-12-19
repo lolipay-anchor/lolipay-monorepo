@@ -136,10 +136,10 @@ export class Sep12Service {
       const followed = !!standing?.providerRef && standing.providerRef === conclusion.providerRef;
       const tagged = customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag);
       if (standing?.status === 'REJECTED') {
-        if (conclusion.rejectionReason !== HIT_REFUSAL || standing.rejectionReason === HIT_REFUSAL) return;
+        if (conclusion.rejectionReason !== HIT_REFUSAL || !standing.rejectionReason || standing.rejectionReason === HIT_REFUSAL) return;
         if (!followed && !(refusing && tagged)) return;
         await tx.kycVerification.update({ where: { customerRef }, data: { rejectionReason: HIT_REFUSAL } });
-        return 'strengthened';
+        return 'strengthened' as const;
       }
       if (!followed && !(refusing && tagged)) {
         this.log.warn(
@@ -158,9 +158,7 @@ export class Sep12Service {
       await this.writeDelivery(tx, customerRef, person.id, conclusion, deliveredAt, standing);
       return 'written';
     });
-    if (written === 'strengthened') {
-      this.refusals.refusalStrengthened(sessionLabel(conclusion.providerRef));
-    } else if (written) this.refusals.applied();
+    if (written === 'written') this.refusals.applied();
   }
 
   private async writeDelivery(

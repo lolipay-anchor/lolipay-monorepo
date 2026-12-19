@@ -215,6 +215,16 @@ describe('open_dispute urgency', () => {
     expect(a.text).not.toContain('45 days');
   });
 
+  it('gives the advice on the first overdue dispute only, so a crowd of them does not fill the message', async () => {
+    const { svc, raised } = make({ disputes: 3, disputeAt: new Date(now - 30 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    await svc.checkAndAlert();
+    const texts = raised[0].list.filter((x: any) => x.key.startsWith('open_dispute:')).map((x: any) => x.text);
+    expect(texts).toHaveLength(3);
+    expect(texts.filter((t: string) => t.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
+    expect(texts[0]).toContain('Steps: ADR 0061, decision 2.');
+    for (const t of texts) expect(t).toContain('nobody has resolved it');
+  });
+
   it('turns urgent at exactly 24 hours', async () => {
     const a = await raise(new Date(now - 24 * HOUR));
     expect(a.urgency).toBe('urgent');
@@ -359,23 +369,33 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries')).toBeUndefined();
   });
 
-  it('raises one urgent alert for a refusal made stronger by a sanctions hit, naming the session and saying the refusal stays', async () => {
-    const { svc, raised, refusals } = quiet();
-    refusals.refusalStrengthened('sess-9');
+  it('raises a routine alert, from the database, when somebody was refused for a sanctions match in the last day, and names no session', async () => {
+    const { svc, raised, prisma } = quiet();
+    prisma.kycVerification.count = jest.fn(async ({ where }: any) => (where.rejectionReason === 'sanctions or watchlist match' ? 2 : 0));
     await svc.checkAndAlert();
-    const found = raised.flatMap((r) => r.list).filter((a: any) => a.key === 'didit_refusal_strengthened');
+    const found = raised.flatMap((r) => r.list).filter((a: any) => a.key === 'didit_sanctions_match');
     expect(found).toHaveLength(1);
-    expect(found[0].urgency).toBe('urgent');
-    expect(found[0].fingerprint).toBe('sess-9');
-    expect(found[0].text).toContain('1 customer');
-    expect(found[0].text).toContain('sess-9');
-    expect(found[0].text).toContain('stands');
+    expect(found[0].urgency).toBe('routine');
+    expect(found[0].fingerprint).toBe('2');
+    expect(found[0].text).toContain('2 customers');
+    expect(found[0].text).toContain('sanctions or watchlist match');
+    expect(found[0].text).not.toMatch(/sess/i);
   });
 
-  it('stays quiet when no refusal was made stronger', async () => {
+  it('asks for rows refused for the match and changed in the last 24 hours', async () => {
+    const { svc, prisma } = quiet();
+    const count = jest.fn(async () => 0);
+    prisma.kycVerification.count = count;
+    await svc.checkAndAlert();
+    const where = (count.mock.calls as any[]).map((c) => c[0].where).find((w: any) => w.rejectionReason === 'sanctions or watchlist match');
+    expect(where.status).toBe('REJECTED');
+    expect(where.updatedAt.gte).toBeInstanceOf(Date);
+  });
+
+  it('stays quiet when nobody was refused for the match', async () => {
     const { svc, raised } = quiet();
     await svc.checkAndAlert();
-    expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_refusal_strengthened')).toBeUndefined();
+    expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_sanctions_match')).toBeUndefined();
   });
 
   it('alerts on the first refusal dropped for naming a session this anchor cannot show it opened, because a stranger can name anybody', async () => {

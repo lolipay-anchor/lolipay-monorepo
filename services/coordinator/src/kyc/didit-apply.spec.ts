@@ -887,14 +887,12 @@ describe('a sanctions hit on somebody already refused', () => {
     customerRef: REF, status: 'REJECTED', providerRef: 'sess-1', deliveredAt: EARLIER, rejectionReason: MILD, ...over,
   });
 
-  it('keeps the row refused, records the stronger reason, and counts one strengthened refusal', async () => {
+  it('keeps the row refused and records the stronger reason', async () => {
     const { s, store, refusals } = svc(mild());
     await s.applyDelivery(refused(), AT);
     expect(store.row.status).toBe('REJECTED');
     expect(store.row.rejectionReason).toBe(HIT);
     expect(store.row.deliveredAt).toBe(EARLIER);
-    expect(refusals.state().strengthenedRefusals).toBe(1);
-    expect(refusals.state().strengthenedSessions).toEqual(['sess-1']);
   });
 
   it('says nothing the second time the same hit arrives, because the reason is already the match', async () => {
@@ -902,13 +900,14 @@ describe('a sanctions hit on somebody already refused', () => {
     await s.applyDelivery(refused(), AT);
     await s.applyDelivery(refused(), AT);
     expect(prisma.kycVerification.update).toHaveBeenCalledTimes(1);
-    expect(refusals.state().strengthenedRefusals).toBe(1);
   });
 
-  it('records the reason when the milder refusal carried none', async () => {
-    const { s, store } = svc(mild({ rejectionReason: null }));
+  it('leaves an erased reason erased, because the row was cleared and a later hit must not write it back', async () => {
+    const { s, store, prisma } = svc(mild({ rejectionReason: null }));
     await s.applyDelivery(refused(), AT);
-    expect(store.row.rejectionReason).toBe(HIT);
+    expect(store.row.status).toBe('REJECTED');
+    expect(store.row.rejectionReason).toBeNull();
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -920,14 +919,12 @@ describe('a sanctions hit on somebody already refused', () => {
     await s.applyDelivery(make(), AT);
     expect(store.row.rejectionReason).toBe(MILD);
     expect(prisma.kycVerification.update).not.toHaveBeenCalled();
-    expect(refusals.state().strengthenedRefusals).toBe(0);
   });
 
   it('changes nothing for a hit that is neither signed for this customer nor from the session the row follows', async () => {
     const { s, store, refusals } = svc(mild());
     await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, rejectionReason: HIT, providerRef: 'sess-stranger' }), AT);
     expect(store.row.rejectionReason).toBe(MILD);
-    expect(refusals.state().strengthenedRefusals).toBe(0);
   });
 
   it('strengthens from the session the row follows even when the delivery is unsigned', async () => {

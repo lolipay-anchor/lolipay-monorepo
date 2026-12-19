@@ -68,7 +68,6 @@ describe('whether a customer may move funds depends on one predicate that reads 
       'sessionLabel(conclusion.providerRef),',
       'if (!refusing && standing?.deliveredAt && standing.deliveredAt > deliveredAt) return;',
       'await this.writeDelivery(tx, customerRef, person.id, conclusion, deliveredAt, standing);',
-      'this.refusals.refusalStrengthened(sessionLabel(conclusion.providerRef));',
       'deliveredAt: Date,',
       'standing: { deliveredAt: Date | null } | null,',
       'providerRef: conclusion.providerRef ?? null,',
