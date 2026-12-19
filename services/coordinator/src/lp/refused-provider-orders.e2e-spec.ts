@@ -3,6 +3,7 @@ import { matchableLpWhere } from '../matching/matching.service';
 import { seedVerifiedProvider, SeededProvider } from '../../test/e2e-provider';
 import { AdminService } from '../admin/admin.service';
 import { cancelPreChainOrdersOfRefused, lockProviderCapacity } from './lp-stand-down';
+import { providerStoodDown, STOOD_DOWN_LP_WHERE } from './lp-standing';
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -86,11 +87,11 @@ describe('a refusal and a provider stand-down against a real database', () => {
     const matched = await orderRow('MATCHED');
     await refuse();
     await sweep();
-    const rows = await prisma.adminAudit.findMany({ where: { action: 'order.cancelledByRefusal', targetId: matched.id } });
+    const rows = await prisma.adminAudit.findMany({ where: { action: 'order.cancelledByStandDown', targetId: matched.id } });
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows[0].after)).not.toContain(lp.personId);
     await sweep();
-    expect(await prisma.adminAudit.count({ where: { action: 'order.cancelledByRefusal', targetId: matched.id } })).toBe(1);
+    expect(await prisma.adminAudit.count({ where: { action: 'order.cancelledByStandDown', targetId: matched.id } })).toBe(1);
   });
 
   it('touches nothing of a provider whose person has no refusal', async () => {
@@ -100,6 +101,36 @@ describe('a refusal and a provider stand-down against a real database', () => {
     expect(await sweep()).toEqual([]);
     expect(await statusOf(matched.id)).toBe('MATCHED');
   });
+
+  it('a PENDING provider (re-applied) has its waiting orders cancelled too, and the audit says so truthfully', async () => {
+    const matched = await orderRow('MATCHED');
+    const funded = await orderRow('FUNDED');
+    await prisma.lp.update({ where: { id: lp.id }, data: { status: 'PENDING' } });
+
+    const cancelled = await sweep();
+
+    expect(cancelled.map((o) => o.id)).toEqual([matched.id]);
+    expect(await statusOf(matched.id)).toBe('CANCELLED');
+    expect(await statusOf(funded.id)).toBe('FUNDED');
+    const audit = await prisma.adminAudit.findFirst({ where: { action: 'order.cancelledByStandDown', targetId: matched.id } });
+    expect(JSON.stringify(audit!.after)).toContain('the provider was not in good standing');
+    expect(JSON.stringify(audit!.after)).not.toContain('refused');
+  });
+
+  it.each(['PENDING', 'APPROVED', 'SUSPENDED', 'REVOKED'])(
+    'the gate and the sweep agree for a %s provider with and without a refusal',
+    async (status) => {
+      for (const refused of [false, true]) {
+        await prisma.kycVerification.deleteMany({ where: { personId: lp.personId } });
+        await prisma.lp.update({ where: { id: lp.id }, data: { status: status as any } });
+        if (refused) await refuse();
+        const gate = await providerStoodDown(prisma, lp.id);
+        const sweepSees = (await prisma.lp.count({ where: { id: lp.id, ...STOOD_DOWN_LP_WHERE } })) > 0;
+        expect(sweepSees).toBe(gate);
+        expect(gate).toBe(status !== 'APPROVED' || refused);
+      }
+    },
+  );
 
   async function creationWith(refusalAt: 'before-write' | 'after-commit' | 'before-creation') {
     let release!: () => void;
