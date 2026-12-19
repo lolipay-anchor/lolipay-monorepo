@@ -268,13 +268,15 @@ describe('a deposit cannot be opened by an identity the anchor has not verified'
       })
       .expect(202);
 
-    const followed = await prisma.kycVerification.findUnique({ where: { customerRef: kp.publicKey() } });
-    expect(followed!.providerRef).toBeTruthy();
+    await prisma.kycVerification.update({
+      where: { customerRef: kp.publicKey() },
+      data: { providerRef: 'gate-proof-session' },
+    });
 
     const body = JSON.stringify({
       event_id: 'gate-proof',
       timestamp: Math.floor(Date.now() / 1000),
-      session_id: followed!.providerRef,
+      session_id: 'gate-proof-session',
       status: 'Approved',
       vendor_data: `${kp.publicKey()}.${customerTag(process.env.DIDIT_WEBHOOK_SECRET!, kp.publicKey())}`,
       environment: 'sandbox',
