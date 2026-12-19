@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { redactSecretSeeds } from '../order/payment-destination';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { RefundSignerService } from '../stellar/refund-signer.service';
@@ -243,7 +244,7 @@ export class MaintenanceService {
         });
       }
     } catch (err) {
-      this.log.warn(`alertOnEscrowConfigDrift: could not compare the row with the contract: ${errMsg(err)}`);
+      this.log.warn(`alertOnEscrowConfigDrift: could not compare the row with the contract: ${redactSecretSeeds(errMsg(err))}`);
       incomplete.add('escrow_config_drift');
       found.push({
         key: 'escrow_config_drift:unreadable',

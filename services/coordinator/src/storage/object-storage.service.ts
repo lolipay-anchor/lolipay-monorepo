@@ -1,3 +1,4 @@
+import { redactSecretSeeds } from '../order/payment-destination';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Client } from 'minio';
 import type { Readable } from 'stream';
@@ -13,13 +14,17 @@ export class ObjectStorageService {
   constructor(cfg: AppConfigService) {
     this.bucket = cfg.minioBucket;
     this.endpoint = cfg.minioEndpoint;
-    this.client = new Client({
-      endPoint: cfg.minioEndpoint,
-      port: cfg.minioPort,
-      useSSL: cfg.minioUseSSL,
-      accessKey: cfg.minioAccessKey,
-      secretKey: cfg.minioSecretKey,
-    });
+    try {
+      this.client = new Client({
+        endPoint: cfg.minioEndpoint,
+        port: cfg.minioPort,
+        useSSL: cfg.minioUseSSL,
+        accessKey: cfg.minioAccessKey,
+        secretKey: cfg.minioSecretKey,
+      });
+    } catch {
+      throw new Error('MINIO_ENDPOINT is not a valid endpoint');
+    }
   }
 
   async ensureBucket(): Promise<void> {
@@ -33,8 +38,9 @@ export class ObjectStorageService {
       }
     } catch (err) {
       this.logger.error('MinIO bucket check/create failed');
-      const named = (text: string, value: string, name: string) => (value ? text.split(value).join(name) : text);
-      throw new Error(named(named(errorMessage(err), this.bucket, 'MINIO_BUCKET'), this.endpoint, 'MINIO_ENDPOINT'));
+      const named = (text: string, value: string, name: string) =>
+        value ? text.replace(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), name) : text;
+      throw new Error(redactSecretSeeds(named(named(errorMessage(err), this.bucket, 'MINIO_BUCKET'), this.endpoint, 'MINIO_ENDPOINT')));
     }
   }
 

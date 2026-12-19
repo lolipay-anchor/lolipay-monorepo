@@ -1061,12 +1061,15 @@ describe('the escrow config drift tick tells a human when the row and the contra
   it('keeps what the failure said out of the alert, because it leaves the host', async () => {
     const SEED = `S${'B'.repeat(55)}`;
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const { svc, raise } = drift({ platformFeeBps: 30, platformWallet: 'GPLATFORM' }, { readEscrowPlatformDefaults: jest.fn(async () => { throw new Error(`Unsupported address type: ${SEED}`); }) });
+    const { svc, raise } = drift({ platformFeeBps: 30, platformWallet: 'GPLATFORM' }, { readEscrowPlatformDefaults: jest.fn(async () => { throw new Error(`Unsupported address type: ${SEED} and ${SEED.toLowerCase()}`); }) });
     await svc.alertOnEscrowConfigDrift();
     const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
     warn.mockRestore();
     const text = (raise.mock.calls[0] as any[])[1][0].text;
     expect(text).not.toContain(SEED);
+    expect(logged).not.toContain(SEED);
+    expect(logged.toLowerCase()).not.toContain(SEED.toLowerCase());
+    expect(logged).toContain('Unsupported address type');
     expect(text).not.toBe('');
     expect(logged).toContain('alertOnEscrowConfigDrift');
   });
