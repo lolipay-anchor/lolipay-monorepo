@@ -202,4 +202,38 @@ describe('useSignOrderTx with the real submit', () => {
     await waitFor(() => expect(result.current.error?.message).toBe(TRY_AGAIN_LATER))
     expect(result.current.isUnconfirmed).toBe(false)
   })
+
+  it('a refused first request is sorted: 429 try again later, another 4xx a refusal, a server error still-confirming', async () => {
+    const fail = (status: number) => Object.assign(new Error(`status ${status}`), { response: { status } })
+    const run = async (status: number) => {
+      rpcState.send.mockRejectedValue(fail(status))
+      const { result } = mount()
+      await act(async () => {
+        await result.current.submit('o1').catch(() => {})
+      })
+      await waitFor(() => expect(result.current.error).not.toBeNull())
+      return result.current
+    }
+    expect((await run(429)).error?.message).toBe(TRY_AGAIN_LATER)
+    const four = await run(400)
+    expect(four.error).toBeInstanceOf(NetworkRefused)
+    expect(four.isUnconfirmed).toBe(false)
+    expect((await run(503)).isUnconfirmed).toBe(true)
+  })
+
+  it('no send and no poll happens after the cap', async () => {
+    rpcState.poll.mockResolvedValue({ status: 'NOT_FOUND' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isUnconfirmed).toBe(true))
+    const sends = rpcState.send.mock.calls.length
+    const polls = rpcState.poll.mock.calls.length
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 150))
+    })
+    expect(rpcState.send.mock.calls.length).toBe(sends)
+    expect(rpcState.poll.mock.calls.length).toBe(polls)
+  })
 })

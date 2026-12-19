@@ -66,7 +66,7 @@ export async function defaultSubmit(signedXdr: string, networkPassphrase: string
     const res = await server.sendTransaction(tx).catch((err: unknown) => {
       if ((err as { response?: { status?: number } }).response?.status === 429) throw new Error(TRY_AGAIN_LATER)
       if (unanswered(err)) throw new OutcomeUnknown(maxTime)
-      throw err
+      throw new NetworkRefused(undefined)
     })
 
     if (res.status === 'DUPLICATE') throw new OutcomeUnknown(maxTime)
