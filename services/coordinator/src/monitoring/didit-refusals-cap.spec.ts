@@ -15,11 +15,10 @@ describe('the dropped-delivery list stops growing and never under-reports', () =
     expect(held(r)).toEqual({ all: OUT_OF_SESSION_CAP, refused: OUT_OF_SESSION_CAP });
   });
 
-  it('still reports every delivery that came in, so the alert thresholds and magnitude do not shrink', () => {
+  it('reports the cap itself once more than that came in, which is always true', () => {
     const r = new DiditRefusalsService();
-    const total = OUT_OF_SESSION_CAP * 5;
-    for (let i = 0; i < total; i++) r.droppedOutOfSession('x', true, `s${i}`);
-    expect(r.state()).toMatchObject({ outOfSession: total, outOfSessionRefusals: total });
+    for (let i = 0; i < OUT_OF_SESSION_CAP * 5; i++) r.droppedOutOfSession('x', true, `s${i}`);
+    expect(r.state()).toMatchObject({ outOfSession: OUT_OF_SESSION_CAP, outOfSessionRefusals: OUT_OF_SESSION_CAP });
   });
 
   it('keeps naming the newest sessions first after the cap is passed', () => {
@@ -28,11 +27,14 @@ describe('the dropped-delivery list stops growing and never under-reports', () =
     expect(r.state().outOfSessionRefusalSessions[0]).toBe(`s${OUT_OF_SESSION_CAP + 9}`);
   });
 
-  it('forgets the overflow once a day has passed since the last of it', () => {
+  it('empties by itself a day after a flood, even while other drops keep arriving', () => {
     jest.setSystemTime(Date.parse('2026-12-19T00:00:00Z'));
     const r = new DiditRefusalsService();
-    for (let i = 0; i < OUT_OF_SESSION_CAP + 50; i++) r.droppedOutOfSession('x', true, `s${i}`);
-    jest.setSystemTime(Date.parse('2026-12-20T00:00:01Z'));
-    expect(r.state()).toMatchObject({ outOfSession: 0, outOfSessionRefusals: 0 });
+    for (let i = 0; i < OUT_OF_SESSION_CAP + 1; i++) r.droppedOutOfSession('x', true, `s${i}`);
+    for (let h = 1; h <= 40; h++) {
+      jest.setSystemTime(Date.parse('2026-12-19T00:00:00Z') + h * 3_600_000);
+      for (let k = 0; k < 60; k++) r.droppedOutOfSession('y');
+    }
+    expect(r.state()).toMatchObject({ outOfSessionRefusals: 0, outOfSessionRefusalSessions: [] });
   });
 });

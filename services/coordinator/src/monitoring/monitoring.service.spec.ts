@@ -338,14 +338,14 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(alert.fingerprint).toBe(fingerprint);
   });
 
-  it('raises the dropped-deliveries alert with the full number when more came in than the list holds', async () => {
+  it('raises the dropped-deliveries alert saying the cap or more when more came in than the list holds', async () => {
     const { svc, raised, refusals } = quiet();
     const total = OUT_OF_SESSION_CAP * 3;
     for (let i = 0; i < total; i++) refusals.droppedOutOfSession('forged', true, `s${i}`);
     await svc.checkAndAlert();
     const alert = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
     expect(alert).toBeDefined();
-    expect(alert.text).toContain(`${total} deliveries in the last 24 hours were dropped, including ${total} refusals`);
+    expect(alert.text).toContain(`${OUT_OF_SESSION_CAP} or more deliveries in the last 24 hours were dropped, including ${OUT_OF_SESSION_CAP} or more refusals (most recent sessions first: s${total - 1}`);
     expect(alert.fingerprint).toBe(`1000+/s${total - 1}`);
   });
 

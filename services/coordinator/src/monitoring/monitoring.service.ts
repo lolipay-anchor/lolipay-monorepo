@@ -3,7 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { Alert, AlertsService, Urgency, familyOf } from './alerts.service';
-import { DiditRefusalsService } from './didit-refusals.service';
+import { DiditRefusalsService, OUT_OF_SESSION_CAP } from './didit-refusals.service';
 import { HIT_REFUSAL, acceptedUnscreenedSince, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun } from '../kyc/screening-requirement';
 import { OutboxService } from '../outbox/outbox.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
@@ -546,16 +546,17 @@ export class MonitoringService {
 
     if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
       const n = refusals.outOfSession;
+      const atCap = (count: number) => (count >= OUT_OF_SESSION_CAP ? `${count} or more` : String(count));
       const refusalsNote =
         refusals.outOfSessionRefusals > 0
-          ? `, including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (most recent sessions first: ${refusals.outOfSessionRefusalSessions.join(', ')})`
+          ? `, including ${atCap(refusals.outOfSessionRefusals)} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (most recent sessions first: ${refusals.outOfSessionRefusalSessions.join(', ')})`
           : '';
       alerts.push({
         key: 'didit_out_of_session_deliveries',
         fingerprint: [`${10 ** Math.floor(Math.log10(n))}+`, ...refusals.outOfSessionRefusalSessions.slice(0, 1)].join('/'),
         urgency: 'routine',
         text:
-          `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
+          `${atCap(n)} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
           `${refusals.outOfSessionRefusals > 0 ? OUT_OF_SESSION_REFUSAL_ADVICE : 'None of them was a refusal, so no session has to be looked up.'} ` +
           `Most recent reason: ${refusals.outOfSessionReason}.`,
       });
