@@ -35,7 +35,7 @@ function render(flow: 'TOP_UP' | 'WITHDRAW', orderStatus: string | null, stellar
     rail: 'BANK',
     settledAt,
   };
-  const row = { id: 'tx-1', orderId: order ? 'order-1' : null, stellarAccount, personId: 'person-1', flow, order };
+  const row = { id: 'tx-1', orderId: order ? 'order-1' : null, stellarAccount, personId: 'person-1', flow, order, startedAt: new Date('2026-12-01T00:00:00Z') };
   const accepted: any = refused
     ? { customerRef: stellarAccount, personId: 'person-1', status: 'REJECTED', rejectionReason: 'Document unreadable.' }
     : { customerRef: stellarAccount, personId: 'person-1', status: 'ACCEPTED', screenedAt: new Date(), deliveredAt: new Date() };
@@ -44,6 +44,7 @@ function render(flow: 'TOP_UP' | 'WITHDRAW', orderStatus: string | null, stellar
     order: { findUnique: async () => order },
     kycVerification: {
       findUnique: async () => accepted,
+      findMany: async () => [accepted],
       findFirst: async (a: any) => (a?.where?.status === 'REJECTED' && !refused ? null : accepted),
     },
     config: { findUnique: async () => null },
@@ -142,6 +143,12 @@ it.each(['RELEASED', 'REFUNDED'])('shows a refused person how a withdrawal ended
   const verifiedHtml = await render('WITHDRAW', status, G, false);
   expect(refusedHtml).not.toContain('Verification refused');
   expect(refusedHtml).toBe(verifiedHtml);
+});
+
+it.each(['EXPIRED', 'CANCELLED'])('tells a refused person at %s what to do if they already signed the lock, as the transaction record does', async (status) => {
+  const html = await render('WITHDRAW', status, G, true);
+  expect(html).not.toContain('Verification refused');
+  expect(html).toContain('If you signed the lock, wait five minutes, then open this withdrawal');
 });
 
 it('does not say the USDC is in escrow once the order has settled, even when it is disputed afterwards', async () => {

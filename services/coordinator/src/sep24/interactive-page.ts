@@ -25,7 +25,7 @@ export function interactiveScreen(input: {
   userClaimedPaidAt?: Date | null;
 }): InteractiveScreen {
   if (input.orderStatus === 'FIAT_PAID' && input.flow === 'WITHDRAW') return 'sign_release';
-  if (input.flow === 'WITHDRAW' && (input.orderStatus === 'RELEASED' || input.orderStatus === 'REFUNDED')) return 'settled';
+  if (input.flow === 'WITHDRAW' && (input.orderStatus === 'RELEASED' || input.orderStatus === 'REFUNDED' || input.orderStatus === 'EXPIRED' || input.orderStatus === 'CANCELLED')) return 'settled';
   if (input.flow === 'WITHDRAW' && input.orderStatus === 'DISPUTED' && input.kycStatus !== 'REJECTED') return 'settled';
   if (input.kycStatus === 'REJECTED') return 'refused';
   if (input.kycStatus === null || input.kycStatus === 'NEEDS_INFO') return 'identity';

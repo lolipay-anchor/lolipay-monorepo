@@ -105,7 +105,7 @@ describe('which screen a withdrawing user sees, which is never the depositor one
     ).toBe('sign_release');
   });
 
-  it.each(['RELEASED', 'REFUNDED'])('shows how a withdrawal ended at %s whatever the identity stands at', (orderStatus: any) => {
+  it.each(['RELEASED', 'REFUNDED', 'EXPIRED', 'CANCELLED'])('shows how a withdrawal ended at %s whatever the identity stands at', (orderStatus: any) => {
     for (const [kycStatus, screened] of [[null, false], ['NEEDS_INFO', false], ['REJECTED', false], ['ACCEPTED', false], ['ACCEPTED', true]] as const) {
       expect(interactiveScreen({ kycStatus: kycStatus as any, screened, orderStatus, flow: 'WITHDRAW' })).toBe('settled');
     }
@@ -128,6 +128,8 @@ describe('which screen a withdrawing user sees, which is never the depositor one
     expect(d(null, 'RELEASED')).toBe('identity');
     expect(d(null, 'REFUNDED')).toBe('identity');
     expect(d('REJECTED', 'DISPUTED')).toBe('refused');
+    expect(d('REJECTED', 'EXPIRED')).toBe('refused');
+    expect(d(null, 'CANCELLED')).toBe('identity');
   });
 
   it('still refuses a refused identity before any other status, and a deposit at FIAT_PAID is not a release', () => {
