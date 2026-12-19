@@ -15,7 +15,7 @@ import { refundOpensAt } from '../order/dispute.util';
 import { RefundSignerService } from '../stellar/refund-signer.service';
 import { StrKey } from '@stellar/stellar-sdk';
 import { PrismaService } from '../prisma/prisma.service';
-import { Sep12Service, needsNewSession } from '../kyc/sep12.service';
+import { IDENTITY_TRY_AGAIN_SENTENCE, Sep12Service, needsNewSession } from '../kyc/sep12.service';
 import { RateService } from '../rate/rate.service';
 import { OrderService, validatePaymentDestination } from '../order/order.service';
 import { OrderTxService } from '../order/order-tx.service';
@@ -31,7 +31,7 @@ import {
 } from './interactive-token';
 import { type InteractiveScreen, effectiveIdrPerUsdc, escapeHtml, formatFiat, formatUsdc, interactiveScreen, page, settledRefreshSecs, identityField, timeTag } from './interactive-page';
 import { explorerTxUrl } from './explorer-url';
-import { CLAIM_HAS_NO_PROVIDER_TO_NOTIFY_SENTENCE, withInteractiveSentence, withOwnSentence } from './interactive-sentence';
+import { CLAIM_HAS_NO_PROVIDER_TO_NOTIFY_SENTENCE, IDENTITY_REFUSED_SENTENCE, withInteractiveSentence, withOwnSentence } from './interactive-sentence';
 import { REQUIRED_KYC_FIELDS } from '../kyc/kyc-provider';
 import { PersonService } from '../person/person.service';
 import { sep24Status } from './sep24-status';
@@ -307,7 +307,7 @@ export class Sep24Service {
       }),
       this.prisma.kycVerification.findFirst({
         where: { personId: row.personId, status: 'REJECTED' },
-        select: { rejectionReason: true },
+        select: { customerRef: true },
       }),
     ]);
     return { row, kyc, account, screenedElsewhere, refusedAnywhere };
@@ -343,14 +343,16 @@ export class Sep24Service {
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && !(row.order as any)?.settledAt && ['FUNDED', 'FIAT_PAID', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
+      return page('Verification refused', `<p>${escapeHtml(IDENTITY_REFUSED_SENTENCE)}</p>${withdrawing && !(row.order as any)?.settledAt && ['FUNDED', 'FIAT_PAID', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
       const live = this.cfg.diditEnvironment === 'live';
       const restarted = needsNewSession(kyc, this.cfg.kycRequireAml)
         ? '<p>Your previous verification did not finish, so lolipay can no longer use it. Enter your details below and we will start a new one — this does not affect the USDC in your wallet.</p>'
-        : '';
+        : kyc?.status === 'NEEDS_INFO' && kyc.deliveredAt !== null
+          ? `<p>${escapeHtml(IDENTITY_TRY_AGAIN_SENTENCE)}</p>`
+          : '';
       return page(
         'Verify your identity',
         `${credits}${restarted}${live ? '<p>Next, our verification partner Didit checks your document — have your KTP or passport ready and your phone nearby.</p>' : '<p>Next, our verification partner Didit runs this check in its test mode, which returns a test result and does not confirm a real document. Do not upload your own identity document. Use only a sample document that Didit offers you. Keep your phone nearby.</p>'}<form method="post" action="${escapeHtml(post('/identity'))}">${fields}<button type="submit">Continue</button></form>`,
