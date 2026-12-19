@@ -413,7 +413,7 @@ export default async function AnchorPage() {
             {
               term: 'expired',
               detail:
-                'This anchor gave up on the order: because the person cancelled it, because it went stale before a provider funded it, or because this anchor stood the provider down. It does not by itself tell you that no escrow was funded, and it is not terminal. Do not present it to the person as a closed transaction and do not stop polling on it: a transaction that reports expired can afterwards report any status this anchor reports for a live trade, up to completed or refunded.',
+                'This anchor gave up on the order: because the person cancelled it, because it went stale before a provider funded it, or because this anchor stood the provider down. It does not by itself tell you that no escrow was funded, and it is not terminal. Do not present it to the person as final, and do not stop polling on it: a transaction that reports expired can afterwards report any status this anchor reports for a live trade, up to completed or refunded.',
             },
           ]}
         />

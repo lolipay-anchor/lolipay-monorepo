@@ -153,7 +153,7 @@ function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; mes
     if (order.status === 'CANCELLED' || order.status === 'EXPIRED') {
       return {
         message:
-          'This withdrawal was closed before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then check this page and your wallet before you start a new withdrawal. If the lock still reaches the network, the withdrawal opens again.',
+          "This withdrawal was closed before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then open this withdrawal's page again and check your wallet before you start a new withdrawal. If the lock still reaches the network, the withdrawal opens again.",
       };
     }
     if (order.status === 'FIAT_PAID') {
