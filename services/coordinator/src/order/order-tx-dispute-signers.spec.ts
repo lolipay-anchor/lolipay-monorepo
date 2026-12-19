@@ -87,7 +87,7 @@ describe('a dispute is settled only by the wallet the contract names', () => {
 
   it('checks the staking contract, not the escrow, before a slash, and refuses a wallet it does not name without inventing a waiting rule', async () => {
     const { svc, stellar } = svcWith('REFUNDED');
-    await expect(svc.buildSlashTx('order-1', FOUNDER_WALLET, 1n)).rejects.toThrow(
+    await expect(svc.buildSlashTx('order-1', FOUNDER_WALLET, 1n, 'admin')).rejects.toThrow(
       `the staking contract lets only its resolver ${RESOLVER} or its admin ${ADMIN} slash a provider; ${FOUNDER_WALLET} is neither`,
     );
     expect(stellar.readDisputeSigners).toHaveBeenCalledWith('CSTAKING');
