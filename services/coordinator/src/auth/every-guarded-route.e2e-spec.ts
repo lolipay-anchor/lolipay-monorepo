@@ -107,3 +107,65 @@ describe('an anchor token is refused everywhere a session token is admitted', ()
     }
   }, 180_000);
 });
+
+const RESOLVER_REACHES = new Set([
+  'GET /admin/me',
+  'GET /admin/orders',
+  'GET /admin/orders/:id/risk',
+  'GET /orders/:id/dispute-evidence',
+  'GET /orders/:id/proof',
+  'GET /orders/:id/slash-state',
+  'GET /orders/:id/tx/raise-dispute',
+  'GET /orders/:id/tx/resolve',
+  'GET /orders/:id/tx/slash',
+]);
+
+const NO_ROLE_LIST_ROUTES = new Set([
+  'DELETE /customer/:account',
+  'GET /customer',
+  'GET /sep24/transaction',
+  'GET /sep24/transactions',
+  'POST /quotes',
+  'POST /sep24/transactions/deposit/interactive',
+  'POST /sep24/transactions/withdraw/interactive',
+  'PUT /customer',
+]);
+
+describe('a resolver session is refused by the guard on every route the ADR 0063 table does not give it', () => {
+  let app: INestApplication;
+  let routes: Route[];
+  let resolver: string;
+  const kp = Keypair.random();
+
+  beforeAll(async () => {
+    process.env.RESOLVER_ADDRESS = kp.publicKey();
+    app = await bootAuthApp();
+    resolver = await sessionToken(app, kp);
+    routes = routesOf(app);
+  }, 60_000);
+
+  afterAll(async () => {
+    delete process.env.RESOLVER_ADDRESS;
+    await app.close();
+  });
+
+  it('refuses it everywhere else, including the routes with no role list that the table must name', async () => {
+    const admittedByGuard: string[] = [];
+    let probed = 0;
+    for (const route of routes) {
+      const verb = route.method.toLowerCase() as 'get' | 'post' | 'put' | 'delete' | 'patch';
+      if (!['get', 'post', 'put', 'delete', 'patch'].includes(verb)) continue;
+      const url = concrete(route.path);
+      const anonymous = await (request(app.getHttpServer()) as any)[verb](url);
+      if (anonymous.status !== 401 && anonymous.status !== 403) continue;
+      probed += 1;
+      const res = await (request(app.getHttpServer()) as any)[verb](url).set('Authorization', `Bearer ${resolver}`);
+      const guardRefused = res.status === 403 && res.body?.message === 'Forbidden resource';
+      if (!guardRefused) admittedByGuard.push(`${route.method} ${route.path}`);
+    }
+    expect(probed).toBeGreaterThanOrEqual(45);
+    const allowed = new Set([...RESOLVER_REACHES, ...NO_ROLE_LIST_ROUTES]);
+    expect(admittedByGuard.filter((r) => !allowed.has(r))).toEqual([]);
+    for (const r of RESOLVER_REACHES) expect(admittedByGuard).toContain(r);
+  }, 180_000);
+});

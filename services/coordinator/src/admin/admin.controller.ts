@@ -75,13 +75,24 @@ export class AdminController {
     return this.admin.setStatus(id, 'REVOKED', noteOf(dto), req.user.address);
   }
 
+  @Get('me')
+  @Roles('admin', 'resolver')
+  me(@Req() req: any) {
+    return { role: req.user.role };
+  }
+
   @Get('orders')
-  async listOrders(@Query() query: ListOrdersQueryDto) {
+  @Roles('admin', 'resolver')
+  async listOrders(@Req() req: any, @Query() query: ListOrdersQueryDto) {
     const [orders, config] = await Promise.all([
-      this.admin.listOrders(query.status, {
-        take: query.limit ?? 50,
-        skip: query.offset ?? 0,
-      }),
+      this.admin.listOrders(
+        query.status,
+        {
+          take: query.limit ?? 50,
+          skip: query.offset ?? 0,
+        },
+        req.user,
+      ),
       this.admin.config(),
     ]);
 
@@ -89,8 +100,9 @@ export class AdminController {
   }
 
   @Get('orders/:id/risk')
-  async getOrderRisk(@Param('id', ParseUUIDPipe) id: string) {
-    const risk = await this.admin.getOrderRisk(id);
+  @Roles('admin', 'resolver')
+  async getOrderRisk(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const risk = await this.admin.getOrderRisk(id, req.user);
     return serializeOrderRisk(risk);
   }
 

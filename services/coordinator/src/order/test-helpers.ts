@@ -104,5 +104,5 @@ export function orderTxFor(prisma: any, stellar: any, cfg: any, realtime?: any) 
 }
 
 export function orderProofFor(prisma: any, stellar: any, cfg: any, storage: any) {
-  return new OrderProofService(prisma, cfg, storage, orderStatusFor(prisma, stellar, cfg));
+  return new OrderProofService(prisma, cfg, storage, orderStatusFor(prisma, stellar, cfg), stellar);
 }

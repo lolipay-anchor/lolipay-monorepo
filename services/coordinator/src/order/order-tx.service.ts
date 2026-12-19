@@ -16,6 +16,7 @@ import { OrderStatusService } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute } from './dispute.util';
+import { assertResolverMayRead } from '../auth/resolver-scope';
 
 const CLOCK_SKEW_MARGIN_SECS = 900n;
 const ESCROW_INVALID_STATE_RE = /Error\(Contract,\s*#9\)/i;
@@ -231,6 +232,16 @@ export class OrderTxService {
         'cannot read who may settle this dispute right now — refusing rather than sending you to sign something that will be rejected',
       );
     }
+    if (this.cfg.resolverAddress) {
+      if (callerAddress !== signers.resolver) {
+        const only =
+          contract === 'escrow'
+            ? `the escrow lets only its resolver ${signers.resolver} settle this dispute`
+            : `the staking contract lets only its resolver ${signers.resolver} slash a provider`;
+        throw new ForbiddenException(`${only}; ${callerAddress} is not it`);
+      }
+      return;
+    }
     if (callerAddress !== signers.resolver && callerAddress !== signers.admin) {
       const rule =
         contract === 'escrow'
@@ -375,9 +386,13 @@ export class OrderTxService {
 
   async orderForSlashState(
     orderId: string,
+    caller?: { role: string; address: string },
   ): Promise<{ tradeId: string; usdcAmount: bigint; contractId: string | null }> {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('order not found');
+    if (caller?.role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, this.status.contractIdFor(order), caller.address);
+    }
     return {
       tradeId: order.tradeId,
       usdcAmount: order.usdcAmount,

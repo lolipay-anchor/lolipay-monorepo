@@ -40,6 +40,7 @@ import { verifySep53 } from '../auth/sep53';
 import { ConfirmReceiptDto } from './dto/confirm-receipt.dto';
 import { PROVIDER_SERVER_ERROR, providerReceiptMessage, ReceiptFields, SignedReceipt } from './provider-receipt-message';
 import { AccountSignersService } from '../sep10/account-signers.service';
+import { assertLiveResolver, assertResolverMayRead } from '../auth/resolver-scope';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -269,12 +270,19 @@ export class AdminService {
     return withReachable(updated);
   }
 
-  listOrders(
+  async listOrders(
     status?: OrderStatus,
     page: { take: number; skip: number } = { take: 50, skip: 0 },
+    caller?: { role: string; address: string },
   ) {
+    const current = this.cfg.escrowContractId;
+    const forResolver = caller?.role === 'resolver';
+    if (forResolver) await assertLiveResolver(this.stellar, current, caller.address);
     return this.prisma.order.findMany({
-      where: status ? { status } : {},
+      where: {
+        ...(status ? { status } : {}),
+        ...(forResolver ? { disputeAt: { not: null }, OR: [{ contractId: current }, { contractId: null }] } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: page.take,
       skip: page.skip,
@@ -436,9 +444,12 @@ export class AdminService {
     return updated;
   }
 
-  async getOrderRisk(id: string): Promise<OrderRisk> {
+  async getOrderRisk(id: string, caller?: { role: string; address: string }): Promise<OrderRisk> {
     const order = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
     if (!order) throw new NotFoundException();
+    if (caller?.role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, order.contractId ?? this.cfg.escrowContractId, caller.address);
+    }
 
     const since30d = new Date(Date.now() - THIRTY_DAYS_MS);
 

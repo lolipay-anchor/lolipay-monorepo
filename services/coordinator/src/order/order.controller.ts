@@ -18,7 +18,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { RolesGuard } from '../auth/roles.guard';
-import { Roles } from '../auth/roles.decorator';
+import { Roles, RolesUntilResolverSet } from '../auth/roles.decorator';
 import { OrderService } from './order.service';
 import { OrderTxService } from './order-tx.service';
 import { OrderProofService } from './order-proof.service';
@@ -103,13 +103,14 @@ export class OrderController {
   }
 
   @Get(':id/tx/raise-dispute')
-  @Roles('user', 'lp', 'admin')
+  @Roles('user', 'lp', 'admin', 'resolver')
   async raiseDisputeTx(@Req() req: any, @Param('id') id: string) {
     return this.tx.buildRaiseDisputeTx(id, req.user.address);
   }
 
   @Get(':id/tx/resolve')
-  @Roles('admin')
+  @Roles('resolver')
+  @RolesUntilResolverSet('admin')
   async resolveTx(
     @Req() req: any,
     @Param('id') id: string,
@@ -122,9 +123,9 @@ export class OrderController {
   }
 
   @Get(':id/slash-state')
-  @Roles('admin')
-  async slashState(@Param('id') id: string) {
-    const order = await this.tx.orderForSlashState(id);
+  @Roles('admin', 'resolver')
+  async slashState(@Req() req: any, @Param('id') id: string) {
+    const order = await this.tx.orderForSlashState(id, req.user);
     const st = await this.tx.slashState(order);
     return {
       trade_amount: st.tradeAmount.toString(),
@@ -136,7 +137,8 @@ export class OrderController {
   }
 
   @Get(':id/tx/slash')
-  @Roles('admin')
+  @Roles('resolver')
+  @RolesUntilResolverSet('admin')
   async slashTx(
     @Req() req: any,
     @Param('id') id: string,
@@ -163,10 +165,10 @@ export class OrderController {
   }
 
   @Get(':id/proof')
-  @Roles('user', 'lp', 'admin')
+  @Roles('user', 'lp', 'admin', 'resolver')
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- no @types/express in this lockfile (see main.ts)
   async getProof(@Req() req: any, @Param('id') id: string, @Res({ passthrough: false }) res: any) {
-    const { key, contentType, ext } = await this.proofs.getProofFile(id, req.user.address);
+    const { key, contentType, ext } = await this.proofs.getProofFile(id, req.user.address, req.user.role);
 
     const stream = await this.storage.getObjectStream(key);
     res.setHeader('Content-Type', contentType);
@@ -181,10 +183,10 @@ export class OrderController {
   }
 
   @Get(':id/dispute-evidence')
-  @Roles('user', 'lp', 'admin')
+  @Roles('user', 'lp', 'admin', 'resolver')
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- no @types/express in this lockfile (see main.ts)
   async getDisputeEvidence(@Req() req: any, @Param('id') id: string, @Res({ passthrough: false }) res: any) {
-    const { key, contentType, ext } = await this.proofs.getDisputeEvidenceFile(id, req.user.address);
+    const { key, contentType, ext } = await this.proofs.getDisputeEvidenceFile(id, req.user.address, req.user.role);
 
     const stream = await this.storage.getObjectStream(key);
     res.setHeader('Content-Type', contentType);
