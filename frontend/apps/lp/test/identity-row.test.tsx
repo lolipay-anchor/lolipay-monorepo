@@ -394,6 +394,15 @@ describe('the identity form says what to type and sends what it shows', () => {
     await fill()
     expect(screen.getByLabelText('Identity document').tagName).toBe('SELECT')
     expect((screen.getByLabelText('Country that issued it (3-letter code)') as HTMLInputElement).value).toBe('IDN')
+    for (const [label, text] of [
+      ['Last name', 'If your document shows only one name, write it in both boxes.'],
+      ['Country that issued it (3-letter code)', 'Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.'],
+    ]) {
+      const ref = screen.getByLabelText(label).getAttribute('aria-describedby')
+      expect(ref).toBeTruthy()
+      expect(document.getElementById(ref as string)?.textContent).toBe(text)
+    }
+    expect(screen.getByLabelText('First name').hasAttribute('aria-describedby')).toBe(false)
     expect(screen.getByText('If your document shows only one name, write it in both boxes.')).toBeTruthy()
     expect(screen.getByText('Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.')).toBeTruthy()
     for (const label of ['First name', 'Last name']) {
@@ -403,6 +412,7 @@ describe('the identity form says what to type and sends what it shows', () => {
       expect(input.maxLength).toBe(255)
     }
     expect((screen.getByLabelText('Email address') as HTMLInputElement).maxLength).toBe(255)
+    expect(screen.getByLabelText('Country that issued it (3-letter code)').hasAttribute('maxlength')).toBe(false)
     expect((screen.getByLabelText('Country that issued it (3-letter code)') as HTMLInputElement).getAttribute('title')).toBe(
       'Use the 3-letter code, for example IDN for Indonesia.',
     )
@@ -449,6 +459,28 @@ describe('the identity form says what to type and sends what it shows', () => {
         'Your details were received, but the check has not started yet. Make sure every box is filled in, then press Start verification again.',
       ),
     )
+  })
+
+  it('keeps saying the check has not started when a later read fails, because the result was read', async () => {
+    let failing = false
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') return { id: 'GDCP' }
+      if (failing) throw new Error('network down')
+      return NOT_STARTED
+    })
+    mount({ identityAccepted: false })
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('the check has not started yet'))
+    const first = screen.getByRole('alert').textContent
+    failing = true
+    await act(async () => {
+      await queryClient.refetchQueries()
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(queryClient.getQueryState(['customer'])?.status).toBe('error')
+    expect(screen.getAllByRole('alert').map((n) => n.textContent)).toContain(first)
+    expect(screen.queryByText(/could not read the result/)).toBeNull()
   })
 
   it('says the page could not read the result when the read after the send fails', async () => {

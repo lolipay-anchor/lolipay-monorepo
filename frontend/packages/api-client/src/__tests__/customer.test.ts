@@ -91,4 +91,10 @@ describe('every 429 reads the same sentence, whatever the framework wrote', () =
     fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ message: 'bad field' }) })
     await expect(getCustomer(client)).rejects.toMatchObject({ status: 400, message: 'bad field' })
   })
+
+  it('leaves a 503 with its own words, not the sentence for too many attempts', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ message: 'partner down' }) })
+    await expect(getCustomer(client)).rejects.toMatchObject({ status: 503, message: 'partner down' })
+  })
 })

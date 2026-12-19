@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders } from './helpers'
 import { queryClient } from '@/app/providers'
@@ -279,8 +279,17 @@ describe('the identity form says what to type and sends what it shows', () => {
     expect(screen.getByLabelText('Identity document').tagName).toBe('SELECT')
     const country = screen.getByLabelText('Country that issued it (3-letter code)') as HTMLInputElement
     expect(country.value).toBe('IDN')
+    for (const [label, text] of [
+      ['Last name', 'If your document shows only one name, write it in both boxes.'],
+      ['Country that issued it (3-letter code)', 'Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.'],
+    ]) {
+      const ref = screen.getByLabelText(label).getAttribute('aria-describedby')
+      expect(ref).toBeTruthy()
+      expect(document.getElementById(ref as string)?.textContent).toBe(text)
+    }
+    expect(screen.getByLabelText('First name').hasAttribute('aria-describedby')).toBe(false)
     expect(country.getAttribute('pattern')).toBe('[A-Za-z]{3}')
-    expect(country.maxLength).toBe(3)
+    expect(country.hasAttribute('maxlength')).toBe(false)
     expect(country.getAttribute('title')).toBe('Use the 3-letter code, for example IDN for Indonesia.')
     expect(screen.getByText('If your document shows only one name, write it in both boxes.')).toBeTruthy()
     expect(screen.getByText('Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.')).toBeTruthy()
@@ -333,6 +342,35 @@ describe('the identity form says what to type and sends what it shows', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Your details were received, but the check has not started yet. Make sure every box is filled in, then press Start verification again.',
     )
+  })
+
+  it('shows no alert before the first press', async () => {
+    answering({ status: 'NEEDS_INFO', fields: FIELDS })
+    mount()
+    await screen.findByTestId('identity-form')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps saying the check has not started when a later read fails, because the result was read', async () => {
+    let failing = false
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') return { id: 'GDCP' }
+      if (failing) throw new Error('network down')
+      return { status: 'NEEDS_INFO', fields: FIELDS }
+    })
+    mount()
+    await screen.findByTestId('identity-form')
+    change('first_name', 'Budi')
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    const first = (await screen.findByRole('alert')).textContent
+    expect(first).toContain('the check has not started yet')
+    failing = true
+    await act(async () => {
+      await queryClient.refetchQueries()
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(queryClient.getQueryState(['customer'])?.status).toBe('error')
+    expect(screen.getByRole('alert').textContent).toBe(first)
   })
 
   it('says the page could not read the result when the read after the send fails', async () => {
