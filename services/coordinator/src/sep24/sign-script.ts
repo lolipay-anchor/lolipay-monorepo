@@ -6,6 +6,9 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   const done = kind === 'fund'
     ? 'Your USDC is in escrow. Taking you to the next step…'
     : 'Confirmed. The escrow has been released and this withdrawal is finished.';
+  const expired = kind === 'fund'
+    ? 'This page has expired, so it cannot finish this step. Nothing was signed. If your USDC was not locked by the time shown above, nothing left your wallet and this withdrawal expires. You can start a new one from your wallet.'
+    : 'This page has expired, so it cannot finish this step. Nothing was signed, so this page released nothing. Release it only if the rupiah is in your bank account. Your USDC stays in escrow until you release it or a dispute is decided.';
   return `(function () {
   var out = document.getElementById('out');
   var go = document.getElementById('go');
@@ -14,7 +17,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   var expected = go.getAttribute('data-account') || '';
   function say(t) { out.textContent = t; }
   function short(a) { return a.slice(0, 5) + '\u2026' + a.slice(-5); }
-  function refuse(t) { return { refusal: t }; }
+  function refuse(t, final) { return { refusal: t, final: Boolean(final) }; }
   function networkName(p) {
     if (p === 'Test SDF Network ; September 2015') return 'Test Net';
     if (p === 'Public Global Stellar Network ; September 2015') return 'Main Net';
@@ -103,6 +106,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
         }
         say('Building the transaction…');
         return fetch(base + '/${txPath}', { credentials: 'same-origin' }).then(function (r) {
+          if (r.status === 401) throw refuse(${JSON.stringify(expired)}, true);
           return r.json().then(function (j) {
             if (!r.ok || !j.xdr) throw new Error(j.message || 'this anchor could not build it');
             return j;
@@ -170,7 +174,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
       .catch(function (e) {
         if (e && e.refusal) {
           say(e.refusal);
-          go.disabled = false;
+          go.disabled = !!e.final;
           return;
         }
         say('That did not go through: ' + (e && e.message ? e.message : String(e)) + ' — you can press the button again.');

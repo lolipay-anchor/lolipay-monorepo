@@ -18,6 +18,7 @@ type Wallet = {
   sendStatus?: string;
   built?: string;
   noAccountAttr?: boolean;
+  buildStatus?: number;
 };
 
 function run(
@@ -60,8 +61,16 @@ function run(
     fetch: (url: string, init: any) => {
       fetches += 1;
       if (!init || !init.body) {
+        if (wallet.buildStatus) {
+          return Promise.resolve({
+            ok: false,
+            status: wallet.buildStatus,
+            json: () => Promise.resolve({ message: 'this page needs the session this anchor set on it' }),
+          });
+        }
         return Promise.resolve({
           ok: true,
+          status: 200,
           json: () =>
             Promise.resolve({ xdr: 'XDR', networkPassphrase: wallet.built ?? PASSPHRASE }),
         });
@@ -307,5 +316,31 @@ describe.each(KINDS)('the %s signing script checks the wallet before it signs an
     expect(h.polls()).toBeGreaterThan(0);
     expect(h.said.join(' | ')).not.toMatch(/did not go through|did not accept/i);
     expect(h.reloads()).toBe(1);
+  });
+});
+
+describe.each([
+  ['fund', 'This page has expired, so it cannot finish this step. Nothing was signed. If your USDC was not locked by the time shown above, nothing left your wallet and this withdrawal expires. You can start a new one from your wallet.'],
+  ['release', 'This page has expired, so it cannot finish this step. Nothing was signed, so this page released nothing. Release it only if the rupiah is in your bank account. Your USDC stays in escrow until you release it or a dispute is decided.'],
+] as Array<['fund' | 'release', string]>)('the %s script when the session behind the page has ended', (kind, sentence) => {
+  it('says the page expired, in the decided words, rather than offering a press that cannot work', async () => {
+    const h = run([{ status: 'SUCCESS' }], kind, true, { buildStatus: 401 });
+    await settle(h);
+    expect(h.said[h.said.length - 1]).toBe(sentence);
+    expect(h.said.join(' | ')).not.toMatch(/press the button again|did not go through/i);
+  });
+
+  it('keeps the button off and sends nothing to sign', async () => {
+    const h = run([{ status: 'SUCCESS' }], kind, true, { buildStatus: 401 });
+    await settle(h);
+    expect(h.go.disabled).toBe(true);
+    expect(h.sent.map((m) => m.type)).not.toContain('SUBMIT_TRANSACTION');
+  });
+
+  it('treats any other build failure as before, with the button back on', async () => {
+    const h = run([{ status: 'SUCCESS' }], kind, true, { buildStatus: 500 });
+    await settle(h);
+    expect(h.said[h.said.length - 1]).toMatch(/That did not go through/);
+    expect(h.go.disabled).toBe(false);
   });
 });
