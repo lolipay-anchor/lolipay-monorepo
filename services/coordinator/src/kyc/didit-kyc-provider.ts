@@ -180,7 +180,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       this.refuse('identity verification could not read the provider answer', true);
     }
     if (!session?.session_id || !session?.url) {
-      this.refuse('identity verification returned no session');
+      this.refuse('identity verification returned no session', true);
     }
 
     this.refusals.providerAnswered();

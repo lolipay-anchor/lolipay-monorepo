@@ -250,6 +250,13 @@ describe('a provider that cannot be reached is a refusal the operator hears abou
     await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
   });
 
+  it('keeps the budget slot after a 2xx answer that names no session, because one may have been opened', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({}) });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+  });
+
   it('logs the error name and code for the operator and never the message, which can carry the key', async () => {
     const { p, fetcher } = provider({ status: 201, body: created });
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
