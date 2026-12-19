@@ -2,7 +2,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { matchableLpWhere } from '../matching/matching.service';
 import { seedVerifiedProvider, SeededProvider } from '../../test/e2e-provider';
 import { AdminService } from '../admin/admin.service';
-import { cancelPreChainOrdersOfPerson, lockProviderCapacity } from './lp-stand-down';
+import { cancelPreChainOrdersOfRefused, lockProviderCapacity } from './lp-stand-down';
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -20,7 +20,11 @@ describe('a refusal and a provider stand-down against a real database', () => {
 
   beforeEach(async () => {
     await prisma.order.deleteMany({});
+    await prisma.paymentMethod.deleteMany({});
     lp = await seedVerifiedProvider(prisma);
+    await prisma.paymentMethod.create({
+      data: { lpId: lp.id, rail: 'BANK', label: 'BCA', details: 'BCA 1', active: true },
+    });
   });
 
   function orderRow(status: string, tx: Pick<PrismaService, 'order'> = prisma) {
@@ -50,14 +54,25 @@ describe('a refusal and a provider stand-down against a real database', () => {
 
   const statusOf = async (id: string) => (await prisma.order.findUnique({ where: { id } }))!.status;
 
-  it('cancels the orders not on chain and leaves every funded one, and the transaction still commits', async () => {
+  const refuse = (personId = lp.personId) =>
+    prisma.kycVerification.create({
+      data: { customerRef: `${lp.stellarAddress}:${Math.random().toString(36).slice(2, 8)}`, personId, status: 'REJECTED' },
+    });
+
+  const sweep = () => prisma.$transaction((tx) => cancelPreChainOrdersOfRefused(tx));
+
+  const liveCount = () =>
+    prisma.order.count({ where: { lpId: lp.id, status: { in: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN'] } } });
+
+  it('cancels the orders not on chain, leaves every funded one, and commits', async () => {
     const matched = await orderRow('MATCHED');
     const awaiting = await orderRow('AWAITING_ONCHAIN');
     const funded = await orderRow('FUNDED');
     const paid = await orderRow('FIAT_PAID');
     const disputed = await orderRow('DISPUTED');
+    await refuse();
 
-    const cancelled = await prisma.$transaction((tx) => cancelPreChainOrdersOfPerson(tx, lp.personId));
+    const cancelled = await sweep();
 
     expect(cancelled.map((o) => o.id).sort()).toEqual([matched.id, awaiting.id].sort());
     expect(await statusOf(matched.id)).toBe('CANCELLED');
@@ -67,48 +82,76 @@ describe('a refusal and a provider stand-down against a real database', () => {
     expect(await statusOf(disputed.id)).toBe('DISPUTED');
   });
 
-  it('touches no order of a person who is not a provider', async () => {
+  it('writes one audit row per cancelled order and no row that names the person', async () => {
+    const matched = await orderRow('MATCHED');
+    await refuse();
+    await sweep();
+    const rows = await prisma.adminAudit.findMany({ where: { action: 'order.cancelledByRefusal', targetId: matched.id } });
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows[0].after)).not.toContain(lp.personId);
+    await sweep();
+    expect(await prisma.adminAudit.count({ where: { action: 'order.cancelledByRefusal', targetId: matched.id } })).toBe(1);
+  });
+
+  it('touches nothing of a provider whose person has no refusal', async () => {
     const matched = await orderRow('MATCHED');
     const stranger = await prisma.person.create({ data: {} });
-
-    const cancelled = await prisma.$transaction((tx) => cancelPreChainOrdersOfPerson(tx, stranger.id));
-
-    expect(cancelled).toEqual([]);
+    await refuse(stranger.id);
+    expect(await sweep()).toEqual([]);
     expect(await statusOf(matched.id)).toBe('MATCHED');
   });
 
-  it('a refusal that lands while an order is being created leaves no live order, whichever commits first', async () => {
+  async function creationWith(refusalAt: 'before-write' | 'after-commit' | 'before-creation') {
     let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    let creatorHasLock!: () => void;
-    const creatorLocked = new Promise<void>((r) => (creatorHasLock = r));
+    const gate = new Promise<void>((r) => (release = r));
+    let checked!: () => void;
+    const checkedPromise = new Promise<void>((r) => (checked = r));
 
-    const creator = prisma.$transaction(async (tx) => {
-      await lockProviderCapacity(tx, lp.id);
-      creatorHasLock();
-      await held;
-      const stillMatchable = await tx.lp.count({
-        where: { ...matchableLpWhere(true), id: lp.id },
-      });
-      if (stillMatchable === 0) return null;
-      return orderRow('MATCHED', tx as any);
-    }, { timeout: 20_000 });
+    if (refusalAt === 'before-creation') await refuse();
 
-    await creatorLocked;
+    const creator = prisma.$transaction(
+      async (tx) => {
+        await lockProviderCapacity(tx, lp.id);
+        const stillMatchable = await tx.lp.count({ where: { ...matchableLpWhere(true), id: lp.id } });
+        checked();
+        if (refusalAt === 'before-write') await gate;
+        if (stillMatchable === 0) return null;
+        return orderRow('MATCHED', tx as any);
+      },
+      { timeout: 20_000 },
+    );
 
-    const refusal = prisma.$transaction(async (tx) => {
-      await tx.kycVerification.create({
-        data: { customerRef: `${lp.stellarAddress}:9`, personId: lp.personId, status: 'REJECTED' },
-      });
-      return cancelPreChainOrdersOfPerson(tx, lp.personId);
-    }, { timeout: 20_000 });
+    await checkedPromise;
+    if (refusalAt === 'before-write') {
+      await refuse();
+      release();
+    }
+    const created = await creator;
+    if (refusalAt === 'after-commit') await refuse();
+    return created;
+  }
 
-    await new Promise((r) => setTimeout(r, 300));
-    release();
-    await Promise.all([creator, refusal]);
+  it('a refusal that commits while an order is being created: the order is made, then the sweep cancels it', async () => {
+    const created = await creationWith('before-write');
+    expect(created).not.toBeNull();
+    expect(await liveCount()).toBe(1);
+    await sweep();
+    expect(await liveCount()).toBe(0);
+    expect(await statusOf(created!.id)).toBe('CANCELLED');
+  });
 
-    const live = await prisma.order.count({ where: { lpId: lp.id, status: { in: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN'] } } });
-    expect(live).toBe(0);
+  it('a refusal that commits right after the order was committed: the sweep cancels it', async () => {
+    const created = await creationWith('after-commit');
+    expect(created).not.toBeNull();
+    expect(await liveCount()).toBe(1);
+    await sweep();
+    expect(await statusOf(created!.id)).toBe('CANCELLED');
+  });
+
+  it('a refusal that is already committed: the creation re-check refuses, no order is made', async () => {
+    const created = await creationWith('before-creation');
+    expect(created).toBeNull();
+    expect(await liveCount()).toBe(0);
   });
 
   it('a stand-down that lands while an order is being created leaves no live order', async () => {
@@ -117,12 +160,17 @@ describe('a refusal and a provider stand-down against a real database', () => {
     let creatorHasLock!: () => void;
     const creatorLocked = new Promise<void>((r) => (creatorHasLock = r));
 
-    const creator = prisma.$transaction(async (tx) => {
-      await lockProviderCapacity(tx, lp.id);
-      creatorHasLock();
-      await held;
-      return orderRow('MATCHED', tx as any);
-    }, { timeout: 20_000 });
+    const creator = prisma.$transaction(
+      async (tx) => {
+        await lockProviderCapacity(tx, lp.id);
+        const stillMatchable = await tx.lp.count({ where: { ...matchableLpWhere(true), id: lp.id } });
+        creatorHasLock();
+        await held;
+        if (stillMatchable === 0) return null;
+        return orderRow('MATCHED', tx as any);
+      },
+      { timeout: 20_000 },
+    );
 
     await creatorLocked;
 
@@ -140,9 +188,10 @@ describe('a refusal and a provider stand-down against a real database', () => {
 
     await new Promise((r) => setTimeout(r, 300));
     release();
-    await Promise.all([creator, standDown]);
+    const [created] = await Promise.all([creator, standDown]);
 
-    const live = await prisma.order.count({ where: { lpId: lp.id, status: { in: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN'] } } });
-    expect(live).toBe(0);
+    expect(created).not.toBeNull();
+    expect(await liveCount()).toBe(0);
+    expect(await statusOf(created!.id)).toBe('CANCELLED');
   });
 });

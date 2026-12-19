@@ -1,38 +1,40 @@
 import { Logger } from '@nestjs/common';
 import {
   announceCancelled,
-  cancelPreChainOrdersOfPerson,
+  cancelPreChainOrdersOfRefused,
   lockProviderCapacity,
 } from './lp-stand-down';
 
 type Row = { id: string; lpId: string; status: string };
 
-function build(lps: { id: string; personId: string }[], rows: Row[]) {
+const REFUSED_WHERE = { person: { is: { kyc: { some: { status: 'REJECTED' } } } } };
+
+function build(refusedLpIds: string[], rows: Row[]) {
   const calls: string[] = [];
   const audits: any[] = [];
   const tx: any = {
     adminAudit: {
-      createMany: jest.fn(async ({ data }: any) => {
+      create: jest.fn(async ({ data }: any) => {
         calls.push('audit');
-        audits.push(...data);
-        return { count: data.length };
+        audits.push(data);
+        return data;
       }),
     },
-    $executeRaw: jest.fn(async (_s: TemplateStringsArray, ...v: unknown[]) => {
-      calls.push(`lock:${String(v[1])}`);
-      return 0;
-    }),
+    $executeRaw: jest.fn(async () => 0),
     lp: {
-      findMany: jest.fn(async ({ where, orderBy }: any) => {
+      findMany: jest.fn(async ({ where }: any) => {
         calls.push('lp.findMany');
-        const hit = lps.filter((l) => l.personId === where.personId).map((l) => ({ id: l.id }));
-        return orderBy?.id === 'asc' ? hit.sort((a, b) => a.id.localeCompare(b.id)) : hit;
+        return JSON.stringify(where) === JSON.stringify(REFUSED_WHERE) ? refusedLpIds.map((id) => ({ id })) : [];
       }),
     },
     order: {
+      findMany: jest.fn(async ({ where }: any) => {
+        calls.push('order.findMany');
+        return rows.filter((r) => where.lpId.in.includes(r.lpId) && where.status.in.includes(r.status)).map((r) => ({ ...r }));
+      }),
       updateManyAndReturn: jest.fn(async ({ where, data }: any) => {
         calls.push('order.updateManyAndReturn');
-        const hit = rows.filter((r) => where.lpId.in.includes(r.lpId) && where.status.in.includes(r.status));
+        const hit = rows.filter((r) => where.id.in.includes(r.id) && where.status.in.includes(r.status));
         hit.forEach((r) => Object.assign(r, data));
         return hit.map((r) => ({ ...r }));
       }),
@@ -50,75 +52,92 @@ const rowsOf = () => [
   { id: 'other', lpId: 'lp-z', status: 'MATCHED' },
 ];
 
-describe('a refused person loses the provider orders that are not on chain yet', () => {
-  const lps = [
-    { id: 'lp-b', personId: 'p1' },
-    { id: 'lp-a', personId: 'p1' },
-    { id: 'lp-z', personId: 'p2' },
-  ];
+describe('the sweep cancels the pre-chain orders of every provider whose person has a refusal on record', () => {
+  const refused = ['lp-a', 'lp-b'];
 
-  it('cancels a MATCHED and an AWAITING_ONCHAIN order of every provider the person holds', async () => {
-    const { tx, rows } = build(lps, rowsOf());
-    const cancelled = await cancelPreChainOrdersOfPerson(tx, 'p1');
+  it('cancels a MATCHED and an AWAITING_ONCHAIN order of every refused provider', async () => {
+    const { tx, rows } = build(refused, rowsOf());
+    const cancelled = await cancelPreChainOrdersOfRefused(tx);
     expect(cancelled.map((o: any) => o.id).sort()).toEqual(['awaiting', 'matched']);
     expect(rows.find((r) => r.id === 'matched')!.status).toBe('CANCELLED');
     expect(rows.find((r) => r.id === 'awaiting')!.status).toBe('CANCELLED');
   });
 
+  it('asks for providers by the refusal on their person, nothing wider', async () => {
+    const { tx } = build(refused, rowsOf());
+    await cancelPreChainOrdersOfRefused(tx);
+    expect(tx.lp.findMany.mock.calls[0][0].where).toEqual(REFUSED_WHERE);
+  });
+
   it.each(['funded', 'fiat-paid', 'disputed'])('leaves the %s order exactly as it is, because its money is on chain', async (id) => {
-    const { tx, rows } = build(lps, rowsOf());
+    const { tx, rows } = build(refused, rowsOf());
     const before = rows.find((r) => r.id === id)!.status;
-    await cancelPreChainOrdersOfPerson(tx, 'p1');
+    await cancelPreChainOrdersOfRefused(tx);
     expect(rows.find((r) => r.id === id)!.status).toBe(before);
   });
 
-  it('leaves another person’s provider order alone', async () => {
-    const { tx, rows } = build(lps, rowsOf());
-    await cancelPreChainOrdersOfPerson(tx, 'p1');
+  it('leaves an unrefused provider’s order alone', async () => {
+    const { tx, rows } = build(refused, rowsOf());
+    await cancelPreChainOrdersOfRefused(tx);
     expect(rows.find((r) => r.id === 'other')!.status).toBe('MATCHED');
   });
 
-  it('touches no order and takes no lock when the person is not a provider', async () => {
-    const { tx } = build(lps, rowsOf());
-    await expect(cancelPreChainOrdersOfPerson(tx, 'nobody')).resolves.toEqual([]);
+  it('writes nothing and takes no lock when nobody is refused', async () => {
+    const { tx } = build([], rowsOf());
+    await expect(cancelPreChainOrdersOfRefused(tx)).resolves.toEqual([]);
     expect(tx.order.updateManyAndReturn).not.toHaveBeenCalled();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
-  it('takes the capacity locks in provider id order, all before the write', async () => {
-    const { tx, calls } = build(lps, rowsOf());
-    await cancelPreChainOrdersOfPerson(tx, 'p1');
-    expect(calls).toEqual(['lp.findMany', 'lock:lp-a', 'lock:lp-b', 'order.updateManyAndReturn', 'audit']);
+  it('takes no capacity lock at all, so a slow sweep can never hold up order creation', async () => {
+    const { tx } = build(refused, rowsOf());
+    await cancelPreChainOrdersOfRefused(tx);
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
-  it('writes one audit row per cancelled order naming the refusal as the cause, in the same transaction', async () => {
-    const { tx, audits } = build(lps, rowsOf());
-    await cancelPreChainOrdersOfPerson(tx, 'p1');
+  it('writes the audit rows after the cancel, in the same transaction, one per cancelled order', async () => {
+    const { tx, audits, calls } = build(refused, rowsOf());
+    await cancelPreChainOrdersOfRefused(tx);
+    expect(calls).toEqual(['lp.findMany', 'order.findMany', 'order.updateManyAndReturn', 'audit', 'audit']);
     expect(audits.map((a) => a.targetId).sort()).toEqual(['awaiting', 'matched']);
+    const expected: Record<string, { before: string; lpId: string }> = {
+      matched: { before: 'MATCHED', lpId: 'lp-a' },
+      awaiting: { before: 'AWAITING_ONCHAIN', lpId: 'lp-b' },
+    };
     for (const a of audits) {
-      expect(a).toMatchObject({
+      expect(a).toEqual({
         actorAddress: 'system:identity-refusal',
         action: 'order.cancelledByRefusal',
         targetType: 'Order',
-        after: { status: 'CANCELLED', cause: 'the provider identity check was refused', personId: 'p1' },
+        targetId: a.targetId,
+        before: { status: expected[a.targetId].before },
+        after: { status: 'CANCELLED', cause: 'the provider identity check was refused', lpId: expected[a.targetId].lpId },
       });
     }
   });
 
-  it('writes no audit row for an order the cancel did not reach', async () => {
-    const { tx, audits } = build(lps, rowsOf().filter((r) => r.status !== 'MATCHED' && r.status !== 'AWAITING_ONCHAIN'));
-    await cancelPreChainOrdersOfPerson(tx, 'p1');
-    expect(audits).toEqual([]);
-    expect(tx.adminAudit.createMany).not.toHaveBeenCalled();
+  it('keeps the person out of the audit row, because the row outlives the person’s right to be forgotten', async () => {
+    const { tx, audits } = build(refused, rowsOf());
+    await cancelPreChainOrdersOfRefused(tx);
+    expect(JSON.stringify(audits)).not.toContain('personId');
   });
 
-  it('never throws because an order moved on: the write is conditioned on the pre-chain statuses and reports only what it reached', async () => {
+  it('writes no audit row for an order the cancel did not reach, and a second sweep cancels nothing', async () => {
+    const { tx, audits } = build(refused, rowsOf());
+    await cancelPreChainOrdersOfRefused(tx);
+    const first = audits.length;
+    const again = await cancelPreChainOrdersOfRefused(tx);
+    expect(again).toEqual([]);
+    expect(audits).toHaveLength(first);
+  });
+
+  it('never throws because an order moved on: it reports only what it reached', async () => {
     const rows = rowsOf();
     rows.find((r) => r.id === 'awaiting')!.status = 'FUNDED';
-    const { tx } = build(lps, rows);
-    const cancelled = await cancelPreChainOrdersOfPerson(tx, 'p1');
+    const { tx } = build(refused, rows);
+    const cancelled = await cancelPreChainOrdersOfRefused(tx);
     expect(cancelled.map((o: any) => o.id)).toEqual(['matched']);
-    expect(tx.order.updateManyAndReturn.mock.calls[0][0].where.status.in).toEqual(['CREATED', 'MATCHED', 'AWAITING_ONCHAIN']);
+    expect(tx.order.findMany.mock.calls[0][0].where.status.in).toEqual(['CREATED', 'MATCHED', 'AWAITING_ONCHAIN']);
   });
 });
 
