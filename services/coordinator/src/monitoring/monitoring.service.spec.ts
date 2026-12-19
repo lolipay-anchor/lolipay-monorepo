@@ -388,8 +388,10 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(dropped.text).toContain('1 refusal');
     expect(dropped.text).toContain('1 delivery in the last 24 hours was dropped');
     expect(dropped.text).not.toContain('late refusal lands');
-    expect(dropped.text).toContain('a replaced webhook secret needs action');
-    expect(dropped.text).toContain('a session from before signing began needs none');
+    expect(dropped.text).toContain('Was the Didit webhook secret replaced after these sessions were opened?');
+    expect(dropped.text).toContain('A user cannot be refused from the console.');
+    expect(dropped.text).not.toContain('None of them was a refusal');
+    expect(dropped.text).not.toContain('a session from before signing began needs none');
   });
 
   it('sends a new alert when a second refusal is dropped after the first, instead of waiting out the repeat window', async () => {
@@ -413,6 +415,31 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
     expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeGreaterThan(-1);
     expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeLessThan(dropped.text.indexOf('sess-old'));
+  });
+
+  it('tells the operator no session has to be looked up when three drops were none of them a refusal', async () => {
+    const { svc, raised, refusals } = quiet();
+    for (let i = 0; i < 3; i++) refusals.droppedOutOfSession('x');
+    await svc.checkAndAlert();
+    const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(dropped.text).toContain('None of them was a refusal, so no session has to be looked up.');
+    expect(dropped.text).not.toContain('webhook secret');
+  });
+
+  it('ends an urgent dispute alert with who may decide and what to do, in the words of the copy paper', async () => {
+    const HOUR = 60 * 60 * 1000;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 19, 12));
+    try {
+      const { svc, raised } = make({ disputes: 1, disputeAt: new Date(Date.UTC(2026, 11, 19, 12) - 25 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+      await svc.checkAndAlert();
+      const a = raised[0].list.find((x: any) => x.key === 'open_dispute:d0');
+      expect(a.text).toContain('it needs a decision now. From 24 hours after the dispute opened on chain, the contract admin can decide too, not only the resolver.');
+      expect(a.text).toContain('Do not appoint a new resolver only to get a verdict.');
+      expect(a.text.endsWith('Steps: ADR 0061, decision 2.')).toBe(true);
+      expect(a.text).not.toContain('can decide now');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('keeps the threshold of three for drops that are not refusals', async () => {

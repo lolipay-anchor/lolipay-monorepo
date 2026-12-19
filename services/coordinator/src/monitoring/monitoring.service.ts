@@ -36,6 +36,18 @@ import {
 
 const INDEXER_LAG_ALERT_SECONDS = 120;
 
+const DISPUTE_URGENT_ADVICE =
+  'From 24 hours after the dispute opened on chain, the contract admin can decide too, not only the resolver. ' +
+  "Ask the other party for their side first; no answer is not evidence against them. Decide on who was owed. " +
+  'Do not appoint a new resolver only to get a verdict. If the order was already settled, a stake payment must be signed ' +
+  'within 24 hours after the verdict and at most 96 hours after settlement. Steps: ADR 0061, decision 2.';
+
+const OUT_OF_SESSION_REFUSAL_ADVICE =
+  'Was the Didit webhook secret replaced after these sessions were opened? If not, there is nothing to do. ' +
+  'If so, look up each listed session in Didit. Follow up only if lolipay opened the session and Didit declined it: ' +
+  'suspend the provider if that person is one. A user cannot be refused from the console. ' +
+  '"none" means the delivery named no session, so it cannot be looked up.';
+
 export const MONITORING_ALERT_SCOPE = [
   'no_lp_matchable',
   'open_dispute',
@@ -259,7 +271,7 @@ export class MonitoringService {
           text: stale
             ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
             : overdue
-              ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it — it needs a decision now`
+              ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it — it needs a decision now. ${DISPUTE_URGENT_ADVICE}`
               : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`,
         };
       }),
@@ -517,8 +529,7 @@ export class MonitoringService {
         urgency: 'routine',
         text:
           `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
-          `A refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: ` +
-          `a stranger naming a customer or a replaced webhook secret needs action; a session from before signing began needs none. ` +
+          `${refusals.outOfSessionRefusals > 0 ? OUT_OF_SESSION_REFUSAL_ADVICE : 'None of them was a refusal, so no session has to be looked up.'} ` +
           `Most recent reason: ${refusals.outOfSessionReason}.`,
       });
     }
