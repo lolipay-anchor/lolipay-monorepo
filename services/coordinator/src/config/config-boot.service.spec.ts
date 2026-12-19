@@ -5,7 +5,15 @@ import { RPC_TIMEOUT_MS } from '../stellar/stellar-read.service';
 const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
 const OTHER_WALLET = 'GCMUR7GXQPMY4XSMHEQO4EHPGXQ72RQTLYSMJ2VQ7NPCBHKRJ7NTTUSD';
 
-afterEach(() => jest.restoreAllMocks());
+const savedDiditEnvironment = process.env.DIDIT_ENVIRONMENT;
+beforeEach(() => {
+  process.env.DIDIT_ENVIRONMENT = 'live';
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  if (savedDiditEnvironment === undefined) delete process.env.DIDIT_ENVIRONMENT;
+  else process.env.DIDIT_ENVIRONMENT = savedDiditEnvironment;
+});
 
 function makePrisma(row: Record<string, unknown>) {
   const configApi = {
@@ -188,7 +196,7 @@ describe('a stack that only pretends to screen must never be the one taking real
   it('refuses to start on the public network with no verification provider configured', async () => {
     await expect(
       boot({ networkPassphrase: PUBLIC, diditEnvironment: 'live', diditApiKey: '' }),
-    ).rejects.toThrow(/identity verification/i);
+    ).rejects.toThrow(/DIDIT_API_KEY is empty in production/);
   });
 
   it('starts on the public network when it is pointed at the real thing', async () => {
@@ -207,6 +215,119 @@ describe('a stack that only pretends to screen must never be the one taking real
     await expect(
       boot({ networkPassphrase: TESTNET, diditEnvironment: 'sandbox', diditApiKey: '' }),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('a production coordinator without its identity provider must not start, whatever network it runs on', () => {
+  const TESTNET = 'Test SDF Network ; September 2015';
+  const vendor = { diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 'shared', diditEnvironment: 'live' };
+  const saved = process.env.NODE_ENV;
+  afterEach(() => {
+    process.env.NODE_ENV = saved;
+  });
+
+  const boot = (nodeEnv: string, over: Record<string, unknown>) => {
+    process.env.NODE_ENV = nodeEnv;
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    return new ConfigBootService(prisma, makeCfg({ ...vendor, networkPassphrase: TESTNET, ...over }), makeStellar()).onModuleInit();
+  };
+
+  it.each([
+    ['DIDIT_API_KEY', { diditApiKey: '' }],
+    ['DIDIT_API_KEY', { diditApiKey: '   ' }],
+    ['DIDIT_WORKFLOW_ID', { diditWorkflowId: '' }],
+    ['DIDIT_WORKFLOW_ID', { diditWorkflowId: ' \t ' }],
+  ])('refuses and names %s when it is missing', async (name, over) => {
+    await expect(boot('production', over)).rejects.toThrow(new RegExp(`refusing to start: ${name} `));
+  });
+
+  it('never prints a value in the refusal', async () => {
+    const err = await boot('production', { diditApiKey: '  ', diditWorkflowId: 'wf-secret-id' }).catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect(String((err as Error).message)).toMatch(/DIDIT_API_KEY/);
+    expect(String((err as Error).message)).not.toContain('wf-secret-id');
+  });
+
+  it('names DIDIT_WORKFLOW_ID on the public network when only the workflow is empty', async () => {
+    const PUBLIC = 'Public Global Stellar Network ; September 2015';
+    await expect(boot('test', { networkPassphrase: PUBLIC, diditEnvironment: 'live', diditWorkflowId: '' })).rejects.toThrow(
+      /DIDIT_WORKFLOW_ID/,
+    );
+  });
+
+  it('refuses a webhook secret of only spaces, which would sign and verify with itself', async () => {
+    await expect(boot('production', { diditWebhookSecret: '   ' })).rejects.toThrow(/DIDIT_WEBHOOK_SECRET/);
+  });
+
+  it('starts in production when both are set', async () => {
+    await expect(boot('production', {})).resolves.toBeUndefined();
+  });
+
+  it.each(['development', 'test'])('keeps the stub allowed when NODE_ENV is %s', async (env) => {
+    await expect(boot(env, { diditApiKey: '', diditWorkflowId: '' })).resolves.toBeUndefined();
+  });
+});
+
+describe('a provider whose environment cannot be told is refused on every network', () => {
+  const TESTNET = 'Test SDF Network ; September 2015';
+  const boot = (over: Record<string, unknown>) => {
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    const cfg = makeCfg({ diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 'shared', networkPassphrase: TESTNET, ...over });
+    return new ConfigBootService(prisma, cfg, makeStellar()).onModuleInit();
+  };
+
+  it.each([undefined, '', '   ', 'Live', ' live ', 'staging'])('refuses %p and names DIDIT_ENVIRONMENT', async (value) => {
+    if (value === undefined) delete process.env.DIDIT_ENVIRONMENT;
+    else process.env.DIDIT_ENVIRONMENT = value;
+    const err = await boot({}).catch((e: unknown) => e as Error);
+    expect(String((err as Error).message)).toMatch(/refusing to start: DIDIT_ENVIRONMENT must be live or sandbox/);
+  });
+
+  it('reads the variable as written, so an unset value refuses even when the getter would say live', async () => {
+    delete process.env.DIDIT_ENVIRONMENT;
+    const err = await boot({ diditEnvironment: 'live' }).catch((e: unknown) => e as Error);
+    expect(String((err as Error).message)).toMatch(/DIDIT_ENVIRONMENT must be live or sandbox/);
+  });
+
+  it('asks for nothing when only the key is set, because no provider runs without a workflow', async () => {
+    delete process.env.DIDIT_ENVIRONMENT;
+    await expect(boot({ diditWorkflowId: '' })).resolves.toBeUndefined();
+  });
+
+  it.each(['live', 'sandbox'])('starts with %s', async (value) => {
+    process.env.DIDIT_ENVIRONMENT = value;
+    await expect(boot({ diditEnvironment: value })).resolves.toBeUndefined();
+  });
+
+  it('does not ask for an environment when no provider is configured', async () => {
+    delete process.env.DIDIT_ENVIRONMENT;
+    await expect(boot({ diditApiKey: '', diditWorkflowId: '' })).resolves.toBeUndefined();
+  });
+});
+
+describe('a refused boot setting is named and its pasted value is never printed', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const savedBudget = process.env.DIDIT_DAILY_SESSION_BUDGET;
+  afterEach(() => {
+    if (savedBudget === undefined) delete process.env.DIDIT_DAILY_SESSION_BUDGET;
+    else process.env.DIDIT_DAILY_SESSION_BUDGET = savedBudget;
+  });
+  const boot = (over: Record<string, unknown>) => {
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    return new ConfigBootService(prisma, makeCfg(over), makeStellar()).onModuleInit().catch((e: unknown) => (e as Error).message);
+  };
+
+  it('DIDIT_DAILY_SESSION_BUDGET', async () => {
+    process.env.DIDIT_DAILY_SESSION_BUDGET = SEED;
+    const message = await boot({});
+    expect(message).toContain('DIDIT_DAILY_SESSION_BUDGET');
+    expect(message).not.toContain(SEED);
+  });
+
+  it('ANCHOR_BASE_URL', async () => {
+    const message = await boot({ anchorBaseUrl: `https://${SEED}@lolipay.app` });
+    expect(message).toContain('ANCHOR_BASE_URL');
+    expect(message).not.toContain(SEED);
   });
 });
 

@@ -4093,3 +4093,326 @@ fn the_slowest_honest_administrator_still_gets_a_full_grace() {
     let left = client.get_trade(&id32(&env, 1)).slash_deadline - (resolver_deadline + 1);
     assert_eq!(left, 86_400, "the fallback that acts the moment its turn opens loses nothing");
 }
+
+mod settle_and_dispute_in_one_call {
+    extern crate std;
+
+    use super::{gate_setup, gate_trade, id32};
+    use crate::types::{Error, Flow, ResolveOutcome, Status, Trade};
+    use crate::EscrowContractClient;
+    use soroban_sdk::{
+        contract, contractimpl, map,
+        testutils::{
+            AuthorizedFunction, AuthorizedInvocation, Events as _, Ledger, MockAuth, MockAuthInvoke,
+        },
+        token, vec, Address, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
+    };
+
+    #[contract]
+    pub struct Wrapper;
+
+    #[contractimpl]
+    impl Wrapper {
+        pub fn refund_and_raise(env: Env, escrow: Address, trade_id: BytesN<32>, by: Address) {
+            let escrow = EscrowContractClient::new(&env, &escrow);
+            escrow.refund(&trade_id);
+            escrow.raise_dispute(&trade_id, &by);
+        }
+
+        pub fn release_and_raise(env: Env, escrow: Address, trade_id: BytesN<32>, by: Address) {
+            let escrow = EscrowContractClient::new(&env, &escrow);
+            escrow.confirm_and_release(&trade_id);
+            escrow.raise_dispute(&trade_id, &by);
+        }
+    }
+
+    const REFUND_OPEN: u64 = 2001;
+    const WINDOW: u64 = 3600;
+    const AMOUNT: i128 = 100_0000000;
+
+    struct Scene {
+        env: Env,
+        escrow: EscrowContractClient<'static>,
+        wrapper: WrapperClient<'static>,
+        usdc: token::TokenClient<'static>,
+        resolver: Address,
+        provider: Address,
+        recipient: Address,
+        id: BytesN<32>,
+    }
+
+    type Event = (Address, Vec<Val>, Val);
+
+    impl Scene {
+        fn funded(flow: Flow) -> Scene {
+            let (env, escrow, _admin, resolver, _attestor, provider, recipient, usdc) = gate_setup();
+            gate_trade(&env, &escrow, &provider, &recipient, flow, 1);
+            let wrapper = WrapperClient::new(&env, &env.register(Wrapper, ()));
+            env.set_auths(&[]);
+            env.ledger().with_mut(|l| l.timestamp = REFUND_OPEN);
+            let id = id32(&env, 1);
+            Scene { env, escrow, wrapper, usdc, resolver, provider, recipient, id }
+        }
+
+        fn paid(flow: Flow) -> Scene {
+            let s = Scene::funded(flow);
+            s.at(900);
+            s.signed(&s.recipient, "mark_fiat_paid", (&s.id, &s.recipient).into_val(&s.env), || {
+                s.escrow.mark_fiat_paid(&s.id, &s.recipient)
+            });
+            s.env.set_auths(&[]);
+            s.at(REFUND_OPEN);
+            s
+        }
+
+        fn at(&self, timestamp: u64) {
+            self.env.ledger().with_mut(|l| l.timestamp = timestamp);
+        }
+
+        fn signed<T>(&self, signer: &Address, fn_name: &str, args: Vec<Val>, call: impl Fn() -> T) -> T {
+            self.env.mock_auths(&[MockAuth {
+                address: signer,
+                invoke: &MockAuthInvoke { contract: &self.escrow.address, fn_name, args, sub_invokes: &[] },
+            }]);
+            call()
+        }
+
+        fn trade(&self) -> Trade {
+            self.escrow.get_trade(&self.id)
+        }
+
+        fn escrow_auth(&self, fn_name: &str, args: Vec<Val>) -> (Address, AuthorizedInvocation) {
+            (
+                self.provider.clone(),
+                AuthorizedInvocation {
+                    function: AuthorizedFunction::Contract((
+                        self.escrow.address.clone(),
+                        Symbol::new(&self.env, fn_name),
+                        args,
+                    )),
+                    sub_invocations: std::vec![],
+                },
+            )
+        }
+
+        fn raise_args(&self, by: &Address) -> Vec<Val> {
+            (&self.id, by).into_val(&self.env)
+        }
+
+        fn transfer_event(&self, asset: &String, to: &Address, amount: i128) -> Event {
+            (
+                self.usdc.address.clone(),
+                (Symbol::new(&self.env, "transfer"), &self.escrow.address, to, asset).into_val(&self.env),
+                amount.into_val(&self.env),
+            )
+        }
+
+        fn escrow_event(&self, name: &str, data: Val) -> Event {
+            (
+                self.escrow.address.clone(),
+                (Symbol::new(&self.env, name), &self.id).into_val(&self.env),
+                data,
+            )
+        }
+
+        fn disputed_event(&self) -> Event {
+            let env = &self.env;
+            self.escrow_event("disputed", map![env, (Symbol::new(env, "by"), self.provider.clone())].into_val(env))
+        }
+
+        fn assert_disputed_by_the_provider(&self, settled_as: Status) {
+            let t = self.trade();
+            assert_eq!(t.status, Status::Disputed);
+            assert_eq!(t.pre_dispute_status(), Some(settled_as));
+            assert_eq!(t.disputed_by, Some(self.provider.clone()));
+            assert_eq!(t.settled_at, REFUND_OPEN);
+            assert_eq!(t.post_settle_deadline, REFUND_OPEN + WINDOW);
+            assert!(t.provider_post_settle_used);
+            assert!(!t.recipient_post_settle_used);
+        }
+
+        fn refund_and_raise(&self) {
+            self.signed(&self.provider, "raise_dispute", self.raise_args(&self.provider), || {
+                self.wrapper.refund_and_raise(&self.escrow.address, &self.id, &self.provider)
+            });
+        }
+
+        fn recipient_raises(&self) -> Result<(), Error> {
+            self.signed(&self.recipient, "raise_dispute", self.raise_args(&self.recipient), || {
+                match self.escrow.try_raise_dispute(&self.id, &self.recipient) {
+                    Ok(ok) => {
+                        ok.unwrap();
+                        Ok(())
+                    }
+                    Err(err) => Err(err.unwrap()),
+                }
+            })
+        }
+
+        fn resolver_rules(&self, outcome: ResolveOutcome) {
+            self.signed(
+                &self.resolver,
+                "resolve",
+                (&self.id, outcome, &self.resolver).into_val(&self.env),
+                || self.escrow.resolve(&self.id, &outcome, &self.resolver),
+            );
+        }
+    }
+
+    fn refund_then_raise_needs_only_the_provider(flow: Flow) {
+        let s = Scene::funded(flow);
+        let asset = s.usdc.name();
+
+        s.env.mock_auths(&[]);
+        let unsigned = s.wrapper.try_refund_and_raise(&s.escrow.address, &s.id, &s.provider);
+        assert!(unsigned.is_err());
+        assert_eq!(s.trade().status, Status::Funded);
+        assert_eq!(s.usdc.balance(&s.provider), 0);
+        assert_eq!(s.usdc.balance(&s.escrow.address), AMOUNT);
+
+        s.refund_and_raise();
+        let signed_by = s.env.auths();
+        let events = s.env.events().all();
+
+        assert_eq!(signed_by, std::vec![s.escrow_auth("raise_dispute", s.raise_args(&s.provider))]);
+        assert_eq!(
+            events,
+            vec![
+                &s.env,
+                s.transfer_event(&asset, &s.provider, AMOUNT),
+                s.escrow_event("refunded", map![&s.env, (Symbol::new(&s.env, "amount"), AMOUNT)].into_val(&s.env)),
+                s.disputed_event(),
+            ]
+        );
+        s.assert_disputed_by_the_provider(Status::Refunded);
+        assert_eq!(s.usdc.balance(&s.provider), AMOUNT);
+        assert_eq!(s.usdc.balance(&s.escrow.address), 0);
+    }
+
+    #[test]
+    fn a_deposit_provider_alone_refunds_and_disputes_in_one_call() {
+        refund_then_raise_needs_only_the_provider(Flow::TopUp);
+    }
+
+    #[test]
+    fn a_withdrawal_user_alone_refunds_and_disputes_in_one_call() {
+        refund_then_raise_needs_only_the_provider(Flow::Withdraw);
+    }
+
+    fn release_then_raise_needs_only_the_provider(flow: Flow) {
+        let s = Scene::paid(flow);
+        let asset = s.usdc.name();
+        let t = s.trade();
+        assert_eq!(t.status, Status::FiatPaid);
+
+        let release = MockAuthInvoke {
+            contract: &s.escrow.address,
+            fn_name: "confirm_and_release",
+            args: (&s.id,).into_val(&s.env),
+            sub_invokes: &[],
+        };
+        let raise = MockAuthInvoke {
+            contract: &s.escrow.address,
+            fn_name: "raise_dispute",
+            args: s.raise_args(&s.provider),
+            sub_invokes: &[],
+        };
+        let release = MockAuth { address: &s.provider, invoke: &release };
+        let raise = MockAuth { address: &s.provider, invoke: &raise };
+
+        for missing_one in [std::vec![], std::vec![release.clone()], std::vec![raise.clone()]] {
+            s.env.mock_auths(&missing_one);
+            assert!(s.wrapper.try_release_and_raise(&s.escrow.address, &s.id, &s.provider).is_err());
+            assert_eq!(s.trade().status, Status::FiatPaid);
+            assert_eq!(s.usdc.balance(&s.escrow.address), AMOUNT);
+        }
+
+        s.env.mock_auths(&[release, raise]);
+        s.wrapper.release_and_raise(&s.escrow.address, &s.id, &s.provider);
+        let signed_by = s.env.auths();
+        let events = s.env.events().all();
+
+        assert_eq!(
+            signed_by,
+            std::vec![
+                s.escrow_auth("confirm_and_release", (&s.id,).into_val(&s.env)),
+                s.escrow_auth("raise_dispute", s.raise_args(&s.provider)),
+            ]
+        );
+        let (net, platform_fee, lp_fee) = (985_000_000i128, 3_000_000i128, 12_000_000i128);
+        assert_eq!(
+            events,
+            vec![
+                &s.env,
+                s.transfer_event(&asset, &t.platform_wallet, platform_fee),
+                s.transfer_event(&asset, &t.lp_wallet, lp_fee),
+                s.transfer_event(&asset, &s.recipient, net),
+                s.escrow_event(
+                    "released",
+                    map![
+                        &s.env,
+                        (Symbol::new(&s.env, "net"), net),
+                        (Symbol::new(&s.env, "platform_fee"), platform_fee),
+                        (Symbol::new(&s.env, "lp_fee"), lp_fee),
+                    ]
+                    .into_val(&s.env)
+                ),
+                s.disputed_event(),
+            ]
+        );
+        s.assert_disputed_by_the_provider(Status::Released);
+        assert_eq!(s.usdc.balance(&s.recipient), net);
+    }
+
+    #[test]
+    fn a_deposit_provider_alone_releases_and_disputes_in_one_call() {
+        release_then_raise_needs_only_the_provider(Flow::TopUp);
+    }
+
+    #[test]
+    fn a_withdrawal_user_alone_releases_and_disputes_in_one_call() {
+        release_then_raise_needs_only_the_provider(Flow::Withdraw);
+    }
+
+    fn the_recipient_is_locked_out_until_a_verdict(flow: Flow) {
+        let deadline = REFUND_OPEN + WINDOW;
+        for ruled_at in [deadline, deadline + 1] {
+            let s = Scene::funded(flow);
+            s.refund_and_raise();
+
+            for second in [REFUND_OPEN, deadline, deadline + 1] {
+                s.at(second);
+                assert_eq!(s.recipient_raises(), Err(Error::InvalidState));
+                assert_eq!(s.trade().post_settle_deadline, deadline);
+            }
+
+            s.at(ruled_at);
+            s.resolver_rules(ResolveOutcome::Release);
+            let t = s.trade();
+            assert_eq!(t.status, Status::Refunded);
+            assert!(t.liability_established);
+            assert_eq!(t.slash_deadline, ruled_at + 86_400);
+            assert_eq!(t.post_settle_deadline, deadline);
+            assert!(!t.recipient_post_settle_used);
+
+            let own_dispute = s.recipient_raises();
+            if ruled_at <= deadline {
+                assert_eq!(own_dispute, Ok(()));
+                assert_eq!(s.trade().disputed_by, Some(s.recipient.clone()));
+            } else {
+                assert_eq!(own_dispute, Err(Error::DisputeWindowPassed));
+                assert_eq!(s.trade().status, Status::Refunded);
+            }
+        }
+    }
+
+    #[test]
+    fn a_depositor_loses_its_own_dispute_unless_the_verdict_comes_inside_the_window() {
+        the_recipient_is_locked_out_until_a_verdict(Flow::TopUp);
+    }
+
+    #[test]
+    fn a_withdrawal_provider_loses_its_own_dispute_unless_the_verdict_comes_inside_the_window() {
+        the_recipient_is_locked_out_until_a_verdict(Flow::Withdraw);
+    }
+}

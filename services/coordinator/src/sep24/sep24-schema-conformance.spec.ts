@@ -99,6 +99,14 @@ describe('what we serialise satisfies the acceptance suite own schemas, not our 
     expect(r.errors.map((e) => e.stack)).toEqual([]);
   });
 
+  it.each(['WITHDRAW', 'TOP_UP'] as const)('a refunded %s, with its return recorded, satisfies the list schema the suite applies to it', (flow) => {
+    const json = serializeSep24(record({ flow, order: { ...settled, status: 'REFUNDED' as const } }), ASSETS);
+    expect(json.status).toBe('refunded');
+    expect(json.refunds === undefined).toBe(flow === 'TOP_UP');
+    const r = validate({ transactions: [json] }, transactionsSchema);
+    expect(r.errors.map((e) => e.stack)).toEqual([]);
+  });
+
   it('never fabricates a from on a deposit, where it is genuinely unknown', () => {
     expect(serializeSep24(record(), ASSETS).from).toBeUndefined();
     expect(serializeSep24(record({ order }), ASSETS).from).toBeUndefined();

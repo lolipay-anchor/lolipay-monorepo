@@ -23,6 +23,7 @@ services:
     build: .
     env_file: [.env]
     environment:
+      NODE_ENV: production
       ESCROW_CONTRACT_ID: ${ESCROW_CONTRACT_ID}
       ESCROW_CONTRACT_IDS_EXTRA: ${ESCROW_CONTRACT_IDS_EXTRA:-}
       STAKING_CONTRACT_ID: ${STAKING_CONTRACT_ID}

@@ -1,4 +1,4 @@
 { "$schema": "https://turbo.build/schema.json",
   "tasks": { "dev": {"cache": false, "persistent": true},
              "build": {"dependsOn": ["^build"], "outputs": [".next/**", "dist/**"]},
-             "test": {"passThroughEnv": ["VITEST_MAX_WORKERS"]}, "lint": {} } }
+             "test": {"cache": false, "passThroughEnv": ["VITEST_MAX_WORKERS"]}, "lint": {} } }

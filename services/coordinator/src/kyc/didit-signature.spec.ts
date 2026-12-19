@@ -76,6 +76,12 @@ describe('a delivery is trusted only when its bytes were signed by the shared se
     expect(res).toEqual({ trusted: false, reason: 'no webhook secret is configured' });
   });
 
+  it('refuses a secret of only spaces, even for a delivery signed with those spaces', () => {
+    const spaces = '   ';
+    const res = verifyDiditDelivery({ ...delivery({ signature: sign(RAW, spaces) }), secret: spaces });
+    expect(res).toEqual({ trusted: false, reason: 'no webhook secret is configured' });
+  });
+
   it('refuses a delivery whose bytes were never captured, rather than hashing nothing', () => {
     const empty = Buffer.alloc(0);
     const res = verifyDiditDelivery(delivery({ raw: empty }));
@@ -126,6 +132,10 @@ describe('a customer reference signed into the session this anchor opens', () =>
     ['a tag that is not hex but is the right length', 'z'.repeat(64)],
   ])('does not match %s', (_n, tag) => {
     expect(customerTagMatches(SECRET, REF, tag as any)).toBe(false);
+  });
+
+  it('never matches a secret of only spaces, even for the tag those spaces would produce', () => {
+    expect(customerTagMatches('   ', REF, customerTag('   ', REF))).toBe(false);
   });
 
   it('never matches when no secret is configured, even for the tag an empty secret would produce', () => {

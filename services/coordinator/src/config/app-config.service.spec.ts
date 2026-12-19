@@ -151,3 +151,22 @@ describe('a required config getter throws rather than defaulting', () => {
     expect(withEnv({ STELLAR_RPC_URL: 'https://rpc.example.test' }).rpcUrl).toBe('https://rpc.example.test');
   });
 });
+
+describe('a refused setting is named and its pasted value is never printed', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const cfg = (env: Record<string, string>) => new AppConfigService({ get: (k: string) => env[k] } as any);
+
+  it.each([
+    ['PLATFORM_WALLET', (c: AppConfigService) => c.platformWallet, { PLATFORM_WALLET: SEED }],
+    ['STELLAR_READ_KEY', (c: AppConfigService) => c.stellarReadKey, { STELLAR_READ_KEY: SEED }],
+  ])('%s', (name, read, env) => {
+    let message = '';
+    try {
+      read(cfg(env as Record<string, string>));
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain(name);
+    expect(message).not.toContain(SEED);
+  });
+});

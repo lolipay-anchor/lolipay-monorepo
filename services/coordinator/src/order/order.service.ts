@@ -1,3 +1,4 @@
+import { isHereNow } from '../lp/presence';
 import {
   Injectable,
   Logger,
@@ -74,6 +75,7 @@ export function validatePaymentDestination(raw: unknown): string {
 }
 
 const FUNDED_OR_LATER = ['FUNDED', 'FIAT_PAID', 'RELEASED', 'REFUNDED', 'DISPUTED'];
+const OPEN_STATUSES = [...PRE_CHAIN_STATUSES, 'FUNDED', 'FIAT_PAID', 'DISPUTED'];
 
 export interface CreateTradeParams {
   trade_id: string;
@@ -111,12 +113,12 @@ export class OrderService {
 
   async getLpReputation(
     lpId: string,
-    lp: { online: boolean; approvedAt: Date | null; createdAt: Date; disputesLost?: number },
+    lp: { online: boolean; approvedAt: Date | null; createdAt: Date; disputesLost?: number; lastHeartbeatAt?: Date | null },
   ): Promise<Record<string, any>> {
     const now = Date.now();
     const cached = this.repCache.get(lpId);
     if (cached && now - cached.at < OrderService.REP_TTL_MS) {
-      return { ...cached.val, online: lp.online };
+      return { ...cached.val, online: lp.online, here_now: isHereNow(lp.lastHeartbeatAt ?? null) };
     }
 
     const [completed, refunded] = await Promise.all([
@@ -139,7 +141,7 @@ export class OrderService {
       member_since: (lp.approvedAt ?? lp.createdAt).toISOString(),
     };
     this.repCache.set(lpId, { val, at: now });
-    return { ...val, online: lp.online };
+    return { ...val, online: lp.online, here_now: isHereNow(lp.lastHeartbeatAt ?? null) };
   }
 
   private async providerRefused(lp: { personId?: string | null }): Promise<boolean> {
@@ -406,7 +408,9 @@ export class OrderService {
     }
 
     if (currentOrder.lpId && currentOrder.lp) {
-      serialized.lp_reputation = await this.getLpReputation(currentOrder.lpId, currentOrder.lp);
+      const reputation = await this.getLpReputation(currentOrder.lpId, currentOrder.lp);
+      if (!OPEN_STATUSES.includes(currentOrder.status)) delete reputation.here_now;
+      serialized.lp_reputation = reputation;
     }
 
     return serialized;
