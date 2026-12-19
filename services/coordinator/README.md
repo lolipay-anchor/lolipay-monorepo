@@ -262,7 +262,12 @@ instead.
 A global limit of **60 requests per 60 s** applies to every route
 (`src/app.module.ts`), counted per address (IPv6 per /64), except that
 `POST /lp/heartbeat` is counted per signed-in wallet when its session token
-verifies and per address otherwise (`src/lp/heartbeat-throttler.guard.ts`). A route's own `@Throttle` replaces the global limit where present:
+verifies and per address otherwise, and `GET /orders/:id`,
+`GET /orders/:id/tx/raise-dispute`, `POST /orders/:id/dispute` and
+`POST /orders/:id/dispute-evidence` are counted per wallet only when the
+verified session wallet is the user or the provider of that order, and per
+address otherwise, at the cost of one small database read per request with a
+valid token (`src/lp/heartbeat-throttler.guard.ts`). A route's own `@Throttle` replaces the global limit where present:
 30 per minute on the two app-login routes, 10 per minute on `POST /quotes`, 120
 per minute on the two SEP-10 routes, 30 per minute on `GET /rate`, `GET /markets`
 and `GET /sep24/info`, 40 per hour on `PUT /customer`, and per-route limits on
