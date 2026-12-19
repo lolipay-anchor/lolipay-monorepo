@@ -450,7 +450,7 @@ export function OrderStatus({ id, submitFn }: Props) {
           )}
 
         {lpPaysFiat && order.status === 'FUNDED' && (
-          cd?.expired ? (
+          cd?.expired && Number.isFinite(order.refund_opens_at) ? (
             <div className="flex flex-col gap-1.5 rounded-lp-card border border-lp-line bg-lp-surface p-4">
               <p className="text-center text-[13.5px] font-semibold text-lp-ink">
                 The merchant did not confirm your payout in time.
@@ -466,8 +466,11 @@ export function OrderStatus({ id, submitFn }: Props) {
           ) : (
             <div className="flex flex-col gap-1.5 rounded-lp-card border border-lp-line bg-lp-surface p-4">
               <p className="text-center text-[13px] text-lp-muted">
-                USDC locked. Waiting for the merchant to pay {formatIDR(fiatAmount)}{' '}
-                to your bank…
+                {`Your USDC is locked. The provider has not marked ${formatIDR(fiatAmount)} as sent to your bank yet. If that does not happen ${
+                  refundOpensAtMs !== null && Number.isFinite(refundOpensAtMs)
+                    ? `by ${formatDeadline(refundOpensAtMs)}`
+                    : 'in time'
+                }, your USDC can go back to your wallet.`}
               </p>
             </div>
           )
