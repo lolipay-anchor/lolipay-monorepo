@@ -38,6 +38,10 @@ function leaves(value: unknown): unknown[] {
 
 const created = { session_id: 'sess-1', url: 'https://verify.didit.me/session/abc', status: 'Not Started' };
 
+const PARTNER_SENTENCE = 'lolipay could not start the check with Didit, our verification partner. Try again later.';
+const BUDGET_SENTENCE =
+  'lolipay can start only a limited number of identity checks in any 24 hours, and that limit has been reached, so yours was not started. Try again later. It can take up to a day.';
+
 describe('opening a verification a customer can actually complete', () => {
   it('reports the session as in flight, never as screened or accepted', async () => {
     const { p } = provider({ status: 201, body: created });
@@ -126,12 +130,13 @@ describe('opening a verification a customer can actually complete', () => {
     ['the provider is unwell', 502],
   ])('refuses to invent a session when %s', async (_n, status) => {
     const { p } = provider({ status, body: { detail: 'nope' } });
-    await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
   });
 
   it('refuses when the provider answers without a session to point the customer at', async () => {
-    const { p } = provider({ status: 201, body: { session_id: 'sess-1' } });
-    await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    const { p, refusals } = provider({ status: 201, body: { session_id: 'sess-1' } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(refusals.state().providerReason).toBe('identity verification returned no session');
   });
 
   it.each([
@@ -139,7 +144,7 @@ describe('opening a verification a customer can actually complete', () => {
     ['no workflow is configured', { diditWorkflowId: '' }],
   ])('refuses before calling anybody when %s', async (_n, cfg) => {
     const { p, fetcher } = provider({ status: 201, body: created }, cfg);
-    await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -147,9 +152,12 @@ describe('opening a verification a customer can actually complete', () => {
     const { p, fetcher, refusals } = provider({ status: 201, body: created }, { diditDailySessionBudget: 2 });
     await p.start(REF, fields);
     await p.start(REF, fields);
-    await expect(p.start(REF, fields)).rejects.toThrow(/budget/);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(refusals.state().overBudget).toBe(1);
+    expect(refusals.state().budgetReason).toBe(
+      'this anchor has already opened 2 verifications in the last day, which is its whole budget',
+    );
     expect(refusals.state().providerFailures).toBe(0);
   });
 
@@ -212,7 +220,7 @@ describe('a budget slot is held while the money is being spent', () => {
       fetcher,
     );
     const first = p.start(REF, fields);
-    await expect(p.start('GOTHER', fields)).rejects.toThrow(/budget/);
+    await expect(p.start('GOTHER', fields)).rejects.toThrow(BUDGET_SENTENCE);
     release(null);
     await first;
     expect(fetcher).toHaveBeenCalledTimes(1);

@@ -12,6 +12,10 @@ export const DIDIT_WORKFLOW_RETRY_MS = 60_000;
 
 type Fetcher = (url: string, init: any) => Promise<any>;
 
+const PARTNER_REFUSAL = 'lolipay could not start the check with Didit, our verification partner. Try again later.';
+const BUDGET_REFUSAL =
+  'lolipay can start only a limited number of identity checks in any 24 hours, and that limit has been reached, so yours was not started. Try again later. It can take up to a day.';
+
 @Injectable()
 export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDestroy {
   constructor(
@@ -31,7 +35,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
 
   private refuse(reason: string): never {
     this.refusals.providerFailed(reason);
-    throw new ServiceUnavailableException(reason);
+    throw new ServiceUnavailableException(PARTNER_REFUSAL);
   }
 
   async onModuleInit(): Promise<void> {
@@ -116,7 +120,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     if (this.overBudget()) {
       const reason = `this anchor has already opened ${this.started.length} verifications in the last day, which is its whole budget`;
       this.refusals.budgetExhausted(reason);
-      throw new ServiceUnavailableException(reason);
+      throw new ServiceUnavailableException(BUDGET_REFUSAL);
     }
 
     const reserved = Date.now();
