@@ -396,8 +396,11 @@ that lost its race cannot emit a phantom event.
 - **Roles are re-derived from the database on every authenticated request.** The
   role claim inside a token is deliberately ignored, so suspending a provider
   takes effect on its next request: it gets no new orders and is no longer given
-  a user's bank account to pay. It can still finish the orders it already has and
-  take back its stake. A newly approved provider gets access without a new token.
+  a user's bank account to pay. Its orders with no USDC locked yet are cancelled.
+  Where USDC is already locked, it can still release a top-up that was paid, or
+  mark as paid a withdrawal it has already paid. It can also take back its stake,
+  after the staking contract's waiting time. A newly approved provider gets access
+  without a new token.
 - **The signature algorithm is pinned** everywhere a token is verified, rather
   than trusting the algorithm a token claims for itself.
 - **The app's login challenge is a self-verifying token** carrying its own HMAC,
