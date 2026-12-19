@@ -306,3 +306,58 @@ describe('what the page says stellar_transaction_id names on a withdrawal and on
     expect(page).not.toContain("the rupiah has been sent. stellar_transaction_id and completed_at are set")
   })
 })
+
+describe('the withdrawal signing claims follow the page script', () => {
+  const read = async () => {
+    const { container } = render(await AnchorPage())
+    return (container.textContent ?? '').replace(/\s+/g, ' ')
+  }
+
+  it('lists the network details step and the three refusal conditions, and drops the claim that any wallet works', async () => {
+    const text = await read()
+
+    expect(text).toContain('then the network details, then a signature')
+    expect(text).toContain('REQUEST_NETWORK_DETAILS')
+    expect(text).toContain('networkDetails.networkPassphrase')
+    expect(text).toContain('equal the one the transaction was built for')
+    expect(text).toContain("The address must be the withdrawal's own account")
+    expect(text).toContain('Test SDF Network ; September 2015')
+    expect(text).toContain('names a signerAddress, it must be the same account')
+    expect(text).toContain('the page stops before it asks for a signature, so nothing is signed')
+    expect(text).toContain('the page does not send that signature to the network')
+    expect(text).not.toContain('Any wallet that answers that protocol')
+    expect(text).not.toContain('then an address, then a signature')
+  })
+
+  it('says what the page tells the person when it cannot reach the wallet', async () => {
+    const text = await read()
+
+    expect(text).toContain('when it cannot reach a wallet for the first signature it tells the person to install the Varial browser extension, formerly called Freighter, and add the account of the withdrawal to it, or to turn Varial on, and then to reload the page')
+    expect(text).not.toContain('open the link in a browser where their wallet is installed')
+  })
+
+  it('says callbacks are not sent', async () => {
+    const text = await read()
+
+    expect(text).toContain('does not send callback or on_change_callback')
+  })
+
+  it('limits kyc_verified to a test identity check on testnet', async () => {
+    const text = await read()
+
+    expect(text).toContain('kyc_verified can be true after a test identity check')
+  })
+
+  it('does not say pending_anchor means the order is being prepared on pending_user', async () => {
+    const text = await read()
+
+    expect(text).toContain('and on pending_anchor while the provider is paying')
+    expect(text).not.toContain('while the order is being prepared')
+  })
+
+  it('says a disputed withdrawal also reports pending_anchor', async () => {
+    const text = await read()
+
+    expect(text).toContain('A withdrawal in dispute has the same status')
+  })
+})
