@@ -102,6 +102,23 @@ describe('a refusal and a provider stand-down against a real database', () => {
     expect(await statusOf(matched.id)).toBe('MATCHED');
   });
 
+  it('a PENDING provider with no order is never loaded by the sweep', async () => {
+    const other = await seedVerifiedProvider(prisma);
+    await prisma.lp.update({ where: { id: other.id }, data: { status: 'PENDING' } });
+    const matched = await orderRow('MATCHED');
+    const seen: string[] = [];
+    const cancelled = await prisma.$transaction((tx) => {
+      const watched = new Proxy(tx, {
+        get: (target: any, key) =>
+          key === 'lp' ? new Proxy(target.lp, { get: (l: any, m) => (seen.push(String(m)), l[m]) }) : target[key],
+      });
+      return cancelPreChainOrdersOfRefused(watched as any);
+    });
+    expect(cancelled).toEqual([]);
+    expect(seen).toEqual([]);
+    expect(await statusOf(matched.id)).toBe('MATCHED');
+  });
+
   it('a PENDING provider (re-applied) has its waiting orders cancelled too, and the audit says so truthfully', async () => {
     const matched = await orderRow('MATCHED');
     const funded = await orderRow('FUNDED');

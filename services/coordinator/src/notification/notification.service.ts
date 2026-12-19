@@ -26,17 +26,17 @@ function caseOf(id: string): string {
   return `#${id.slice(-6).toUpperCase()}`;
 }
 
-function returnClause(flow: string, ref: Ref): string {
+function returnClause(flow: string, ref: Ref, word: 'cancelled' | 'closed' = 'cancelled'): string {
   const at =
     ref.payDeadline != null && ref.confirmDeadline != null
       ? `after ${formatDeadline(refundOpensAt({ flow, payDeadline: BigInt(ref.payDeadline), confirmDeadline: BigInt(ref.confirmDeadline) }))}`
       : 'once the escrow allows it';
-  return `If it stays cancelled, your USDC is in the escrow, and ${at} anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it is not back, write to support@lolipay.app.`;
+  return `If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays ${word}, it is in the escrow, and ${at} anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.`;
 }
 
 function providerClosedBody(isBuy: boolean, ref: Ref): string {
   return isBuy
-    ? `Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. ${returnClause('TOP_UP', ref).replace('cancelled', 'closed')}`
+    ? `Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. ${returnClause('TOP_UP', ref, 'closed')}`
     : "Do not send rupiah for it. If the user's lock still reaches the network, the order opens again and you get a new notice.";
 }
 interface Msg {

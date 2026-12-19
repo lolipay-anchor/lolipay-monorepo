@@ -4,7 +4,6 @@ import { MaintenanceService } from './maintenance.service';
 function make(cancelled: any[] = [], failTransaction = false) {
   const events: string[] = [];
   const tx = {
-    lp: { findMany: jest.fn(async () => [{ id: 'lp-a' }]) },
     order: {
       findMany: jest.fn(async () => cancelled.map((o) => ({ id: o.id, status: 'MATCHED' }))),
       updateManyAndReturn: jest.fn(async () => cancelled),

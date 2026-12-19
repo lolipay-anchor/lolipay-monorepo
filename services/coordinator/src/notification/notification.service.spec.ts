@@ -186,7 +186,7 @@ describe('NotificationService', () => {
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       const lp = rows.find((r: any) => r.address === 'GL');
       expect(lp.body).toBe(
-        'The order assigned to you was not completed on-chain in time and the assignment has been closed. Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If it stays closed, your USDC is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it is not back, write to support@lolipay.app.',
+        'The order assigned to you was not completed on-chain in time and the assignment has been closed. Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays closed, it is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.',
       );
     });
 
@@ -201,7 +201,7 @@ describe('NotificationService', () => {
       const lp = rows.find((r: any) => r.address === 'GL');
       expect(lp.title).toBe('Assignment expired — you have been set unavailable');
       expect(lp.body).toBe(
-        'The order assigned to you was not completed on-chain in time, so this anchor has set you unavailable and you will not be assigned new orders. Set yourself available again on your dashboard, where the readiness list shows your stake and payment method. Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If it stays closed, your USDC is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it is not back, write to support@lolipay.app.',
+        'The order assigned to you was not completed on-chain in time, so this anchor has set you unavailable and you will not be assigned new orders. Set yourself available again on your dashboard, where the readiness list shows your stake and payment method. Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays closed, it is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.',
       );
     });
   });
@@ -333,7 +333,7 @@ describe('NotificationService', () => {
       out[flow] = rows.find((r: any) => r.address === 'GL').body;
     }
     expect(out.TOP_UP).toBe(
-      'Case #ABC123: this order was cancelled. Do not lock USDC for it. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If it stays cancelled, your USDC is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it is not back, write to support@lolipay.app.',
+      'Case #ABC123: this order was cancelled. Do not lock USDC for it. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays cancelled, it is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.',
     );
     expect(out.WITHDRAW).toBe(
       "Case #ABC123: this order was cancelled. Do not send rupiah for it. If the user's lock still reaches the network, the order opens again and you get a new notice.",
