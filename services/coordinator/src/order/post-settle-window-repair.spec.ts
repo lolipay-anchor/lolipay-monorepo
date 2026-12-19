@@ -1,16 +1,21 @@
 import { HttpException } from '@nestjs/common';
 import { OrderService } from './order.service';
+import { FakeObjectStorage } from '../storage/object-storage.fake';
 import { makeUserReputationStub, onChainTradeFor, orderProofFor, orderStatusFor, orderTxFor, verifiedCustomerStub } from './test-helpers';
 
 const USER = 'GUSER';
 const NOW = Math.floor(Date.now() / 1000);
 const DAY = 86_400;
+const ORDER_CONTRACT = 'COLDESCROW';
+const CURRENT_CONTRACT = 'CNEWESCROW';
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16, 0)]);
+const jpgFile = () => ({ buffer: JPG, mimetype: 'image/jpeg', size: JPG.length });
 
 function settledRow(overrides: Record<string, any> = {}): any {
   return {
     id: 'order-1',
     tradeId: 'b'.repeat(64),
-    contractId: 'CESCROW',
+    contractId: ORDER_CONTRACT,
     userAddress: USER,
     personId: 'person-test',
     flow: 'TOP_UP',
@@ -39,6 +44,8 @@ function make(row: any, chain: () => Promise<any>, windowSecs = 3600) {
   const prisma = {
     kycVerification: verifiedCustomerStub(),
     lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
+    adminAudit: { create: jest.fn().mockResolvedValue({}) },
+    $transaction: jest.fn(),
     config: { upsert: jest.fn().mockResolvedValue({ id: 1, postSettleDisputeWindowSecs: windowSecs, platformWallet: 'GPLATFORM', updatedAt: new Date() }) },
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
@@ -49,75 +56,94 @@ function make(row: any, chain: () => Promise<any>, windowSecs = 3600) {
       }),
     },
   } as any;
+  prisma.$transaction.mockImplementation((fn: any) => fn(prisma));
   const stellar = {
     getTradeStatus: jest.fn().mockImplementation(chain),
-    getTradeStatusStrict: jest.fn().mockImplementation(chain),
+    getTradeStatusStrict: jest.fn().mockImplementation((contractId: string) => (contractId === ORDER_CONTRACT ? chain() : Promise.resolve(null))),
     buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'raise-xdr', networkPassphrase: 'np' }),
   } as any;
-  const cfg = { platformWallet: 'GPLATFORM', escrowContractId: 'CESCROW' } as any;
+  const cfg = { platformWallet: 'GPLATFORM', escrowContractId: CURRENT_CONTRACT } as any;
+  const storage = new FakeObjectStorage();
   const svc = new OrderService(
     prisma, stellar, { pickLp: jest.fn() } as any, cfg, { getEnabled: jest.fn() } as any,
-    { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any, {} as any, makeUserReputationStub(),
+    { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any, storage as any, makeUserReputationStub(),
     orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),
   );
   jest.spyOn(svc as any, 'getConfig').mockResolvedValue({ postSettleDisputeWindowSecs: windowSecs });
   const tx = orderTxFor(prisma, stellar, cfg);
-  const proof = orderProofFor(prisma, stellar, cfg, {} as any);
+  const proof = orderProofFor(prisma, stellar, cfg, storage);
   return { svc, tx, proof, prisma, stellar, row: () => current };
 }
 
 const chainWith = (row: any, postSettleDeadline: bigint | undefined) => async () =>
-  onChainTradeFor(row, 'RELEASED', { settledAt: NOW - 4900, postSettleDeadline });
+  onChainTradeFor(row, row.status, { settledAt: NOW - 4900, postSettleDeadline });
 
-describe('a settled row with no stored dispute deadline is repaired from the chain before a dispute is refused (row 813, G1)', () => {
-  it('the chain says the window is still open after our one hour: the row is repaired and the dispute goes on', async () => {
-    const row = settledRow();
-    const { tx, prisma, row: current } = make(row, chainWith(row, BigInt(NOW - 4900 + DAY)));
-    const res = await tx.buildRaiseDisputeTx('order-1', USER);
-    expect(res.xdr).toBe('raise-xdr');
-    expect(current().postSettleDeadline).toBe(BigInt(NOW - 4900 + DAY));
-    expect(prisma.order.updateMany.mock.calls.some((c: any) => c[0].where.postSettleDeadline === null)).toBe(true);
+const CALLERS: Array<[string, (h: ReturnType<typeof make>) => Promise<unknown>, (r: any) => void]> = [
+  ['buildRaiseDisputeTx', (h) => h.tx.buildRaiseDisputeTx('order-1', USER), (r) => expect(r.xdr).toBe('raise-xdr')],
+  ['postDispute', (h) => h.svc.postDispute('order-1', USER, 'USDC_NOT_RELEASED', 'not received', undefined), (r) => expect(r.dispute_tx.xdr).toBe('raise-xdr')],
+  ['uploadDisputeEvidence', (h) => h.proof.uploadDisputeEvidence('order-1', USER, jpgFile() as any), (r) => expect(r.evidence_url).toMatch(/^evidence\/order-1-user/)],
+];
+
+describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadline is repaired from the chain before a dispute is refused (row 813)', (status) => {
+  const base = () => settledRow({ status });
+
+  it.each(CALLERS)('%s: the chain says the window is still open past our old hour, so the row is repaired from the order contract and the dispute goes on', async (_n, run, check) => {
+    const row = base();
+    const h = make(row, chainWith(row, BigInt(NOW - 4900 + DAY)));
+    check(await run(h));
+    expect(h.row().postSettleDeadline).toBe(BigInt(NOW - 4900 + DAY));
+    expect(h.stellar.getTradeStatusStrict).toHaveBeenCalledWith(ORDER_CONTRACT, row.tradeId);
+    expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalledWith(CURRENT_CONTRACT, expect.anything());
+    expect(h.prisma.order.updateMany.mock.calls.some((c: any) => c[0].where.postSettleDeadline === null)).toBe(true);
   });
 
-  it('the chain says the window really closed: the answer is that the dispute cannot be opened', async () => {
-    const row = settledRow();
-    const { tx } = make(row, chainWith(row, BigInt(NOW - 60)));
-    await expect(tx.buildRaiseDisputeTx('order-1', USER)).rejects.toThrow('A dispute cannot be opened on this order now');
+  it.each(CALLERS)('%s: the chain says the window really closed, so the answer is that the dispute cannot be opened', async (_n, run) => {
+    const row = base();
+    await expect(run(make(row, chainWith(row, BigInt(NOW - 60))))).rejects.toThrow(/cannot be opened on this order now|can only be uploaded while/);
   });
 
   it.each([
     ['the chain cannot be read', async () => { throw new Error('rpc down'); }],
     ['the chain answers nothing', async () => null],
-    ['the chain answers no deadline', async () => onChainTradeFor(settledRow(), 'RELEASED', { settledAt: NOW - 4900, postSettleDeadline: undefined })],
-    ['the chain answers a deadline of 0', async () => onChainTradeFor(settledRow(), 'RELEASED', { settledAt: NOW - 4900, postSettleDeadline: 0n })],
-  ])('%s: the answer says it could not be checked, never that the window is closed', async (_l, chain) => {
-    const { svc, tx, proof, prisma } = make(settledRow(), chain);
-    for (const run of [
-      () => svc.postDispute('order-1', USER, 'USDC_NOT_RELEASED', 'x', undefined),
-      () => tx.buildRaiseDisputeTx('order-1', USER),
-      () => proof.uploadDisputeEvidence('order-1', USER, undefined),
-    ]) {
-      const err: any = await run().catch((e) => e);
+    ['the chain answers no deadline', async () => onChainTradeFor(base(), status, { settledAt: NOW - 4900, postSettleDeadline: undefined })],
+    ['the chain answers a deadline of 0', async () => onChainTradeFor(base(), status, { settledAt: NOW - 4900, postSettleDeadline: 0n })],
+  ])('%s: every caller says it could not check, with the case number, never that the window is closed', async (_l, chain) => {
+    const h = make(base(), chain);
+    for (const [, run] of CALLERS) {
+      const err: any = await run(h).catch((e) => e);
       expect(err).toBeInstanceOf(HttpException);
       expect(err.getStatus()).toBe(503);
-      expect(String(err.message)).toMatch(/could not be checked/);
+      expect(String(err.message)).toMatch(/We could not check if a dispute can still be opened on this order, so none was opened and nothing was signed/);
+      expect(String(err.message)).toContain('name case #RDER-1.');
       expect(String(err.message)).not.toMatch(/cannot be opened/);
     }
-    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(h.prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('settled 25 hours ago with no deadline: 409 and no chain call', async () => {
+    const row = settledRow({ status, settledAt: new Date((NOW - 25 * 3600) * 1000) });
+    const h = make(row, chainWith(row, BigInt(NOW + 1000)));
+    await expect(h.tx.buildRaiseDisputeTx('order-1', USER)).rejects.toThrow('A dispute cannot be opened on this order now');
+    expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+  });
+
+  it('settled 23 hours ago and the contract has no field: 503, not 409', async () => {
+    const row = settledRow({ status, settledAt: new Date((NOW - 23 * 3600) * 1000) });
+    const h = make(row, async () => onChainTradeFor(row, status, { settledAt: NOW - 23 * 3600, postSettleDeadline: undefined }));
+    const err: any = await h.tx.buildRaiseDisputeTx('order-1', USER).catch((e) => e);
+    expect(err.getStatus()).toBe(503);
   });
 
   it('a row that already has its deadline is not read from the chain again', async () => {
-    const row = settledRow({ postSettleDeadline: BigInt(NOW + 1000) });
-    const chain = jest.fn().mockResolvedValue(null);
-    const { tx, stellar } = make(row, chain);
-    await tx.buildRaiseDisputeTx('order-1', USER);
-    expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+    const row = settledRow({ status, postSettleDeadline: BigInt(NOW + 1000) });
+    const h = make(row, async () => null);
+    await h.tx.buildRaiseDisputeTx('order-1', USER);
+    expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalled();
   });
 
-  it('our own window is never what closes it: stored deadline later than settledAt plus our setting still allows a dispute', async () => {
-    const row = settledRow({ postSettleDeadline: BigInt(NOW + DAY - 4900) });
-    const { tx } = make(row, async () => null, 60);
-    const res = await tx.buildRaiseDisputeTx('order-1', USER);
+  it('our own setting never closes it: a stored deadline later than settledAt plus our setting still allows a dispute', async () => {
+    const row = settledRow({ status, postSettleDeadline: BigInt(NOW + DAY - 4900) });
+    const res = await make(row, async () => null, 60).tx.buildRaiseDisputeTx('order-1', USER);
     expect(res.xdr).toBe('raise-xdr');
   });
 });
