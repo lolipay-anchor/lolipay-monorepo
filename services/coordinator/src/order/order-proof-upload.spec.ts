@@ -141,6 +141,13 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       await expect(proofs.uploadProof('order-1', LP_ADDR, jpgFile())).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('TOP_UP flow, caller is not the assigned LP → 403, so a stranger and the depositor learn nothing about the flow', async () => {
+      const { proofs } = makeSvc({ flow: 'TOP_UP' });
+      for (const who of [STRANGER_ADDR, USER_ADDR]) {
+        await expect(proofs.uploadProof('order-1', who, jpgFile())).rejects.toBeInstanceOf(ForbiddenException);
+      }
+    });
+
     it('no LP assigned → 409 (defense-in-depth)', async () => {
       const { svc, tx, proofs } = makeSvc({ lp: null, lpId: null });
       await expect(proofs.uploadProof('order-1', LP_ADDR, jpgFile())).rejects.toBeInstanceOf(ConflictException);
