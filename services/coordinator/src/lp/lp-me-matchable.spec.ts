@@ -44,6 +44,14 @@ describe('LpService.me — the provider is told whether orders can reach them', 
     expect(prisma.lp.count).not.toHaveBeenCalledWith({ where: { ...matchableLpWhere(true, NOW), id: 'lp1' } });
   });
 
+  it('hands the config\'s screening requirement to the identity count too', async () => {
+    const prisma = makePrisma(ROW, 1);
+
+    await new LpService(prisma, {} as any, { kycRequireAml: false } as any).me(LP_ADDR);
+
+    expect(prisma.lp.count).toHaveBeenCalledWith({ where: { id: 'lp1', person: providerIdentity(false) } });
+  });
+
   it('asks whether the identity is Done with the same identity rule the gate uses', async () => {
     const prisma = makePrisma(ROW, 1);
 
