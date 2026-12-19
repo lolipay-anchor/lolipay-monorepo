@@ -1,7 +1,6 @@
 import {
   sniffFileType,
   newProofKey,
-  deterministicKey,
   EXT_CONTENT_TYPE,
 } from './upload.util';
 
@@ -86,29 +85,5 @@ describe('newProofKey (Phase 5C — MinIO object key builder)', () => {
     const a = newProofKey('proofs', 'jpg');
     const b = newProofKey('proofs', 'jpg');
     expect(a).not.toBe(b);
-  });
-});
-
-describe('deterministicKey (Phase 5C — MinIO object key builder)', () => {
-  it('builds the exact key.ext path (no random component)', () => {
-    expect(deterministicKey('evidence', 'order-1-user', 'jpg')).toBe('evidence/order-1-user.jpg');
-  });
-
-  it('the SAME key+ext called twice yields the SAME key (replace-in-place identity)', () => {
-    const a = deterministicKey('evidence', 'order-1-user', 'jpg');
-    const b = deterministicKey('evidence', 'order-1-user', 'jpg');
-    expect(a).toBe(b);
-  });
-
-  it('a DIFFERENT extension for the same base key yields a DIFFERENT key', () => {
-    const jpgKey = deterministicKey('evidence', 'order-1-user', 'jpg');
-    const pngKey = deterministicKey('evidence', 'order-1-user', 'png');
-    expect(jpgKey).not.toBe(pngKey);
-  });
-
-  it('different base keys never collide with each other', () => {
-    const userKey = deterministicKey('evidence', 'order-1-user', 'jpg');
-    const lpKey = deterministicKey('evidence', 'order-1-lp', 'jpg');
-    expect(userKey).not.toBe(lpKey);
   });
 });

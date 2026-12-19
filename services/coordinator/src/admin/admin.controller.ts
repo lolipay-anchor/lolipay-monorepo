@@ -19,6 +19,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { AdminService, MetricsOverview, OrderRisk } from './admin.service';
+import { ApproveLpDto } from './dto/approve-lp.dto';
 import { SetLpStatusDto } from './dto/set-lp-status.dto';
 import { AttestFiatPaidDto } from './dto/attest-fiat-paid.dto';
 import { RegisterLpDto } from './dto/register-lp.dto';
@@ -59,8 +60,11 @@ export class AdminController {
 
   @Post('lps/:id/approve')
   @HttpCode(200)
-  approveLp(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SetLpStatusDto) {
-    return this.admin.setStatus(id, 'APPROVED', noteOf(dto), req.user.address);
+  approveLp(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveLpDto) {
+    return this.admin.setStatus(id, 'APPROVED', noteOf(dto), req.user.address, {
+      contact: dto.contact,
+      liquidityProof: dto.liquidityProof,
+    });
   }
 
   @Post('lps/:id/suspend')
@@ -97,8 +101,9 @@ export class AdminController {
     ]);
 
     const current = this.admin.currentEscrowId();
+    const viewer = req.user.role === 'admin' ? 'admin' : undefined;
     return orders.map((o) => ({
-      ...serializeOrderBase(o, config),
+      ...serializeOrderBase(o, config, viewer),
       contract_id: o.contractId ?? null,
       current_escrow_contract_id: current,
     }));

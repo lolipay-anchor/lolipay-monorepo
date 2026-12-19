@@ -185,7 +185,7 @@ Both are limited to 30 requests per minute per IP.
 |---|---|---|
 | GET | `/customer` | the verification status for the token's person |
 | PUT | `/customer` | submit the identity fields; opens a session with the verification provider |
-| DELETE | `/customer/:account` | erasure; a refused verification is redacted and retained |
+| DELETE | `/customer/:account` | erasure; a refused verification is redacted and retained. Answered with a 409, and nothing removed, while the person has an order they opened as the customer in `FUNDED` whose confirm deadline has not passed; an order in any other status does not stop it |
 
 ### SEP-24 (SEP-10 token for the transaction endpoints; the interactive pages carry their own credential, issued when the transaction is opened)
 
@@ -219,6 +219,8 @@ Both are limited to 30 requests per minute per IP.
 | GET, POST | `/orders/:id/confirm-receipt` | any | the message to sign, and the provider's wallet-signed receipt that makes the attestor mark a deposit paid |
 | GET | `/orders/:id/tx/resolve` | `admin` | unsigned `resolve` for the resolver |
 | GET | `/orders/:id/slash-state`, `/orders/:id/tx/slash` | `admin` | the slash view and the unsigned `slash` for the resolver or administrator |
+
+`GET /orders/:id/tx/slash` needs the query `expected_recovered`, exactly the `recovered` string that `/orders/:id/slash-state` returned, as whole base units. A missing or non-numeric value is 400. A 409 with the moved-figure sentence means the recovered figure on the chain no longer matches the one the page saw, so no envelope was built and nothing can be signed; read `slash-state` again and decide on the new figure.
 
 ### Liquidity providers (session)
 

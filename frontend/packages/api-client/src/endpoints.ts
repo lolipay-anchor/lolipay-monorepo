@@ -74,8 +74,13 @@ export const postDispute = (
 export const getLps = (c: ApiClient, status?: LpStatus) =>
   c.request<Lp[]>('GET', status ? `/admin/lps?status=${encodeURIComponent(status)}` : '/admin/lps')
 
-export const setLpStatus = (c: ApiClient, id: string, action: 'approve' | 'suspend' | 'revoke', note?: string) =>
-  c.request<Lp>('POST', `/admin/lps/${id}/${action}`, note !== undefined ? { note } : {})
+export const setLpStatus = (
+  c: ApiClient,
+  id: string,
+  action: 'approve' | 'suspend' | 'revoke',
+  note?: string,
+  seen?: { contact: string; liquidityProof: string },
+) => c.request<Lp>('POST', `/admin/lps/${id}/${action}`, { ...(note !== undefined ? { note } : {}), ...seen })
 
 export const registerLp = (
   c: ApiClient,
@@ -184,5 +189,8 @@ export const getResolveTx = (c: ApiClient, orderId: string, outcome: 'release' |
 export const getSlashState = (c: ApiClient, orderId: string) =>
   c.request<SlashState>('GET', `/orders/${orderId}/slash-state`)
 
-export const getSlashTx = (c: ApiClient, orderId: string, amount: string) =>
-  c.request<TxEnvelope>('GET', `/orders/${orderId}/tx/slash?amount=${encodeURIComponent(amount)}`)
+export const getSlashTx = (c: ApiClient, orderId: string, amount: string, expectedRecovered: string) =>
+  c.request<TxEnvelope>(
+    'GET',
+    `/orders/${orderId}/tx/slash?amount=${encodeURIComponent(amount)}&expected_recovered=${encodeURIComponent(expectedRecovered)}`,
+  )

@@ -11,6 +11,7 @@ function harness(opts: { person?: any; open?: { confirmDeadline: bigint } | null
   const person = opts.person === undefined ? { id: 'person-1' } : opts.person;
   const tx: any = {
     $executeRaw: jest.fn(async () => (calls.push('lock'), 0)),
+    $queryRaw: jest.fn(async () => (calls.push('rowlock'), [])),
     order: { findFirst: jest.fn(async () => (calls.push('order'), opts.open ?? null)) },
     person: { updateMany: jest.fn(async () => (calls.push('person'), { count: 0 })) },
     kycVerification: {
@@ -52,7 +53,7 @@ describe('forgetting a customer is refused while a payment for an open order may
     expect(body.statusCode).toBe(409);
     expect(body.error).toBe(openOrderRefusalSentence(DEADLINE));
     expect(body.message).toBe(openOrderRefusalSentence(DEADLINE));
-    expect(h.calls).toEqual(['lock', 'order']);
+    expect(h.calls).toEqual(['lock', 'rowlock', 'order']);
     expect(h.tx.kycVerification.deleteMany).not.toHaveBeenCalled();
   });
 
@@ -66,10 +67,24 @@ describe('forgetting a customer is refused while a payment for an open order may
     });
   });
 
-  it('takes the person lock first, then looks, then deletes, in that order', async () => {
+  it('takes the person lock, then the row locks, then looks, then deletes, in that order', async () => {
     const h = harness({ open: null });
     await h.svc.forget('GABC');
-    expect(h.calls.slice(0, 3)).toEqual(['lock', 'order', 'delete']);
+    expect(h.calls.slice(0, 4)).toEqual(['lock', 'rowlock', 'order', 'delete']);
+  });
+
+  it('locks this person\'s MATCHED and AWAITING_ONCHAIN orders in id order and no others, so a write to FUNDED waits for the delete', async () => {
+    const h = harness({ open: null });
+    await h.svc.forget('GABC');
+    const [strings, ...values] = h.tx.$queryRaw.mock.calls[0];
+    const text = strings.join('?');
+    expect(values).toEqual(['person-1']);
+    expect(text).toMatch(/FROM "Order"/);
+    expect(text).toMatch(/"personId" = \?/);
+    expect(text).toContain("'MATCHED'");
+    expect(text).toContain("'AWAITING_ONCHAIN'");
+    expect(text).not.toContain('FUNDED');
+    expect(text).toMatch(/ORDER BY id\s+FOR UPDATE/);
   });
 
   it('refuses a revoked wallet too, finding the person through the verification row', async () => {
@@ -77,7 +92,7 @@ describe('forgetting a customer is refused while a payment for an open order may
     const e = await refusal(h);
     expect(e).toBeInstanceOf(ConflictException);
     expect(h.tx.order.findFirst.mock.calls[0][0].where.personId).toBe('person-9');
-    expect(h.calls).toEqual(['lock', 'order']);
+    expect(h.calls).toEqual(['lock', 'rowlock', 'order']);
   });
 
   it('still forgets when nothing is open, on both paths', async () => {

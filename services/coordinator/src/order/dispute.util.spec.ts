@@ -1,4 +1,4 @@
-import { canDispute, isOwnEvidencePath, postSettleDeadlineMs, postSettleDisputeDeadline, refundOpensAt } from './dispute.util';
+import { canDispute, evidenceUploadKey, isOwnEvidencePath, isUnsignedFiling, canSeeFiling, postSettleDeadlineMs, postSettleDisputeDeadline, refundOpensAt } from './dispute.util';
 
 const CONFIG = { postSettleDisputeWindowSecs: 3600 };
 
@@ -179,5 +179,68 @@ describe('an evidence path belongs to the round it was uploaded in', () => {
 
   it('refuses the other party\'s marked key', () => {
     expect(isOwnEvidencePath('evidence/order-1-lp-1700000000000.jpg', 'order-1', 'user', closedAt)).toBe(false);
+  });
+});
+
+describe('every evidence upload gets its own object name', () => {
+  const UUID = '0b9f3c1e-6a47-4c0e-9d52-1f2a3b4c5d6e';
+
+  it('two uploads of the same party in the same round never share a name', () => {
+    const a = evidenceUploadKey('order-1', 'user', null, 'jpg');
+    const b = evidenceUploadKey('order-1', 'user', null, 'jpg');
+    expect(a).not.toBe(b);
+  });
+
+  it('a fresh name is accepted as the party\'s own path, in the round it was made in', () => {
+    const closedAt = new Date(1_700_000_000_000);
+    expect(isOwnEvidencePath(evidenceUploadKey('order-1', 'user', null, 'png'), 'order-1', 'user', null)).toBe(true);
+    expect(isOwnEvidencePath(evidenceUploadKey('order-1', 'lp', closedAt, 'pdf'), 'order-1', 'lp', closedAt)).toBe(true);
+  });
+
+  it('a fresh name from another round, party or order is refused', () => {
+    const closedAt = new Date(1_700_000_000_000);
+    const key = evidenceUploadKey('order-1', 'user', null, 'jpg');
+    expect(isOwnEvidencePath(key, 'order-1', 'user', closedAt)).toBe(false);
+    expect(isOwnEvidencePath(key, 'order-1', 'lp', null)).toBe(false);
+    expect(isOwnEvidencePath(key, 'order-2', 'user', null)).toBe(false);
+  });
+
+  it('a suffix that is not a generated id is refused', () => {
+    expect(isOwnEvidencePath('evidence/order-1-user-1.jpg', 'order-1', 'user', null)).toBe(false);
+    expect(isOwnEvidencePath(`evidence/order-1-user-${UUID}x.jpg`, 'order-1', 'user', null)).toBe(false);
+    expect(isOwnEvidencePath(`evidence/order-1-user-${UUID}.exe`, 'order-1', 'user', null)).toBe(false);
+  });
+
+  it('a name made before this change is still accepted', () => {
+    expect(isOwnEvidencePath('evidence/order-1-user.jpg', 'order-1', 'user', null)).toBe(true);
+  });
+});
+
+describe('a filing is unsigned until the dispute is on chain', () => {
+  it('is unsigned when someone filed and the status is not DISPUTED', () => {
+    expect(isUnsignedFiling({ disputeBy: 'user', status: 'FIAT_PAID' })).toBe(true);
+    expect(isUnsignedFiling({ disputeBy: 'lp', status: 'RELEASED' })).toBe(true);
+  });
+
+  it('is signed once the status is DISPUTED', () => {
+    expect(isUnsignedFiling({ disputeBy: 'user', status: 'DISPUTED' })).toBe(false);
+  });
+
+  it('is not a filing when nobody filed, whatever disputeAt says', () => {
+    expect(isUnsignedFiling({ disputeBy: null, status: 'RELEASED', disputeAt: new Date() } as any)).toBe(false);
+  });
+
+  it('shows an unsigned filing to its author and to an admin only', () => {
+    const o = { disputeBy: 'user', status: 'FIAT_PAID' };
+    expect(canSeeFiling(o, 'user')).toBe(true);
+    expect(canSeeFiling(o, 'admin')).toBe(true);
+    expect(canSeeFiling(o, 'lp')).toBe(false);
+    expect(canSeeFiling(o, undefined)).toBe(false);
+  });
+
+  it('shows a signed filing to everyone', () => {
+    const o = { disputeBy: 'user', status: 'DISPUTED' };
+    expect(canSeeFiling(o, 'lp')).toBe(true);
+    expect(canSeeFiling(o, undefined)).toBe(true);
   });
 });
