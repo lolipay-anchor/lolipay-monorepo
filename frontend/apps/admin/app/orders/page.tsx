@@ -47,6 +47,24 @@ function SettlementLink({ hash }: { hash: string | null | undefined }) {
   )
 }
 
+const PRE_SETTLEMENT_HELP =
+  "The USDC is still in the escrow. Release if the rupiah arrived in full. Refund if it did not. When you sign, the escrow pays the side named on the button, and this cannot be undone. A release takes the trade fees off first, and a refund pays the full amount. Nothing comes out of the provider's stake."
+const SETTLED_QUESTION_TOP_UP =
+  'Decide for the user if their rupiah reached the provider in full. Decide for the provider if it did not.'
+const SETTLED_QUESTION_WITHDRAW =
+  "Decide for the user if the provider's rupiah did not reach them in full. Decide for the provider if it did."
+const PROVIDER_HOLDS_HELP =
+  "The provider has the USDC, and signing moves none. If you decide for the user, the recovery panel below lets you pay them from the provider's stake, for a limited time. Deciding for the provider usually ends that chance, but does not cancel an earlier decision for the user."
+const USER_HOLDS_HELP =
+  'The user has the USDC, and signing moves none. There is nothing to recover here. Your decision is recorded and can count against the side that loses.'
+
+function usdcHolder(order: Order): 'provider' | 'user' | null {
+  const where = order.settled_status ?? (order.status === 'RELEASED' || order.status === 'REFUNDED' ? order.status : null)
+  if (!where) return null
+  const providerHolds = order.flow === 'TOP_UP' ? where === 'REFUNDED' : where === 'RELEASED'
+  return providerHolds ? 'provider' : 'user'
+}
+
 export function ResolveActions({
   order,
   onResolved,
@@ -78,12 +96,42 @@ export function ResolveActions({
   const isTopUp = order.flow === 'TOP_UP'
   const settled = !!order.settled_at
   const releaseLabel = settled
-    ? isTopUp ? 'Find for the user' : 'Find for the provider'
-    : isTopUp ? 'Release to user' : 'Release to LP'
+    ? isTopUp ? 'Decide for the user' : 'Decide for the provider'
+    : isTopUp ? 'Release to user' : 'Release to provider'
   const refundLabel = settled
-    ? isTopUp ? 'Find for the provider' : 'Find for the user'
-    : isTopUp ? 'Refund to LP' : 'Refund to user'
-  const recoveryBelow = providerDefaulted(order)
+    ? isTopUp ? 'Decide for the provider' : 'Decide for the user'
+    : isTopUp ? 'Refund to provider' : 'Refund to user'
+  const userFirst = settled && !isTopUp
+  const holder = usdcHolder(order)
+  const settledQuestion = isTopUp ? SETTLED_QUESTION_TOP_UP : SETTLED_QUESTION_WITHDRAW
+  const buttons = [
+    <Button
+      key="release"
+      size="sm"
+      variant={settled ? 'outline' : 'primary'}
+      className="flex-1"
+      loading={busy === 'release'}
+      disabled={!!busy}
+      onClick={() => resolve('release')}
+      data-testid="resolve-release"
+      aria-label={releaseLabel}
+    >
+      {releaseLabel}
+    </Button>,
+    <Button
+      key="refund"
+      size="sm"
+      variant={settled ? 'outline' : 'ghost'}
+      className="flex-1"
+      loading={busy === 'refund'}
+      disabled={!!busy}
+      onClick={() => resolve('refund')}
+      data-testid="resolve-refund"
+      aria-label={refundLabel}
+    >
+      {refundLabel}
+    </Button>,
+  ]
 
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-2">
@@ -93,37 +141,27 @@ export function ResolveActions({
           {error}
         </p>
       )}
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          className="flex-1"
-          loading={busy === 'release'}
-          disabled={!!busy}
-          onClick={() => resolve('release')}
-          data-testid="resolve-release"
-          aria-label={releaseLabel}
-        >
-          {releaseLabel}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="flex-1"
-          loading={busy === 'refund'}
-          disabled={!!busy}
-          onClick={() => resolve('refund')}
-          data-testid="resolve-refund"
-          aria-label={refundLabel}
-        >
-          {refundLabel}
-        </Button>
-      </div>
-      {}
-      <p className="text-[11px] leading-relaxed text-lp-muted">
-        {recoveryBelow
-          ? "This is a verdict only, and no USDC moves when you sign it. If the provider ended up with the USDC and you find for the user, the recovery panel below lets you pay the user from the provider's stake. In that same case, finding for the provider ends recovery on this trade unless an earlier verdict already found against the provider."
-          : 'Resolve first. Resolving is what establishes the liability a slash requires, so a slash is submitted after this, never before. Once liability exists a further dispute can extend the deadline but no longer blocks recovery. A recovery panel appears on settlements where the provider is the one that defaulted.'}
-      </p>
+      {settled && (
+        <p className="text-[11px] leading-relaxed text-lp-muted" data-testid="settled-question">
+          {settledQuestion}
+        </p>
+      )}
+      <div className="flex gap-2">{userFirst ? [...buttons].reverse() : buttons}</div>
+      {!settled && (
+        <p className="text-[11px] leading-relaxed text-lp-muted" data-testid="resolve-help">
+          {PRE_SETTLEMENT_HELP}
+        </p>
+      )}
+      {settled && holder === 'provider' && (
+        <p className="text-[11px] leading-relaxed text-lp-muted" data-testid="resolve-help">
+          {PROVIDER_HOLDS_HELP}
+        </p>
+      )}
+      {settled && holder === 'user' && (
+        <p className="text-[11px] leading-relaxed text-lp-muted" data-testid="resolve-help">
+          {USER_HOLDS_HELP}
+        </p>
+      )}
     </div>
   )
 }
@@ -274,14 +312,14 @@ function RiskChips({ orderId }: { orderId: string }) {
         tone={risk.lp_dispute_velocity_30d > 0 ? 'danger' : 'muted'}
         testId="risk-lp-disputes"
       >
-        LP disputes (30d): {risk.lp_dispute_velocity_30d}
+        Provider disputes (30d): {risk.lp_dispute_velocity_30d}
       </RiskChip>
       <RiskChip tone={ratioHigh ? 'danger' : 'muted'} testId="risk-amount-vs-limit">
         {ratio != null ? `${ratio.toFixed(2)}× daily limit (${risk.amount_vs_tier_limit.tier})` : 'Amount vs limit: —'}
       </RiskChip>
       {risk.lp_completion && (
         <RiskChip tone="muted" testId="risk-lp-completion">
-          LP: {risk.lp_completion.completed_trades} trades
+          Provider: {risk.lp_completion.completed_trades} trades
           {risk.lp_completion.completion_rate != null
             ? ` · ${Math.round(risk.lp_completion.completion_rate * 100)}%`
             : ''}
@@ -405,7 +443,7 @@ function PaymentProofCrossCheck({ order }: { order: Order }) {
           </p>
         </div>
         <div className="space-y-0.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-lp-muted">LP payment proof</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-lp-muted">Provider payment proof</p>
           <p className="text-xs text-lp-ink break-all">
             <span className="text-lp-muted">RRN:</span> {order.proof_rrn ?? '—'}
           </p>
@@ -541,7 +579,7 @@ function OrderCard({ order, onResolved }: { order: Order; onResolved: () => void
           <span className="font-geist-mono">{order.user_address ? truncateAddress(order.user_address) : '—'}</span>
         </p>
         <p>
-          <span className="font-semibold text-lp-ink-soft">LP:</span>{' '}
+          <span className="font-semibold text-lp-ink-soft">Provider:</span>{' '}
           <span className="font-geist-mono">{order.lp_wallet ? truncateAddress(order.lp_wallet) : '—'}</span>
         </p>
         <p>
@@ -698,11 +736,7 @@ export function disputeFilerDiverges(order: Order): boolean {
 }
 
 export function providerDefaulted(order: Order): boolean {
-  const settledAgainstProvider =
-    (order.flow === 'TOP_UP' && order.status === 'REFUNDED') ||
-    (order.flow === 'WITHDRAW' && order.status === 'RELEASED')
-  const stillBeingJudged = order.status === 'DISPUTED' && !!order.settled_at
-  if (!settledAgainstProvider && !stillBeingJudged) return false
+  if (usdcHolder(order) !== 'provider') return false
   return !!(
     order.dispute_at &&
     order.settled_at &&

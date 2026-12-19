@@ -88,13 +88,13 @@ describe('each verdict button asks for the verdict its label names', () => {
   })
 
   it.each([
-    ['TOP_UP', SETTLED_AT, 'Find for the user', 'release'],
-    ['TOP_UP', SETTLED_AT, 'Find for the provider', 'refund'],
-    ['WITHDRAW', SETTLED_AT, 'Find for the user', 'refund'],
-    ['WITHDRAW', SETTLED_AT, 'Find for the provider', 'release'],
+    ['TOP_UP', SETTLED_AT, 'Decide for the user', 'release'],
+    ['TOP_UP', SETTLED_AT, 'Decide for the provider', 'refund'],
+    ['WITHDRAW', SETTLED_AT, 'Decide for the user', 'refund'],
+    ['WITHDRAW', SETTLED_AT, 'Decide for the provider', 'release'],
     ['TOP_UP', null, 'Release to user', 'release'],
-    ['TOP_UP', null, 'Refund to LP', 'refund'],
-    ['WITHDRAW', null, 'Release to LP', 'release'],
+    ['TOP_UP', null, 'Refund to provider', 'refund'],
+    ['WITHDRAW', null, 'Release to provider', 'release'],
     ['WITHDRAW', null, 'Refund to user', 'refund'],
   ])('%s settled=%s: "%s" asks for %s', async (flow, settled_at, name, outcome) => {
     await show({ ...DISPUTED, flow, settled_at })

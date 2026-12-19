@@ -404,7 +404,7 @@ describe('Orders page', () => {
     expect(release.className).toContain('flex-1')
     expect(refund.className).toContain('flex-1')
     expect(release.textContent).toBe('Release to user')
-    expect(refund.textContent).toBe('Refund to LP')
+    expect(refund.textContent).toBe('Refund to provider')
   })
 
   it('ResolveActions labels flip for WITHDRAW (user escrowed → release pays the LP)', async () => {
@@ -418,7 +418,7 @@ describe('Orders page', () => {
       </TestProviders>,
     )
 
-    expect((await screen.findByTestId('resolve-release')).textContent).toBe('Release to LP')
+    expect((await screen.findByTestId('resolve-release')).textContent).toBe('Release to provider')
     expect(screen.getByTestId('resolve-refund').textContent).toBe('Refund to user')
   })
 

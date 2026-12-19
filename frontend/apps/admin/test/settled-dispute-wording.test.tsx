@@ -61,8 +61,16 @@ const DISPUTED = {
   dispute_at: DISPUTE_AT,
 }
 
-const VERDICT_ONLY = 'This is a verdict only, and no USDC moves when you sign it.'
-const OLD_HELP = 'Resolve first. Resolving is what establishes the liability a slash requires'
+const PRE_HELP =
+  "The USDC is still in the escrow. Release if the rupiah arrived in full. Refund if it did not. When you sign, the escrow pays the side named on the button, and this cannot be undone. A release takes the trade fees off first, and a refund pays the full amount. Nothing comes out of the provider's stake."
+const QUESTION_TOP_UP =
+  'Decide for the user if their rupiah reached the provider in full. Decide for the provider if it did not.'
+const QUESTION_WITHDRAW =
+  "Decide for the user if the provider's rupiah did not reach them in full. Decide for the provider if it did."
+const PROVIDER_HOLDS =
+  "The provider has the USDC, and signing moves none. If you decide for the user, the recovery panel below lets you pay them from the provider's stake, for a limited time. Deciding for the provider usually ends that chance, but does not cancel an earlier decision for the user."
+const USER_HOLDS =
+  'The user has the USDC, and signing moves none. There is nothing to recover here. Your decision is recorded and can count against the side that loses.'
 
 async function show(order: object) {
   vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([order as never])
@@ -73,6 +81,8 @@ async function show(order: object) {
   )
   await screen.findByTestId('resolve-release')
 }
+
+const helpText = () => screen.queryByTestId('resolve-help')?.textContent ?? null
 
 describe('admin resolve actions on a dispute raised after settlement', () => {
   beforeEach(() => {
@@ -89,47 +99,73 @@ describe('admin resolve actions on a dispute raised after settlement', () => {
     vi.mocked(apiClient.getSlashState).mockRejectedValue(new Error('no state'))
   })
 
-  it('top-up: release finds for the user, refund finds for the provider', async () => {
-    await show({ ...DISPUTED, settled_at: SETTLED_AT })
-    expect(screen.getByTestId('resolve-release').textContent).toBe('Find for the user')
-    expect(screen.getByTestId('resolve-refund').textContent).toBe('Find for the provider')
+  it('top-up: the user button comes first, then the provider button, and the question is shown above them', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED' })
+    const names = screen.getAllByRole('button', { name: /^Decide for/ }).map((b) => b.textContent)
+    expect(names).toEqual(['Decide for the user', 'Decide for the provider'])
+    expect(screen.getByTestId('resolve-release').textContent).toBe('Decide for the user')
+    expect(screen.getByTestId('settled-question').textContent).toBe(QUESTION_TOP_UP)
   })
 
-  it('withdrawal: the same labels with the actions swapped', async () => {
-    await show({ ...DISPUTED, flow: 'WITHDRAW', settled_at: SETTLED_AT })
-    expect(screen.getByTestId('resolve-release').textContent).toBe('Find for the provider')
-    expect(screen.getByTestId('resolve-refund').textContent).toBe('Find for the user')
+  it('withdrawal: the user button is still first, and it is the refund', async () => {
+    await show({ ...DISPUTED, flow: 'WITHDRAW', settled_at: SETTLED_AT, settled_status: 'RELEASED' })
+    const names = screen.getAllByRole('button', { name: /^Decide for/ }).map((b) => b.textContent)
+    expect(names).toEqual(['Decide for the user', 'Decide for the provider'])
+    expect(screen.getByTestId('resolve-refund').textContent).toBe('Decide for the user')
+    expect(screen.getByTestId('settled-question').textContent).toBe(QUESTION_WITHDRAW)
   })
 
-  it('before settlement the labels and the help text are the old ones', async () => {
-    await show({ ...DISPUTED, settled_at: null })
-    expect(screen.getByTestId('resolve-release').textContent).toBe('Release to user')
-    expect(screen.getByTestId('resolve-refund').textContent).toBe('Refund to LP')
-    expect(document.body.textContent).toContain(OLD_HELP)
-    expect(document.body.textContent).not.toContain(VERDICT_ONLY)
+  it('the two verdict buttons carry the same weight', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED' })
+    expect(screen.getByTestId('resolve-release').className).toBe(screen.getByTestId('resolve-refund').className)
   })
 
-  it('after settlement with the recovery panel below, the verdict-only help text replaces the old one', async () => {
-    await show({ ...DISPUTED, resolution: 'refunded', settled_at: SETTLED_AT })
+  it.each([
+    ['TOP_UP', 'REFUNDED', PROVIDER_HOLDS],
+    ['WITHDRAW', 'RELEASED', PROVIDER_HOLDS],
+    ['TOP_UP', 'RELEASED', USER_HOLDS],
+    ['WITHDRAW', 'REFUNDED', USER_HOLDS],
+  ])('%s settled as %s: the text under the buttons is the whole holder sentence', async (flow, settled_status, text) => {
+    await show({ ...DISPUTED, flow, settled_at: SETTLED_AT, settled_status })
+    expect(helpText()).toBe(text)
+    expect(document.body.textContent).not.toContain('Resolve first')
+  })
+
+  it('the recovery panel is shown only where the provider holds the USDC', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED' })
     expect(screen.getByTestId('slash-state')).toBeTruthy()
-    expect(document.body.textContent).toContain(VERDICT_ONLY)
-    expect(document.body.textContent).toContain('the recovery panel below lets you pay the user')
-    expect(document.body.textContent).not.toContain(OLD_HELP)
   })
 
-  it('after settlement with no verdict recorded (a timeout refund), the approved text is shown', async () => {
-    await show({ ...DISPUTED, resolution: null, settled_at: SETTLED_AT })
-    expect(document.body.textContent).toContain(VERDICT_ONLY)
-  })
-
-  it('withdrawal settled as released: the approved text is shown', async () => {
-    await show({ ...DISPUTED, flow: 'WITHDRAW', resolution: 'released', settled_at: SETTLED_AT })
-    expect(document.body.textContent).toContain(VERDICT_ONLY)
-  })
-
-  it('after settlement with no recovery panel below, the sentence that points at that panel is not shown', async () => {
-    await show({ ...DISPUTED, resolution: 'refunded', settled_at: SETTLED_AT, dispute_at: '2026-12-19T07:30:00.000Z' })
+  it('the recovery panel is not shown where the user holds the USDC', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'RELEASED' })
     expect(screen.queryByTestId('slash-state')).toBeNull()
-    expect(document.body.textContent).not.toContain('the recovery panel below')
+  })
+
+  it('without settled_status neither holder text and no recovery panel are shown, and the buttons still work', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT })
+    expect(helpText()).toBeNull()
+    expect(screen.queryByTestId('slash-state')).toBeNull()
+    expect(screen.getByTestId('settled-question').textContent).toBe(QUESTION_TOP_UP)
+    expect(screen.getByTestId('resolve-release').textContent).toBe('Decide for the user')
+  })
+
+  it('no recovery panel when the dispute was raised before the settlement', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED', dispute_at: '2026-12-19T07:30:00.000Z' })
+    expect(screen.queryByTestId('slash-state')).toBeNull()
+  })
+
+  it('before settlement: the escrow text, no question, release first, old weights', async () => {
+    await show({ ...DISPUTED, settled_at: null })
+    expect(helpText()).toBe(PRE_HELP)
+    expect(screen.queryByTestId('settled-question')).toBeNull()
+    expect(screen.getByTestId('resolve-release').textContent).toBe('Release to user')
+    expect(screen.getByTestId('resolve-refund').textContent).toBe('Refund to provider')
+    expect(document.body.textContent).not.toContain('Resolve first')
+  })
+
+  it('the dispute card says provider, never LP', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED' })
+    await screen.findByTestId('risk-chips')
+    expect(document.body.textContent).not.toMatch(/\bLP\b/)
   })
 })

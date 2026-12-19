@@ -84,9 +84,18 @@ describe('providerDefaulted — who the bond can answer for', () => {
     expect(providerDefaulted(preSettlement)).toBe(false)
   })
 
-  it('is true while a settled trade is still being judged, which is the case the contract now allows', () => {
-    expect(providerDefaulted(order('WITHDRAW', 'DISPUTED'))).toBe(true)
-    expect(providerDefaulted(order('TOP_UP', 'DISPUTED'))).toBe(true)
+  it('while a settled trade is being judged, follows who holds the USDC as the order reports it', () => {
+    const judged = (flow: string, settled_status: string | null) =>
+      ({ ...order(flow, 'DISPUTED'), settled_status }) as unknown as Order
+    expect(providerDefaulted(judged('TOP_UP', 'REFUNDED'))).toBe(true)
+    expect(providerDefaulted(judged('WITHDRAW', 'RELEASED'))).toBe(true)
+    expect(providerDefaulted(judged('TOP_UP', 'RELEASED'))).toBe(false)
+    expect(providerDefaulted(judged('WITHDRAW', 'REFUNDED'))).toBe(false)
+  })
+
+  it('while a settled trade is being judged and the order does not say who holds the USDC, is false', () => {
+    expect(providerDefaulted(order('WITHDRAW', 'DISPUTED'))).toBe(false)
+    expect(providerDefaulted(order('TOP_UP', 'DISPUTED'))).toBe(false)
   })
 })
 

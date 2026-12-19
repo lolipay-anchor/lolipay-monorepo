@@ -67,6 +67,7 @@ export interface Order {
   dispute_evidence_url?: string | null
   dispute_at?: string | null
   resolution?: string | null
+  settled_status?: 'RELEASED' | 'REFUNDED' | null
 
   post_settle_dispute_until?: string | null
 }
