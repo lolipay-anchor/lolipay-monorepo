@@ -35,7 +35,8 @@ import { NotificationService } from '../notification/notification.service';
 import { mapRoles, newTradeId, Flow, getFiatPayer } from './order.params';
 import { serializeOrderBase } from './order.serialize';
 import { recordAudit } from '../admin/admin-audit';
-import { lpExposure, LP_CAPACITY_LOCK_NAMESPACE } from './lp-exposure';
+import { lpExposure } from './lp-exposure';
+import { lockProviderCapacity } from '../lp/lp-stand-down';
 import { PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
 import { ConfigCache } from '../config/config-cache';
 import {
@@ -283,7 +284,7 @@ export class OrderService {
       try {
         order = await this.prisma.$transaction(async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${personId}))`;
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LP_CAPACITY_LOCK_NAMESPACE}, hashtext(${lp.id}))`;
+          await lockProviderCapacity(tx, lp.id);
 
           const committed = await lpExposure(tx, lp.id, Math.floor(Date.now() / 1000));
           if (committed + quote.usdcAmount > lpBond) {
@@ -606,6 +607,9 @@ export class OrderService {
       orderBy: { createdAt: 'asc' },
     });
 
+    let refusedOnce: Promise<boolean> | undefined;
+    const providerIsRefused = () => (refusedOnce ??= this.providerRefused(lp));
+
     const mapOne = async (order: any) => {
       const currentOrder = await this.status.refreshOrderStatus(order.id, order);
       const standingProvider = currentOrder.lp ?? lp;
@@ -618,7 +622,7 @@ export class OrderService {
       const serialized = serializeOrderBase(currentOrder, config);
       const fiatPayer = getFiatPayer(flow, currentOrder.userAddress, lpAddress);
       const lpHoldsTheFiat = fiatPayer === lpAddress && FUNDED_OR_LATER.includes(currentOrder.status);
-      const refusedProvider = lpHoldsTheFiat && (await this.providerRefused(standingProvider));
+      const refusedProvider = lpHoldsTheFiat && (await providerIsRefused());
       const lpMayReveal = lpHoldsTheFiat && standingProvider.status === 'APPROVED' && !refusedProvider;
       if (lpMayReveal && (await this.identityVerified(currentOrder.personId, this.prisma))) {
         serialized.payment_instructions = getPaymentInstructions(currentOrder);

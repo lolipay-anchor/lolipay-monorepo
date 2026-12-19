@@ -117,6 +117,17 @@ describe('a provider whose own identity check was refused gets no bank account, 
     expect(rows[0].order.payment_instructions_withheld).toBe('provider_refused');
   });
 
+  it('asks about the refusal once for a whole list of orders', async () => {
+    const order = makeOrder();
+    const { svc, prisma } = build(order, [LP_PERSON]);
+    const { lp: _lp, ...row } = order;
+    prisma.order.findMany.mockResolvedValue([row, { ...row, id: 'order-2' }, { ...row, id: 'order-3' }]);
+    const rows = await svc.listLpAssignments(LP_ADDR);
+    expect(rows).toHaveLength(3);
+    const refusalAsks = prisma.kycVerification.findFirst.mock.calls.filter((c: any[]) => c[0].where.status === 'REJECTED');
+    expect(refusalAsks).toHaveLength(1);
+  });
+
   it('says provider_refused on the single order too, never kyc_required, which means the depositor’s own check', async () => {
     const { svc } = build(makeOrder(), [LP_PERSON]);
     const serialized = await svc.getOrder('order-1', LP_ADDR);
