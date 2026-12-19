@@ -743,6 +743,12 @@ export function providerDefaulted(order: Order): boolean {
   return order.status === 'DISPUTED' || !!order.dispute_at || !!order.dispute_by || !!order.resolution
 }
 
+function exactUSDC(baseUnits: bigint): string {
+  const whole = baseUnits / 10000000n
+  const frac = (baseUnits % 10000000n).toString().padStart(7, '0').replace(/0+$/, '')
+  return frac ? `${whole}.${frac}` : `${whole}`
+}
+
 export function SlashAction({
   order,
   onSlashed,
@@ -857,7 +863,9 @@ export function SlashAction({
       </div>
       {overRemaining && state && (
         <p className="text-xs font-semibold text-lp-danger" role="alert" data-testid="slash-over">
-          {`The amount is more than the ${formatUSDC(BigInt(state.remaining))} USDC that is left to recover on this trade. Lower it before signing.`}
+          {state.remaining === '0'
+            ? 'This trade has already been recovered in full. There is nothing left to take.'
+            : `The amount is more than is left to recover on this trade. Type ${state.remaining} or less. That is ${exactUSDC(BigInt(state.remaining))} USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than that, Recover is refused and no USDC moves.`}
         </p>
       )}
       {state && behindVerdict && (

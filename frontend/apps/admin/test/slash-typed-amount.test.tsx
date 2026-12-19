@@ -12,7 +12,6 @@ vi.mock('@lolipay/api-client', async (importOriginal) => ({
 
 import * as api from '@lolipay/api-client'
 import { SlashAction } from '@/app/orders/page'
-import { formatUSDC } from '@/lib/money'
 import type { Order } from '@lolipay/api-client'
 
 type SlashState = Awaited<ReturnType<typeof api.getSlashState>>
@@ -103,6 +102,25 @@ it('warns and blocks Recover when the typed amount exceeds what remains after a 
   r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
   await settle()
   expect(amt()).toBe('30000000')
-  expect(screen.getByTestId('slash-over').textContent).toContain(`more than the ${formatUSDC(BigInt('10000000'))} USDC that is left`)
+  expect(screen.getByTestId('slash-over').textContent).toBe(
+    "The amount is more than is left to recover on this trade. Type 10000000 or less. That is 1 USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than that, Recover is refused and no USDC moves.",
+  )
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it('shows the exact USDC figure, not a rounded one, when the remainder has more than two decimals', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue({ ...st(), remaining: '12345678' })
+  render(wrap(B))
+  await settle()
+  type('20000000')
+  expect(screen.getByTestId('slash-over').textContent).toContain('Type 12345678 or less. That is 1.2345678 USDC,')
+})
+
+it('says nothing is left when the trade is already recovered in full', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('50000000'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  expect(screen.getByTestId('slash-over').textContent).toBe('This trade has already been recovered in full. There is nothing left to take.')
   expect(submitBtn().disabled).toBe(true)
 })
