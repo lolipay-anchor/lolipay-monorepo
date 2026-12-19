@@ -21,6 +21,7 @@ export async function cancelPreChainOrdersOfRefused(tx: Prisma.TransactionClient
   });
   if (reachable.length === 0) return [];
   const was = new Map(reachable.map((o) => [o.id, o.status]));
+  await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ANY(${reachable.map((o) => o.id)}::text[]) ORDER BY id FOR UPDATE`;
   const cancelled = await tx.order.updateManyAndReturn({
     where: { id: { in: reachable.map((o) => o.id) }, status: { in: PRE_CHAIN_STATUSES as Order['status'][] } },
     data: { status: 'CANCELLED' },

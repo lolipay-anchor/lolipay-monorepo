@@ -42,6 +42,10 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
       order.push(`lock:${String(v[1])}`);
       return 0;
     }),
+    $queryRaw: jest.fn(async () => {
+      order.push('orders.lock');
+      return [];
+    }),
     lp: {
       findUnique: jest.fn(async () => {
         order.push('lp.findUnique');
@@ -229,6 +233,14 @@ describe('standing a provider down takes the capacity lock first, so order creat
     const { svc, order } = build();
     await svc.setStatus(LP_ID, status as any, 'stood down', 'GADMINTEST');
     expect(order.slice(0, 2)).toEqual([`lock:${LP_ID}`, 'lp.findUnique']);
+  });
+
+  it('locks the orders it is about to cancel before it updates them', async () => {
+    const { svc, client } = build();
+    await svc.setStatus(LP_ID, 'REVOKED', 'stood down', 'GADMINTEST');
+    const [strings] = client.$queryRaw.mock.calls[0];
+    expect(strings.join('?')).toMatch(/ORDER BY id\s+FOR UPDATE/);
+    expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.order.updateMany.mock.invocationCallOrder[0]);
   });
 
   it('takes no lock when the provider is being approved', async () => {
