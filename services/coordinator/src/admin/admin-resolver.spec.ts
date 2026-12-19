@@ -26,7 +26,7 @@ function build(opts: { order?: any; live?: string | Error } = {}) {
   const svc = new AdminService(
     prisma,
     stellar,
-    { escrowContractId: 'CCURRENT' } as any,
+    { escrowContractId: 'CCURRENT', stakingContractId: 'CSTAKING' } as any,
     {} as any,
     reputation,
     {} as any,
@@ -44,7 +44,7 @@ describe('the order list for a resolver', () => {
     expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({
       status: 'RELEASED',
       disputeAt: { not: null },
-      OR: [{ contractId: 'CCURRENT' }, { contractId: null }],
+      contractId: 'CCURRENT',
     });
   });
 
@@ -53,7 +53,7 @@ describe('the order list for a resolver', () => {
     await svc.listOrders(undefined, { take: 5, skip: 0 }, caller);
     expect(prisma.order.findMany.mock.calls[0][0].where).toEqual({
       disputeAt: { not: null },
-      OR: [{ contractId: 'CCURRENT' }, { contractId: null }],
+      contractId: 'CCURRENT',
     });
   });
 
@@ -94,5 +94,13 @@ describe('the risk view for a resolver', () => {
     const { svc, stellar } = build({ order: { ...order, disputeAt: null } });
     await expect(svc.getOrderRisk('o1', { role: 'admin', address: 'GADMIN' })).resolves.toBeDefined();
     expect(stellar.readEscrowResolver).not.toHaveBeenCalled();
+  });
+});
+
+describe('the escrow id the console is given', () => {
+  it('is the current escrow and not the staking contract', () => {
+    const { svc } = build();
+    expect(svc.currentEscrowId()).toBe('CCURRENT');
+    expect(svc.currentEscrowId()).not.toBe('CSTAKING');
   });
 });

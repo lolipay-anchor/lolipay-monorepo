@@ -281,7 +281,7 @@ export class AdminService {
     return this.prisma.order.findMany({
       where: {
         ...(status ? { status } : {}),
-        ...(forResolver ? { disputeAt: { not: null }, OR: [{ contractId: current }, { contractId: null }] } : {}),
+        ...(forResolver ? { disputeAt: { not: null }, contractId: current } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: page.take,
