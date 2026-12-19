@@ -3,6 +3,8 @@
 import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
 import { isTooManyAttempts, TOO_MANY_ATTEMPTS, type DisputeReason, type Flow } from '@lolipay/api-client'
+import { submitErrorText } from '@/lib/submit-text'
+import { OutcomeUnknown } from '@/hooks/useSignOrderTx'
 import { useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
 
 const NOTE_MAX_LEN = 500
@@ -32,11 +34,12 @@ interface Props {
   open: boolean
   onClose: () => void
   onSubmitted: () => void
+  onUnconfirmed?: () => void
 
   submitFn?: SubmitFn
 }
 
-export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitFn }: Props) {
+export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, submitFn }: Props) {
   const [reason, setReason] = React.useState<DisputeReason | null>(null)
   const [note, setNote] = React.useState('')
   const [file, setFile] = React.useState<File | null>(null)
@@ -44,8 +47,11 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn)
 
+  const keepRef = React.useRef(false)
+  keepRef.current = isUnconfirmed
+
   React.useEffect(() => {
-    if (open) {
+    if (open && !keepRef.current) {
       setReason(null)
       setNote('')
       setFile(null)
@@ -56,7 +62,7 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
 
   const reasons = reasonsFor(flow)
   const trimmedNote = note.trim()
-  const canSubmit = !!reason && trimmedNote.length > 0 && !isPending && !isUnconfirmed
+  const canSubmit = !!reason && trimmedNote.length > 0 && !isPending
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null
@@ -92,7 +98,8 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
     try {
       await submit({ orderId, reason, note: trimmedNote, file })
       onSubmitted()
-    } catch {
+    } catch (e) {
+      if (e instanceof OutcomeUnknown) onUnconfirmed?.()
     }
   }
 
@@ -172,12 +179,12 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
 
       {error && isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-ink-soft" role="status" data-testid="dispute-unconfirmed">
-          {error.message}
+          {submitErrorText('dispute', error)}
         </p>
       )}
       {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : error.message}
+          {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : submitErrorText('dispute', error)}
         </p>
       )}
 

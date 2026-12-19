@@ -35,6 +35,7 @@ import { EscrowLocked } from '@/components/EscrowLocked'
 import { LpReputationCard } from '@/components/LpReputationCard'
 import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
+import { submitErrorText } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
@@ -165,6 +166,11 @@ export function OrderStatus({ id, submitFn }: Props) {
       return 5000
     },
   })
+
+  const orderStatus = order?.status
+  React.useEffect(() => {
+    if (orderStatus === 'DISPUTED') setDisputeOpen(false)
+  }, [orderStatus])
 
   const cd = order ? activeCountdown(order) : null
   const payDeadlineMs = order ? order.pay_deadline * 1000 : null
@@ -467,12 +473,12 @@ export function OrderStatus({ id, submitFn }: Props) {
               </p>
               {lockTx.error && lockTx.isUnconfirmed && (
                 <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="lock-unconfirmed">
-                  {lockTx.error.message}
+                  {submitErrorText('lock', lockTx.error)}
                 </p>
               )}
               {lockTx.error && !lockTx.isUnconfirmed && (
                 <p className="text-center text-sm text-lp-danger" role="alert">
-                  {lockTx.error.message}
+                  {submitErrorText('lock', lockTx.error)}
                 </p>
               )}
               <button
@@ -532,12 +538,12 @@ export function OrderStatus({ id, submitFn }: Props) {
             </p>
             {releaseTx.error && releaseTx.isUnconfirmed && (
               <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="release-unconfirmed">
-                {releaseTx.error.message}
+                {submitErrorText('release', releaseTx.error)}
               </p>
             )}
             {releaseTx.error && !releaseTx.isUnconfirmed && (
               <p className="text-center text-sm text-lp-danger" role="alert">
-                {releaseTx.error.message}
+                {submitErrorText('release', releaseTx.error)}
               </p>
             )}
             {}
@@ -699,6 +705,7 @@ export function OrderStatus({ id, submitFn }: Props) {
           setDisputeOpen(false)
           invalidate()
         }}
+        onUnconfirmed={invalidate}
         submitFn={submitFn}
       />
     </div>

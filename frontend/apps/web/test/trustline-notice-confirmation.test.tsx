@@ -2,7 +2,7 @@ import * as React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { rpcState, withFakeRpc } from './fake-rpc'
+import { rpcState, withFakeRpc, fastTiming } from './fake-rpc'
 
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('@/components/Toast', () => ({ useToast: () => toast }))
@@ -32,7 +32,8 @@ async function press() {
 }
 
 describe('TrustlineNotice: enabled only after the chain says so', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await fastTiming()
     toast.mockReset()
     rpcState.send.mockReset()
     rpcState.poll.mockReset()
@@ -43,19 +44,21 @@ describe('TrustlineNotice: enabled only after the chain says so', () => {
     rpcState.poll.mockResolvedValue({ status: 'SUCCESS' })
     await press()
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/enabled/), 'success'))
+    await waitFor(() => expect(screen.queryByTestId('add-trustline')).toBeNull())
   })
 
   it('a final failure is an error and never says enabled', async () => {
     rpcState.poll.mockResolvedValue({ status: 'FAILED' })
     await press()
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Submission failed \(FAILED/))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^The network refused this, so USDC was not enabled by this try\./))
     expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/enabled/), 'success')
   })
 
   it('no answer says it is not confirmed yet and never says enabled', async () => {
     rpcState.poll.mockRejectedValue(new Error('down'))
     await press()
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/not been confirmed yet/))
-    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/enabled/), 'success')
+    expect(await screen.findByTestId('trustline-unconfirmed')).toHaveTextContent(/not been confirmed yet/)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(toast).not.toHaveBeenCalled()
   })
 })

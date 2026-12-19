@@ -16,3 +16,9 @@ export function withFakeRpc<T extends { rpc: object; TransactionBuilder: object 
     TransactionBuilder: { ...actual.TransactionBuilder, fromXDR: () => ({ timeBounds: { maxTime: '0' } }) },
   }
 }
+
+export async function fastTiming() {
+  const m = await import('@/hooks/useSignOrderTx')
+  m.submitTiming.capMs = 300
+  m.submitTiming.pauseMs = 5
+}

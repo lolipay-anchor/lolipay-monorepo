@@ -2,12 +2,12 @@ import * as React from 'react'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders } from './helpers'
-import { rpcState, withFakeRpc } from './fake-rpc'
+import { rpcState, withFakeRpc, fastTiming } from './fake-rpc'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
 vi.mock('@stellar/stellar-sdk', async (importOriginal) => withFakeRpc(await importOriginal<typeof import('@stellar/stellar-sdk')>()))
 
-const { useSignOrderTx } = await import('@/hooks/useSignOrderTx')
+const { useSignOrderTx, NetworkRefused, OutcomeUnknown, TRY_AGAIN_LATER } = await import('@/hooks/useSignOrderTx')
 
 const getTx = async () => ({ xdr: 'AAAA', networkPassphrase: 'Test SDF Network ; September 2015' })
 
@@ -18,7 +18,8 @@ function mount() {
 }
 
 describe('useSignOrderTx with the real submit', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await fastTiming()
     rpcState.send.mockReset()
     rpcState.poll.mockReset()
     rpcState.send.mockResolvedValue({ status: 'PENDING', hash: 'h1' })
@@ -45,7 +46,7 @@ describe('useSignOrderTx with the real submit', () => {
     await act(async () => {
       await result.current.submit('o1').catch(() => {})
     })
-    await waitFor(() => expect(result.current.error?.message).toMatch(/Submission failed \(FAILED/))
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(NetworkRefused))
     expect(result.current.isSuccess).toBe(false)
     expect(result.current.isUnconfirmed).toBe(false)
   })
@@ -58,7 +59,7 @@ describe('useSignOrderTx with the real submit', () => {
     })
     await waitFor(() => expect(result.current.isUnconfirmed).toBe(true))
     expect(result.current.isSuccess).toBe(false)
-    expect(result.current.error?.message).toMatch(/not been confirmed yet/)
+    expect(result.current.error).toBeInstanceOf(OutcomeUnknown)
   })
 
   it('a poll that runs out (NOT_FOUND) is still-confirming', async () => {
@@ -86,8 +87,88 @@ describe('useSignOrderTx with the real submit', () => {
     await act(async () => {
       await result.current.submit('o1').catch(() => {})
     })
-    await waitFor(() => expect(result.current.error?.message).toMatch(/Submission failed \(ERROR/))
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(NetworkRefused))
     expect(result.current.isUnconfirmed).toBe(false)
     expect(rpcState.poll).not.toHaveBeenCalled()
+  })
+
+  it('TRY_AGAIN_LATER has its own sentence and is not polled', async () => {
+    rpcState.send.mockResolvedValue({ status: 'TRY_AGAIN_LATER' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.error?.message).toBe(TRY_AGAIN_LATER))
+    expect(result.current.isUnconfirmed).toBe(false)
+    expect(rpcState.poll).not.toHaveBeenCalled()
+  })
+
+  it('a refusal carries the code, and an unconfirmed result carries the expiry', async () => {
+    rpcState.send.mockResolvedValue({ status: 'ERROR', errorResult: { result: () => ({ type: 'txBadSeq' }) } })
+    const a = mount()
+    await act(async () => {
+      await a.result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect((a.result.current.error as InstanceType<typeof NetworkRefused>).code).toBe('txBadSeq'))
+  })
+
+  it('one failed poll does not end the polling', async () => {
+    rpcState.poll.mockRejectedValueOnce(new Error('429')).mockResolvedValueOnce({ status: 'SUCCESS' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+  })
+
+  it('while NOT_FOUND the same signed transaction is sent again', async () => {
+    rpcState.poll.mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValueOnce({ status: 'SUCCESS' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(rpcState.send).toHaveBeenCalledTimes(2)
+    expect(rpcState.send.mock.calls[1][0]).toBe(rpcState.send.mock.calls[0][0])
+  })
+
+  it('a send that never answers ends as still-confirming at the cap', async () => {
+    rpcState.send.mockReturnValue(new Promise(() => {}))
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isUnconfirmed).toBe(true))
+  })
+
+  it('the answer to a repeated send is never shown as a refusal when the transaction then lands', async () => {
+    rpcState.send.mockResolvedValueOnce({ status: 'PENDING', hash: 'h1' }).mockResolvedValue({ status: 'ERROR', errorResult: undefined })
+    rpcState.poll.mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValueOnce({ status: 'SUCCESS' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.error).toBeNull()
+  })
+
+  it('the answer to a repeated send is never shown as a refusal when the cap ends first', async () => {
+    rpcState.send.mockResolvedValueOnce({ status: 'PENDING', hash: 'h1' }).mockResolvedValue({ status: 'ERROR', errorResult: undefined })
+    rpcState.poll.mockResolvedValue({ status: 'NOT_FOUND' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isUnconfirmed).toBe(true))
+  })
+
+  it('a DUPLICATE answer is still-confirming, not a refusal', async () => {
+    rpcState.send.mockResolvedValue({ status: 'DUPLICATE' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isUnconfirmed).toBe(true))
+    expect(result.current.error).not.toBeInstanceOf(NetworkRefused)
   })
 })

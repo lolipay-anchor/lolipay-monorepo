@@ -4,6 +4,7 @@ import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
 import type { Order } from '@lolipay/api-client'
 import { formatIDR } from '@/lib/money'
+import { submitErrorText } from '@/lib/submit-text'
 import { useMarkPaid, type SubmitFn } from '@/hooks/useMarkPaid'
 
 interface Props {
@@ -82,12 +83,12 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
       {}
       {error && isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-ink-soft" role="status" data-testid="mark-paid-unconfirmed">
-          {error.message}
+          {submitErrorText('paid', error)}
         </p>
       )}
       {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {error.message}
+          {submitErrorText('paid', error)}
         </p>
       )}
 
@@ -95,7 +96,7 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
       <div className="space-y-2">
         <button
           type="button"
-          disabled={!checked || isPending || isUnconfirmed}
+          disabled={!checked || isPending}
           onClick={handleConfirm}
           className="w-full rounded-lp-cta bg-lp-ink py-3.5 font-geist text-[15px] font-semibold text-lp-paper transition disabled:cursor-not-allowed disabled:opacity-50"
         >

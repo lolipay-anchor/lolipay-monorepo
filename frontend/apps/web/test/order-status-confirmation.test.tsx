@@ -9,10 +9,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.
 const mockGetOrder = vi.hoisted(() => vi.fn())
 const mockGetCreateTradeTx = vi.hoisted(() => vi.fn())
 const mockGetConfirmReleaseTx = vi.hoisted(() => vi.fn())
+const mockPostDispute = vi.hoisted(() => vi.fn())
 
 vi.mock('@lolipay/api-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lolipay/api-client')>()
-  return { ...actual, getOrder: mockGetOrder, getCreateTradeTx: mockGetCreateTradeTx, getConfirmReleaseTx: mockGetConfirmReleaseTx }
+  return { ...actual, getOrder: mockGetOrder, getCreateTradeTx: mockGetCreateTradeTx, getConfirmReleaseTx: mockGetConfirmReleaseTx, postDispute: mockPostDispute }
 })
 
 const { OrderStatus } = await import('@/components/OrderStatus')
@@ -30,7 +31,7 @@ const ORDER = {
   created_at: new Date().toISOString(),
 }
 
-const unknown = () => vi.fn().mockRejectedValue(new OutcomeUnknown('This has not been confirmed yet, and it may already have gone through.'))
+const unknown = () => vi.fn().mockRejectedValue(new OutcomeUnknown(undefined))
 
 function mount(submit: SubmitFn) {
   render(
@@ -51,7 +52,7 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
     mockGetOrder.mockResolvedValue({ ...ORDER, status: 'MATCHED' })
     mount(unknown())
     fireEvent.click(await screen.findByTestId('lock-usdc'))
-    expect(await screen.findByTestId('lock-unconfirmed')).toHaveTextContent(/not been confirmed yet/)
+    expect(await screen.findByTestId('lock-unconfirmed')).toHaveTextContent(/has not been confirmed yet/)
     expect(screen.getByTestId('lock-usdc')).toBeDisabled()
     expect(screen.queryByRole('alert')).toBeNull()
     await waitFor(() => expect(mockGetOrder.mock.calls.length).toBeGreaterThan(1))
@@ -62,7 +63,28 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
     mount(unknown())
     const btn = within(await screen.findByTestId('confirm-release')).getByRole('button')
     fireEvent.pointerDown(btn)
-    expect(await screen.findByTestId('release-unconfirmed', undefined, { timeout: 3000 })).toHaveTextContent(/not been confirmed yet/)
+    expect(await screen.findByTestId('release-unconfirmed', undefined, { timeout: 3000 })).toHaveTextContent(/has not been confirmed yet/)
     expect(btn).toBeDisabled()
+  })
+
+  it('release: a refused try reads the order again', async () => {
+    mockGetOrder.mockResolvedValue({ ...ORDER, status: 'FIAT_PAID' })
+    mount(vi.fn().mockRejectedValue(new Error('refused')))
+    const btn = within(await screen.findByTestId('confirm-release')).getByRole('button')
+    fireEvent.pointerDown(btn)
+    await screen.findByText('refused', undefined, { timeout: 3000 })
+    await waitFor(() => expect(mockGetOrder.mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('a dispute that is not confirmed closes by itself when the order turns DISPUTED', async () => {
+    mockGetOrder.mockResolvedValueOnce({ ...ORDER, status: 'FIAT_PAID' }).mockResolvedValue({ ...ORDER, status: 'DISPUTED' })
+    mockPostDispute.mockResolvedValue({ order: ORDER, dispute_tx: { xdr: 'X', networkPassphrase: 'np' } })
+    mount(unknown())
+    fireEvent.click(await screen.findByTestId('open-dispute'))
+    fireEvent.click(await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+    fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'never arrived' } })
+    fireEvent.click(screen.getByTestId('dispute-submit'))
+    await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+    expect(screen.queryByTestId('dispute-unconfirmed')).toBeNull()
   })
 })

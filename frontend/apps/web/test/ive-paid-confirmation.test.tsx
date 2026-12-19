@@ -2,7 +2,7 @@ import * as React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders } from './helpers'
-import { rpcState, withFakeRpc } from './fake-rpc'
+import { rpcState, withFakeRpc, fastTiming } from './fake-rpc'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
 vi.mock('@stellar/stellar-sdk', async (importOriginal) => withFakeRpc(await importOriginal<typeof import('@stellar/stellar-sdk')>()))
@@ -26,7 +26,8 @@ function press(onConfirmed: () => void) {
 }
 
 describe('IvePaidSheet: the chain decides', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await fastTiming()
     rpcState.send.mockReset()
     rpcState.poll.mockReset()
     rpcState.send.mockResolvedValue({ status: 'PENDING', hash: 'h1' })
@@ -37,17 +38,17 @@ describe('IvePaidSheet: the chain decides', () => {
     rpcState.poll.mockResolvedValue({ status: 'FAILED' })
     const onConfirmed = vi.fn()
     press(onConfirmed)
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/Submission failed \(FAILED/))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^The network refused this, so this try did not mark the order as paid\./))
     expect(onConfirmed).not.toHaveBeenCalled()
   })
 
-  it('no answer is still confirming and does not invite a second signature', async () => {
+  it('no answer is still confirming and the button stays on', async () => {
     rpcState.poll.mockRejectedValue(new Error('down'))
     const onConfirmed = vi.fn()
     press(onConfirmed)
-    expect(await screen.findByTestId('mark-paid-unconfirmed')).toHaveTextContent(/not been confirmed yet/)
+    expect(await screen.findByTestId('mark-paid-unconfirmed')).toHaveTextContent(/has not been confirmed yet/)
     expect(onConfirmed).not.toHaveBeenCalled()
-    expect(screen.getByText("Yes, I've paid — sign").closest('button')).toBeDisabled()
+    expect(screen.getByText("Yes, I've paid — sign").closest('button')).not.toBeDisabled()
   })
 
   it('SUCCESS confirms', async () => {
