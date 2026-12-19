@@ -313,7 +313,8 @@ describe('PUT /customer registers a customer without keeping what it was told', 
       .put('/customer').set('Authorization', `Bearer ${victimToken}`)
       .send(complete).expect(202);
 
-    const jwt = await anchorToken(app, Keypair.random());
+    const caller = Keypair.random();
+    const jwt = await anchorToken(app, caller);
     const asked = await request(app.getHttpServer())
       .put('/customer').set('Authorization', `Bearer ${jwt}`)
       .send({ id: victim.publicKey(), ...complete });
@@ -321,6 +322,7 @@ describe('PUT /customer registers a customer without keeping what it was told', 
       .get(`/customer?id=${victim.publicKey()}`).set('Authorization', `Bearer ${jwt}`);
     expect(asked.status).toBe(404);
     expect(asked.body).toEqual(viaGet.body);
+    expect(await prisma.kycVerification.count({ where: { customerRef: caller.publicKey() } })).toBe(0);
   });
 
   it('put with id of the bare account from a token that carries a memo answers 404, and the reverse', async () => {
