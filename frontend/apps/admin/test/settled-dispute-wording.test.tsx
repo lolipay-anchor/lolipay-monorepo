@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 
@@ -149,9 +149,40 @@ describe('admin resolve actions on a dispute raised after settlement', () => {
     expect(screen.getByTestId('resolve-release').textContent).toBe('Decide for the user')
   })
 
-  it('no recovery panel when the dispute was raised before the settlement', async () => {
-    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED', dispute_at: '2026-12-19T07:30:00.000Z' })
+  it('the recovery panel is shown when the dispute and the settlement carry the same time', async () => {
+    await show({ ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED', dispute_at: SETTLED_AT })
+    expect(screen.getByTestId('slash-state')).toBeTruthy()
+  })
+
+  it('a trade settled without any dispute shows no recovery panel', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([
+      { ...DISPUTED, status: 'REFUNDED', settled_at: SETTLED_AT, settled_status: 'REFUNDED', dispute_by: null, dispute_at: null, resolution: null },
+    ] as never)
+    render(
+      <TestProviders kit={fakeKit}>
+        <OrdersPage />
+      </TestProviders>,
+    )
+    await screen.findByText('REFUNDED')
     expect(screen.queryByTestId('slash-state')).toBeNull()
+    expect(screen.queryByTestId('dispute-panel')).toBeNull()
+  })
+
+  it.each([
+    ['later than the settlement', '2026-12-19T09:00:00.000Z', true],
+    ['the same time as the settlement', SETTLED_AT, true],
+    ['earlier than the settlement', '2026-12-19T07:30:00.000Z', false],
+  ])('a second round on a settled order whose dispute is %s', async (_n, disputeAt, shown) => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([
+      { ...DISPUTED, status: 'REFUNDED', settled_at: SETTLED_AT, resolution: 'refunded', dispute_at: disputeAt },
+    ] as never)
+    render(
+      <TestProviders kit={fakeKit}>
+        <OrdersPage />
+      </TestProviders>,
+    )
+    await screen.findByText('REFUNDED')
+    await waitFor(() => expect(screen.queryByTestId('dispute-panel') !== null).toBe(shown))
   })
 
   it('before settlement: the escrow text, no question, release first, old weights', async () => {

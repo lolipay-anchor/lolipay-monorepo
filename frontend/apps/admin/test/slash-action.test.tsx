@@ -73,7 +73,13 @@ describe('providerDefaulted — who the bond can answer for', () => {
     expect(providerDefaulted(undisputed('TOP_UP', 'REFUNDED'))).toBe(false)
   })
 
-  it('is false when the only dispute happened before settlement', () => {
+  it('is true when the dispute and the settlement carry the same time, because the clock no longer decides', () => {
+    const at = new Date(Date.now() - 10_000).toISOString()
+    const sameTime = { ...BASE, flow: 'WITHDRAW', status: 'RELEASED', settled_at: at, dispute_at: at } as unknown as Order
+    expect(providerDefaulted(sameTime)).toBe(true)
+  })
+
+  it('is true for an older dispute too, and leaves it to the recovery state to say whether anything is liable', () => {
     const preSettlement = {
       ...BASE,
       flow: 'WITHDRAW',
@@ -81,7 +87,7 @@ describe('providerDefaulted — who the bond can answer for', () => {
       settled_at: new Date(Date.now() - 10_000).toISOString(),
       dispute_at: new Date(Date.now() - 60_000).toISOString(),
     } as unknown as Order
-    expect(providerDefaulted(preSettlement)).toBe(false)
+    expect(providerDefaulted(preSettlement)).toBe(true)
   })
 
   it('while a settled trade is being judged, follows who holds the USDC as the order reports it', () => {
@@ -271,13 +277,50 @@ describe('SlashAction — what has already been recovered', () => {
     )
     const note = await screen.findByTestId('slash-state')
     expect(note.textContent).toContain('Up to 100.00')
+    expect((await screen.findByTestId('slash-unreadable')).textContent).toBe(
+      'The recovery state of this trade could not be read, so the amount already recovered and the deadline are unknown. Reload before you sign.',
+    )
+  })
+
+  it('says nothing about an unreadable state while the state can be read', async () => {
+    vi.mocked(apiClient.getSlashState).mockResolvedValue({
+      trade_amount: '1000000000',
+      recovered: '0',
+      remaining: '1000000000',
+      slash_deadline: Math.floor(Date.now() / 1000) + 7200,
+      liability_established: true,
+    } as any)
+    render(
+      <TestProviders kit={fakeKit}>
+        <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
+      </TestProviders>,
+    )
+    await screen.findByTestId('slash-window')
+    expect(screen.queryByTestId('slash-unreadable')).toBeNull()
+  })
+
+  it('is not shown when the trade is settled and no liability was ever established', async () => {
+    vi.mocked(apiClient.getSlashState).mockResolvedValue({
+      trade_amount: '1000000000',
+      recovered: '0',
+      remaining: '1000000000',
+      slash_deadline: null,
+      liability_established: false,
+    } as any)
+    render(
+      <TestProviders kit={fakeKit}>
+        <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(apiClient.getSlashState).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByTestId('slash-submit')).toBeNull())
   })
 })
 
 describe('the operator can see the clock they are racing', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  function withState(over: Record<string, unknown>) {
+  function withState(over: Record<string, unknown>, status = 'RELEASED') {
     vi.mocked(apiClient.getSlashState).mockResolvedValue({
       trade_amount: '1000000000',
       recovered: '0',
@@ -288,7 +331,7 @@ describe('the operator can see the clock they are racing', () => {
     } as any)
     return render(
       <TestProviders kit={fakeKit}>
-        <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
+        <SlashAction order={order('WITHDRAW', status)} onSlashed={vi.fn()} submitFn={vi.fn()} />
       </TestProviders>,
     )
   }
@@ -325,7 +368,7 @@ describe('the operator can see the clock they are racing', () => {
   })
 
   it('explains why a slash is refused when no verdict exists yet', async () => {
-    withState({ liability_established: false })
+    withState({ liability_established: false }, 'DISPUTED')
     const w = await screen.findByTestId('slash-window')
     await waitFor(() => expect(w.textContent).toMatch(/resolve the dispute/i))
   })

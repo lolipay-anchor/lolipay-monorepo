@@ -58,6 +58,9 @@ const PROVIDER_HOLDS_HELP =
 const USER_HOLDS_HELP =
   'The user has the USDC, and signing moves none. There is nothing to recover here. Your decision is recorded and can count against the side that loses.'
 
+const SLASH_UNREADABLE =
+  'The recovery state of this trade could not be read, so the amount already recovered and the deadline are unknown. Reload before you sign.'
+
 function usdcHolder(order: Order): 'provider' | 'user' | null {
   const where = order.settled_status ?? (order.status === 'RELEASED' || order.status === 'REFUNDED' ? order.status : null)
   if (!where) return null
@@ -335,7 +338,7 @@ function hasOpenDisputeSignal(order: Order): boolean {
   return !!(
     order.dispute_at &&
     order.settled_at &&
-    new Date(order.dispute_at).getTime() > new Date(order.settled_at).getTime()
+    new Date(order.dispute_at).getTime() >= new Date(order.settled_at).getTime()
   )
 }
 
@@ -738,11 +741,7 @@ export function disputeFilerDiverges(order: Order): boolean {
 
 export function providerDefaulted(order: Order): boolean {
   if (usdcHolder(order) !== 'provider') return false
-  return !!(
-    order.dispute_at &&
-    order.settled_at &&
-    new Date(order.dispute_at).getTime() > new Date(order.settled_at).getTime()
-  )
+  return order.status === 'DISPUTED' || !!order.dispute_at || !!order.dispute_by
 }
 
 export function SlashAction({
@@ -765,6 +764,7 @@ export function SlashAction({
     deadline: number | null
     established: boolean
   } | null>(null)
+  const [unreadable, setUnreadable] = React.useState(false)
   const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000))
 
   React.useEffect(() => {
@@ -782,8 +782,10 @@ export function SlashAction({
         established: st.liability_established,
       })
       setAmount(st.remaining)
+      setUnreadable(false)
     } catch {
       setState(null)
+      setUnreadable(true)
     }
   }, [order.id])
 
@@ -808,9 +810,16 @@ export function SlashAction({
     }
   }
 
+  if (state && !state.established && order.status !== 'DISPUTED') return null
+
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-2">
       <p className="text-xs font-semibold text-lp-amber">Recover from the provider&apos;s bond</p>
+      {unreadable && (
+        <p className="text-xs font-semibold text-lp-danger" role="status" data-testid="slash-unreadable">
+          {SLASH_UNREADABLE}
+        </p>
+      )}
       {error && (
         <p className="text-xs text-lp-danger" role="alert">
           {error}
