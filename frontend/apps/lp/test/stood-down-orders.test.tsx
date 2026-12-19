@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
+import { onlineManager } from '@tanstack/react-query'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import type { Order } from '@lolipay/api-client'
@@ -17,6 +18,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
     getAssignments: vi.fn(),
     heartbeat: vi.fn().mockResolvedValue({ ok: true }),
     getCreateTradeTx: vi.fn(),
+    uploadProof: vi.fn(),
   }
 })
 
@@ -92,6 +94,7 @@ describe('a stood-down provider (suspended or revoked) finishes the orders it al
     sessionStorage.setItem('lp_jwt', 'jwt')
     vi.clearAllMocks()
     queryClient.clear()
+    onlineManager.setOnline(true)
     vi.mocked(apiClient.getAssignments).mockResolvedValue([])
   })
 
@@ -149,7 +152,7 @@ describe('a stood-down provider (suspended or revoked) finishes the orders it al
       { order: order({ flow: 'WITHDRAW', status: 'FUNDED' }) },
     ])
     mount('SUSPENDED')
-    expect(await screen.findByText('Do not pay this order')).toBeTruthy()
+    expect(await screen.findByTestId('closed-heading')).toBeTruthy()
     expect(screen.queryByText(/account above/)).toBeNull()
   })
 
@@ -197,7 +200,7 @@ describe('a stood-down provider (suspended or revoked) finishes the orders it al
     mount('SUSPENDED')
     await screen.findByTestId('stood-down-notice')
     expect(screen.queryByText(/BCA 999/)).toBeNull()
-    expect(screen.queryByText('Do not pay this order')).toBeNull()
+    expect(screen.queryByTestId('closed-heading')).toBeNull()
   })
 
   it('a withdrawal card flips to its closing text when the window ends, with no re-render by the test', async () => {
@@ -279,6 +282,84 @@ describe('a stood-down provider (suspended or revoked) finishes the orders it al
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  const WARNING_START = 'Do not send the rupiah yet.'
+  const withAccount = () => order({ flow: 'WITHDRAW', status: 'FUNDED', payment_instructions: 'BCA 999 a/n Seller' })
+
+  it('warns when the list cannot refresh after a reinstatement left an account on a card', async () => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValueOnce([{ order: withAccount() }])
+    mount('SUSPENDED')
+    await screen.findByText('BCA 999 a/n Seller')
+    vi.mocked(apiClient.getAssignments).mockRejectedValue(new Error('down'))
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['stoodDownAssignments'] })
+    })
+    const warning = await screen.findByTestId('stale-order-warning')
+    expect(warning.textContent?.startsWith(WARNING_START)).toBe(true)
+  })
+
+  it('warns while offline', async () => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValueOnce([{ order: withAccount() }])
+    mount('SUSPENDED')
+    await screen.findByText('BCA 999 a/n Seller')
+    act(() => onlineManager.setOnline(false))
+    vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise(() => {}))
+    void queryClient.refetchQueries({ queryKey: ['stoodDownAssignments'] })
+    await screen.findByTestId('stale-order-warning')
+    act(() => onlineManager.setOnline(true))
+  })
+
+  it('warns when the list is old', async () => {
+    vi.useFakeTimers()
+    try {
+      queryClient.setQueryData(['stoodDownAssignments'], [{ order: withAccount() }], { updatedAt: Date.now() - 60_000 })
+      vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise(() => {}))
+      mount('SUSPENDED')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(screen.getByTestId('stale-order-warning')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a failed read after data says it could not load and does not say there is nothing open', async () => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValueOnce([])
+    mount('SUSPENDED')
+    await screen.findByTestId('stood-down-empty')
+    vi.mocked(apiClient.getAssignments).mockRejectedValue(new Error('down'))
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['stoodDownAssignments'] })
+    })
+    await screen.findByText('Assignments could not be loaded. This page tries again by itself.')
+    expect(screen.queryByTestId('stood-down-empty')).toBeNull()
+  })
+
+  it('an action on a card refreshes the stood-down list, under its own key', async () => {
+    const o = order({ flow: 'WITHDRAW', status: 'FUNDED', payment_instructions: 'BCA 999 a/n Seller' })
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: o }])
+    vi.mocked(apiClient.uploadProof).mockResolvedValue(o)
+    mount('SUSPENDED')
+    await screen.findByText('BCA 999 a/n Seller')
+    const before = vi.mocked(apiClient.getAssignments).mock.calls.length
+    const file = new File(['bytes'], 'receipt.png', { type: 'image/png' })
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('proof-upload-input'), { target: { files: [file] } })
+    })
+    await waitFor(() => expect(vi.mocked(apiClient.getAssignments).mock.calls.length).toBe(before + 1))
+  })
+
+  it('announces the notice and "Do not pay this order" through one polite region each', async () => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([
+      { order: order({ flow: 'WITHDRAW', status: 'FUNDED', payment_instructions: undefined }) },
+    ])
+    mount('SUSPENDED')
+    await screen.findByTestId('closed-heading')
+    expect(screen.getByTestId('stood-down-announce').textContent).toBe(SUSPENDED)
+    expect(screen.getByTestId('stood-down-announce').getAttribute('aria-live')).toBe('polite')
+    expect(screen.getByTestId('stood-down-orders-announce').textContent).toBe('Do not pay this order')
   })
 
   it('still offers Disconnect', async () => {

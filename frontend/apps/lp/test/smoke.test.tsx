@@ -169,9 +169,9 @@ describe('AppGate (LP)', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/Your provider account is suspended/)).toBeTruthy()
+      expect(screen.getByTestId('stood-down-notice').textContent).toMatch(/Your provider account is suspended/)
     })
-    expect(screen.getByText(/so you get no new orders\./)).toBeTruthy()
+    expect(screen.getByTestId('stood-down-notice').textContent).toMatch(/so you get no new orders\./)
 
     expect(screen.queryByText(/Insufficient stake/)).toBeNull()
     expect(screen.getByText(/Contact support/i)).toBeTruthy()
@@ -192,7 +192,7 @@ describe('AppGate (LP)', () => {
       </TestProviders>,
     )
     await waitFor(() => {
-      expect(screen.getByText(/Your provider account was revoked and cannot be reopened from this app, so you get no new orders\./)).toBeTruthy()
+      expect(screen.getByTestId('stood-down-notice').textContent).toMatch(/Your provider account was revoked and cannot be reopened from this app, so you get no new orders\./)
     })
     expect(screen.queryByText(/fraud/)).toBeNull()
     expect(screen.queryByTestId('lp-shell')).toBeNull()

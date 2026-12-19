@@ -139,7 +139,7 @@ describe('a FUNDED withdrawal, where the provider pays the rupiah, when the list
   it('a withdrawal with no account keeps its own do-not-pay card and is not given a second warning', async () => {
     vi.mocked(apiClient.getAssignments).mockResolvedValueOnce([{ order: order({ payment_instructions: undefined }) }])
     page()
-    await screen.findByText('Do not pay this order')
+    await screen.findByTestId('closed-heading')
     vi.mocked(apiClient.getAssignments).mockRejectedValue(new Error('down'))
     await act(async () => {
       await refresh()
@@ -224,6 +224,61 @@ describe('a FUNDED withdrawal, where the provider pays the rupiah, when the list
       expect(shown()).toBeNull()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(35_000)
+      })
+      expect(shown()).toBe(WARNING)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('no flash during ordinary seven second polling', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(apiClient.getAssignments).mockImplementation(async () => [{ order: order() }])
+      page()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      for (let t = 0; t < 120; t++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1_000)
+        })
+        expect(shown(), `at ${t + 1}s`).toBeNull()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a warning raised while offline stays when the connection returns and the new request has not answered', async () => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValueOnce([{ order: order() }])
+    page()
+    await screen.findByText('BCA 999 a/n Seller')
+    act(() => onlineManager.setOnline(false))
+    vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise(() => {}))
+    void refresh()
+    await waitFor(() => expect(shown()).toBe(WARNING))
+    const calls = vi.mocked(apiClient.getAssignments).mock.calls.length
+    act(() => onlineManager.setOnline(true))
+    await waitFor(() => expect(vi.mocked(apiClient.getAssignments).mock.calls.length).toBe(calls + 1))
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(screen.getByText('BCA 999 a/n Seller')).toBeTruthy()
+    expect(shown()).toBe(WARNING)
+  })
+
+  it('compares the age with the clock at render, so a render after a frozen tab warns before the next tick', async () => {
+    vi.useFakeTimers()
+    try {
+      queryClient.setQueryData(['assignments'], [{ order: order() }], { updatedAt: Date.now() - 2_000 })
+      vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise(() => {}))
+      page()
+      expect(shown()).toBeNull()
+      vi.setSystemTime(Date.now() + 300_000)
+      await act(async () => {
+        queryClient.setQueryData(['assignments'], [{ order: order() }], { updatedAt: Date.now() - 25_000 })
+        await vi.advanceTimersByTimeAsync(1)
       })
       expect(shown()).toBe(WARNING)
     } finally {

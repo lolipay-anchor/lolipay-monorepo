@@ -14,6 +14,7 @@ import { LoginScreen } from './LoginScreen'
 import { TrustlineNotice } from './TrustlineNotice'
 import { IdentityRow } from './IdentityRow'
 import { StoodDownOrders } from './StoodDownOrders'
+import { Announce } from './Announce'
 import { useCustomer } from '@/hooks/useCustomer'
 import { identityBadge } from '@/lib/identity'
 
@@ -193,6 +194,7 @@ function NoticeScreen({
       <div className="w-full max-w-md flex flex-col items-center gap-6">
         <h1 className="font-geist text-5xl font-bold tracking-[-0.03em] text-lp-ink">lolipay LP</h1>
 
+        <Announce text={notice} testId="stood-down-announce" />
         <p data-testid="stood-down-notice" className="text-sm text-lp-danger text-center font-semibold">
           {notice}
         </p>

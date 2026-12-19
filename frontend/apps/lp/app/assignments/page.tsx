@@ -25,6 +25,18 @@ import { useAuth } from '@/app/providers'
 import { client } from '@/lib/client'
 import { formatUSDC, formatIDR } from '@/lib/money'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
+import { useListStale } from '@/hooks/useListStale'
+import { Announce } from '@/components/Announce'
+import { clock } from '@/lib/clock'
+import {
+  DO_NOT_PAY,
+  accountKind,
+  announcement,
+  isFundedWithdrawal,
+  showsDoNotPay,
+  showsStaleWarning,
+  windowIsOpen,
+} from '@/lib/order-notice'
 
 export type SubmitFn = (signedXdr: string, networkPassphrase: string) => Promise<unknown>
 
@@ -303,7 +315,7 @@ export function AssignmentCard({
   const [paidBusy, setPaidBusy] = React.useState(false)
   const [paidError, setPaidError] = React.useState<string | null>(null)
   const [paidUnknown, setPaidUnknown] = React.useState(false)
-  const [paidChecked, setPaidChecked] = React.useState(false)
+  const [tickedKind, setTickedKind] = React.useState<ReturnType<typeof accountKind> | null>(null)
 
   React.useEffect(() => {
     if (releaseSubmitted) releaseConfirmedRef.current?.focus()
@@ -427,21 +439,30 @@ export function AssignmentCard({
     (order.status === 'RELEASED' || order.status === 'REFUNDED') &&
     postSettleDeadlineMs != null &&
     postSettleDeadlineMs > nowMs
-  const windowOpen = Math.floor(nowMs / 1000) <= order.refund_opens_at
+  const windowOpen = windowIsOpen(order, nowMs)
   const windowEnd = new Date(order.refund_opens_at * 1000).toLocaleString()
-  const accountWithheld =
-    lpIsFiatPayer &&
-    order.status === 'FUNDED' &&
-    !order.payment_instructions &&
-    order.payment_instructions_withheld !== 'kyc_required'
-  const canMarkPaid = !accountWithheld || windowOpen
-  React.useEffect(() => setPaidChecked(false), [accountWithheld])
+  const kind = accountKind(order)
+  const accountWithheld = isFundedWithdrawal(order) && kind === 'withheld'
+  const doNotPay = showsDoNotPay(order, nowMs)
+  const showPay = windowOpen && kind !== 'kyc'
+  if (tickedKind !== null && tickedKind !== kind) setTickedKind(null)
+  const paidChecked = tickedKind === kind
+  const headingRef = React.useRef<HTMLParagraphElement>(null)
+  const wasDoNotPay = React.useRef(doNotPay)
+  const focusInside = React.useRef(false)
+  React.useEffect(() => {
+    const active = document.activeElement
+    if (doNotPay && !wasDoNotPay.current && focusInside.current && (!active || active === document.body)) {
+      headingRef.current?.focus()
+    }
+    wasDoNotPay.current = doNotPay
+  }, [doNotPay])
 
   const DisputeLink = (
     <div>
       <button
         type="button"
-        className="w-full py-1 text-center text-xs text-lp-danger underline disabled:opacity-50"
+        className="min-h-[44px] w-full py-1 text-center text-xs text-lp-danger underline disabled:opacity-50"
         data-testid="lp-open-dispute"
         disabled={disputeBusy}
         onClick={handleDispute}
@@ -465,10 +486,17 @@ export function AssignmentCard({
 
   return (
     <Card>
-      {stale && lpIsFiatPayer && order.status === 'FUNDED' && !!order.payment_instructions && (
+      <div
+        onFocusCapture={() => {
+          focusInside.current = true
+        }}
+        onBlurCapture={(e) => {
+          if (e.target.isConnected) focusInside.current = false
+        }}
+      >
+      {showsStaleWarning(order, stale, nowMs) && (
         <p
           data-testid="stale-order-warning"
-          role="alert"
           className="mb-3 rounded-xl border border-lp-amber/40 bg-lp-amber-soft p-3 text-sm text-lp-ink"
         >
           <strong>Do not send the rupiah yet.</strong> We could not refresh this order, so it may have changed. This page tries again by itself while it is open. Send only after this message is gone. Already sent it? Do not send it again, and keep your receipt.
@@ -592,9 +620,11 @@ export function AssignmentCard({
 
       {lpIsFiatPayer && order.status === 'FUNDED' && (
         <div className="space-y-3">
-          {accountWithheld ? (
+          {doNotPay ? (
             <div className="rounded-xl border border-lp-danger/40 bg-lp-danger-soft p-3" data-testid="account-withheld">
-              <p className="mb-1 text-sm font-bold text-lp-danger">Do not pay this order</p>
+              <p ref={headingRef} tabIndex={-1} data-testid="closed-heading" className="mb-1 text-sm font-bold text-lp-danger">
+                {DO_NOT_PAY}
+              </p>
               <p className="text-sm text-lp-ink">
                 {windowOpen
                   ? `The seller's bank account is not shown to you, so do not send rupiah for this order. If you already sent it, add your receipt and mark the order as paid below before ${windowEnd}. If it is not marked as paid by then, the USDC can go back to the seller.`
@@ -609,9 +639,14 @@ export function AssignmentCard({
               <p className="break-all text-sm font-bold text-lp-accent-ink">
                 {order.payment_instructions ?? (order.payment_instructions_withheld === 'kyc_required' ? 'Withheld until the customer finishes identity verification; the account appears here as soon as it is complete.' : '—')}
               </p>
+              {kind === 'account' && (
+                <p className="mt-2 text-xs text-lp-ink">
+                  {`Send the rupiah only if you can also mark this order as paid before ${windowEnd}. After that it can no longer be marked as paid, even if you already sent the rupiah, and the USDC can go back to the seller.`}
+                </p>
+              )}
             </div>
           )}
-          {canMarkPaid && (
+          {showPay && (
           <>
           {}
           <div className="rounded-xl bg-lp-danger-soft p-3 text-sm text-lp-danger">
@@ -623,7 +658,7 @@ export function AssignmentCard({
               type="checkbox"
               role="checkbox"
               checked={paidChecked}
-              onChange={(e) => setPaidChecked(e.target.checked)}
+              onChange={(e) => setTickedKind(e.target.checked ? kind : null)}
               className="mt-0.5 h-4 w-4 accent-lp-accent"
             />
             <span className="text-sm text-lp-ink">
@@ -726,11 +761,6 @@ export function AssignmentCard({
             </p>
           )}
 
-          {paidError && (
-            <p className={`text-xs ${paidUnknown ? 'text-lp-ink' : 'text-lp-danger'}`} role="alert">
-              {paidError}
-            </p>
-          )}
           <Button
             loading={paidBusy}
             disabled={
@@ -749,6 +779,11 @@ export function AssignmentCard({
           )}
           </>
           )}
+          {paidError && (
+            <p className={`text-xs ${paidUnknown ? 'text-lp-ink' : 'text-lp-danger'}`} role="alert">
+              {paidError}
+            </p>
+          )}
         </div>
       )}
 
@@ -766,11 +801,10 @@ export function AssignmentCard({
         <p className="text-xs text-lp-muted">Completed</p>
       )}
       {canPostSettleDispute && DisputeLink}
+      </div>
     </Card>
   )
 }
-
-const LIST_OLD_MS = 20_000
 
 const NO_ASSIGNMENTS = 'No assignments right now.'
 
@@ -809,8 +843,8 @@ export default function AssignmentsPage() {
   const { now } = useBeatHealth()
   const emptyText = emptyAssignmentsSentence(me, meFailed, meIsFresh(meUpdatedAt, now))
 
-  const listIsOld = assignments !== undefined && now - dataUpdatedAt > LIST_OLD_MS
   const assignmentsFailed = isError || fetchStatus === 'paused' || (assignments === undefined && errorUpdateCount > 0)
+  const listStale = useListStale(assignments !== undefined, dataUpdatedAt, assignmentsFailed)
 
   function refetch() {
     qc.invalidateQueries({ queryKey: ['assignments'] })
@@ -823,6 +857,7 @@ export default function AssignmentsPage() {
   return (
     <div className={`flex min-h-screen flex-col bg-lp-paper ${NAV_CLEARANCE_CLASS}`}>
       <AppHeader title="Assignments" />
+      <Announce text={announcement(assignments ?? [], listStale, clock())} testId="page-announce" />
       <main className="flex-1 px-[18px] pt-1">
         {isLoading && !assignmentsFailed && (
           <p className="py-8 text-center text-sm text-lp-muted">Loading assignments…</p>
@@ -847,7 +882,7 @@ export default function AssignmentsPage() {
                 key={a.order.id}
                 assignment={a}
                 onRefetch={refetch}
-                stale={assignmentsFailed || listIsOld}
+                stale={listStale}
               />
             ))}
           </div>

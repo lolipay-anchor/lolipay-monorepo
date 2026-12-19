@@ -880,6 +880,7 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
 
   it('FUNDED: shows the seller bank + Mark fiat paid, gated by the checkbox', async () => {
     const order = makeOrder({
+      refund_opens_at: nowSecs() + 3600,
       status: 'FUNDED',
       flow: 'WITHDRAW',
       payment_instructions: 'BCA 999 a/n Seller',
@@ -914,7 +915,7 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
     render(
       <TestProviders kit={fakeKit}>
         <AssignmentCard
-          assignment={{ order: makeOrder({ status: 'FUNDED', flow: 'WITHDRAW', usdc_amount: '100000000', platform_fee_bps: 30 }) }}
+          assignment={{ order: makeOrder({ refund_opens_at: nowSecs() + 3600, status: 'FUNDED', flow: 'WITHDRAW', usdc_amount: '100000000', platform_fee_bps: 30 }) }}
           onRefetch={vi.fn()}
         />
       </TestProviders>,
@@ -971,7 +972,7 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
     render(
       <TestProviders kit={fakeKit}>
         <AssignmentCard
-          assignment={{ order: makeOrder({ status: 'FUNDED', flow: 'WITHDRAW', payment_instructions_withheld: 'kyc_required' }) }}
+          assignment={{ order: makeOrder({ refund_opens_at: nowSecs() + 3600, status: 'FUNDED', flow: 'WITHDRAW', payment_instructions_withheld: 'kyc_required' }) }}
           onRefetch={vi.fn()}
         />
       </TestProviders>,
@@ -984,7 +985,7 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
     render(
       <TestProviders kit={fakeKit}>
         <AssignmentCard
-          assignment={{ order: makeOrder({ status: 'FUNDED', flow: 'WITHDRAW' }) }}
+          assignment={{ order: makeOrder({ refund_opens_at: nowSecs() + 3600, status: 'FUNDED', flow: 'WITHDRAW' }) }}
           onRefetch={vi.fn()}
         />
       </TestProviders>,
@@ -1047,6 +1048,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
     vi.mocked(apiClient.uploadProof).mockResolvedValue(makeOrder({ status: 'FUNDED', proof_url: '/uploads/x.jpg' }))
     const mockRefetch = vi.fn()
     const order = makeOrder({
+      refund_opens_at: nowSecs() + 3600,
       id: 'order-funded-1',
       status: 'FUNDED',
       flow: 'WITHDRAW',
@@ -1074,6 +1076,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
 
   it('WITHDRAW: still shows the seller bank details as text (no QR image)', async () => {
     const order = makeOrder({
+      refund_opens_at: nowSecs() + 3600,
       status: 'FUNDED',
       flow: 'WITHDRAW',
       payment_instructions: 'BCA 999 a/n Seller',
@@ -1089,7 +1092,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('rejects an oversized file client-side without calling uploadProof', () => {
-    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW' })
+    const order = makeOrder({ refund_opens_at: nowSecs() + 3600, payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW' })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1105,7 +1108,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('rejects an unsupported file type client-side', () => {
-    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW' })
+    const order = makeOrder({ refund_opens_at: nowSecs() + 3600, payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW' })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1121,7 +1124,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('shows the uploaded state and hides the file input once order.proof_url is set', () => {
-    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: '/uploads/existing.jpg' })
+    const order = makeOrder({ refund_opens_at: nowSecs() + 3600, payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: '/uploads/existing.jpg' })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1134,7 +1137,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('require_proof=true, no proof yet: Mark-paid stays disabled (even checked) and shows the hint', () => {
-    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
+    const order = makeOrder({ refund_opens_at: nowSecs() + 3600, payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1154,6 +1157,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
 
   it('require_proof=true, proof already uploaded: Mark-paid enables once checked', () => {
     const order = makeOrder({
+      refund_opens_at: nowSecs() + 3600,
       payment_instructions: 'BCA 999 a/n Seller',
       status: 'FUNDED',
       flow: 'WITHDRAW',
@@ -1178,7 +1182,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('require_proof=false: Mark-paid is never gated by proof, regardless of upload state', () => {
-    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
+    const order = makeOrder({ refund_opens_at: nowSecs() + 3600, payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1700,7 +1704,7 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
     </TestProviders>
   )
   const withdrawalToPay = () =>
-    makeOrder({ status: 'FUNDED', flow: 'WITHDRAW', payment_instructions: 'BCA 999 a/n Seller' })
+    makeOrder({ refund_opens_at: nowSecs() + 3600, status: 'FUNDED', flow: 'WITHDRAW', payment_instructions: 'BCA 999 a/n Seller' })
 
   async function lockAndReadAlert(tx: object) {
     vi.mocked(apiClient.getCreateTradeTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP })
@@ -1753,6 +1757,23 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
 
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NOT_CONFIRMED))
     expect(screen.getByRole('alert')).not.toHaveClass('text-lp-danger')
+  })
+
+  it('the unknown-outcome message of a Mark fiat paid is still there when the window ends and the card closes', async () => {
+    vi.mocked(apiClient.getMarkPaidTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP })
+    mockNetwork(async () => ({ status: 'NOT_FOUND' }))
+    const open = withdrawalToPay()
+    const view = render(card(open))
+
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark fiat paid — sign' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NOT_CONFIRMED))
+
+    view.rerender(card({ ...open, refund_opens_at: nowSecs() - 5 }))
+
+    expect(screen.queryByRole('button', { name: 'Mark fiat paid — sign' })).toBeNull()
+    expect(screen.queryByText('BCA 999 a/n Seller')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe(NOT_CONFIRMED)
   })
 
   it('a Mark fiat paid the coordinator refuses is a definite failure and stays red', async () => {
