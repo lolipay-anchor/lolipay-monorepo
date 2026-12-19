@@ -150,6 +150,12 @@ function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; mes
             : 'The signing window for this withdrawal has closed; it will expire on its own. Start a new one from your wallet when you are ready.',
       };
     }
+    if (order.status === 'CANCELLED' || order.status === 'EXPIRED') {
+      return {
+        message:
+          'This withdrawal was closed before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then check this page and your wallet before you start a new withdrawal. If the lock still reaches the network, the withdrawal opens again.',
+      };
+    }
     if (order.status === 'FIAT_PAID') {
       return {
         message:
@@ -182,10 +188,16 @@ function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; mes
             : 'The time to send the rupiah has passed. Do not send it now; anyone, including the provider, can now return the escrow to them.',
     };
   }
+  if (order.status === 'CANCELLED' || order.status === 'EXPIRED') {
+    return {
+      message:
+        'This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app. A deposit can open again in rare cases. Open its page again to check, and send rupiah only if it then shows you an account to pay.',
+    };
+  }
   if (order.status === 'REFUNDED') {
     return {
       message:
-        'This deposit closed without completing, and the escrow sent no USDC to you. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
+        'This deposit closed without completing, and the escrow sent no USDC to you. If you sent no rupiah, there is nothing to do. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
     };
   }
   return null;

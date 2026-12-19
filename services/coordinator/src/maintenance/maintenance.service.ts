@@ -11,6 +11,7 @@ import { Alert, AlertsService } from '../monitoring/alerts.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { verifyTradeMatchesOrder } from '../order/trade-binding';
 import { settlementFieldsFrom } from '../order/order-status.service';
+import { announceCancelled, cancelPreChainOrdersOfRefused } from '../lp/lp-stand-down';
 import { platformWalletRemedy } from '../config/platform-wallet-remedy';
 
 const STALE_ORDER_SWEEP_GRACE_MS = 60_000;
@@ -63,6 +64,24 @@ export class MaintenanceService {
     } finally {
       this.inFlight.delete(name);
     }
+  }
+
+  @Cron('*/10 * * * * *')
+  async sweepRefusedProviderOrders(): Promise<void> {
+    await this.once('sweepRefusedProviderOrders', () => this.run_sweepRefusedProviderOrders());
+  }
+
+  private async run_sweepRefusedProviderOrders(): Promise<void> {
+    let cancelled;
+    try {
+      cancelled = await this.prisma.$transaction((tx) => cancelPreChainOrdersOfRefused(tx));
+    } catch (err) {
+      this.log.error(
+        `sweepRefusedProviderOrders failed, will retry on the next tick: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return;
+    }
+    await announceCancelled(this.notifications, this.log, cancelled);
   }
 
   @Cron(CronExpression.EVERY_10_MINUTES)

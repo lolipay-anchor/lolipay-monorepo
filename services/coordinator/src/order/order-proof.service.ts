@@ -1,3 +1,4 @@
+import { providerStoodDown } from '../lp/lp-standing';
 import {
   Injectable,
   Logger,
@@ -175,7 +176,7 @@ export class OrderProofService {
     const orderIsDisputed = order.disputeAt != null;
     const isPartyLp =
       order.lp?.stellarAddress === callerAddress &&
-      (order.lp.status === 'APPROVED' || orderIsDisputed);
+      (orderIsDisputed || !(await providerStoodDown(this.prisma, order.lp.id)));
     const isAdmin = this.cfg.adminAddresses.includes(callerAddress);
     if (role === 'resolver') {
       await this.admitResolver(order, callerAddress, 'dispute evidence');

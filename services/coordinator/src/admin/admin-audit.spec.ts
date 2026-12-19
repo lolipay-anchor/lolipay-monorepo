@@ -11,6 +11,7 @@ const ADMIN_ADDR = 'GADMIN000000000000000000000000000000000000000000000000A';
 function makePrisma(lpRow: any) {
   const audits: any[] = [];
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     lp: {
       findUnique: jest.fn().mockResolvedValue(lpRow),
       update: jest.fn().mockImplementation(async ({ data }: any) => ({ ...lpRow, ...data })),
