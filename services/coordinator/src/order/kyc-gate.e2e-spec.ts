@@ -425,6 +425,48 @@ describe('a deposit cannot be opened by an identity the anchor has not verified'
     expect(withheld.body.payment_instructions_withheld).toBe('kyc_required');
   }, 30_000);
 
+  it('refuses to forget a customer whose order is funded and still open, so the provider keeps the bank details until the time has passed', async () => {
+    const kp = Keypair.random();
+    const jwt = await sessionToken(app, kp);
+    const userAddress = kp.publicKey();
+    await accept(userAddress);
+    const q = await request(app.getHttpServer())
+      .post('/quotes').set('Authorization', `Bearer ${jwt}`)
+      .send({ flow: 'WITHDRAW', rail: 'BANK', usdcAmount: '1000000000' })
+      .expect(201);
+    const created = await request(app.getHttpServer())
+      .post('/orders').set('Authorization', `Bearer ${jwt}`)
+      .send({ quoteId: q.body.quote_id, userPaymentMethod: 'BNI 111222333' })
+      .expect(201);
+    const orderId = created.body.order.id as string;
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    const stellar = app.get(StellarReadService) as any;
+    stellar.getTradeStatus = jest.fn(async () => onChainTradeFor(order, 'FUNDED'));
+    const lpJwt = await sessionToken(app, lpKp);
+    const shown = await request(app.getHttpServer())
+      .get(`/orders/${orderId}`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
+    expect(shown.body.payment_instructions).toBe('BNI 111222333');
+    expect(Number((await prisma.order.findUnique({ where: { id: orderId } }))!.confirmDeadline)).toBeGreaterThan(Math.floor(Date.now() / 1000));
+
+    const anchor = await anchorToken(app, kp);
+    const refused = await request(app.getHttpServer())
+      .delete(`/customer/${userAddress}`).set('Authorization', `Bearer ${anchor}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.statusCode).toBe(409);
+    expect(refused.body.error).toBe(refused.body.message);
+    expect(refused.body.message).toMatch(/^Nothing was deleted\. You have an open order/);
+
+    const kept = await request(app.getHttpServer())
+      .get(`/orders/${orderId}`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
+    expect(kept.body.payment_instructions).toBe('BNI 111222333');
+    expect(await prisma.kycVerification.count({ where: { customerRef: userAddress } })).toBe(1);
+
+    await prisma.order.update({ where: { id: orderId }, data: { confirmDeadline: 1n } });
+    await request(app.getHttpServer())
+      .delete(`/customer/${userAddress}`).set('Authorization', `Bearer ${anchor}`).expect(200);
+    expect(await prisma.kycVerification.count({ where: { customerRef: userAddress } })).toBe(0);
+  }, 30_000);
+
   it('says nothing about withholding on an order that simply is not funded yet', async () => {
     const { jwt, quoteId, userAddress } = await aDepositQuote();
     await accept(userAddress);
