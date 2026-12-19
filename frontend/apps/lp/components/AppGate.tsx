@@ -13,6 +13,8 @@ import { HeartbeatKeeper } from './HeartbeatKeeper'
 import { LoginScreen } from './LoginScreen'
 import { TrustlineNotice } from './TrustlineNotice'
 import { IdentityRow } from './IdentityRow'
+import { useCustomer } from '@/hooks/useCustomer'
+import { identityBadge } from '@/lib/identity'
 
 function ApplyForm({ onSuccess }: { onSuccess: () => void }) {
   const [contact, setContact] = React.useState('')
@@ -114,6 +116,8 @@ function PendingScreen({
   me: LpMe
   onRefresh: () => void
 }) {
+  const { data: customer } = useCustomer()
+  const badge = identityBadge(me, customer)
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-lp-paper px-6">
       <div className="w-full max-w-xs flex flex-col items-center gap-6">
@@ -124,12 +128,23 @@ function PendingScreen({
           Your application has been submitted and is being reviewed by the admin team.
         </p>
 
-        <ol className="w-full text-sm text-lp-muted space-y-1">
-          <li>1. The lolipay team reviews your application.</li>
-          <li>2. Once approved, stake at least the minimum USDC on the Stake tab.</li>
-          <li>3. Add a payment method on the Rails tab.</li>
-          <li>4. Go online on the Dashboard to start receiving orders.</li>
-        </ol>
+        {badge === 'Refused' ? (
+          <p data-testid="pending-refused" className="w-full text-sm font-semibold text-lp-danger">
+            Your identity check was refused, so orders are not sent to this provider wallet. Do not stake USDC for it.
+          </p>
+        ) : (
+          <ol className="w-full text-sm text-lp-muted space-y-1">
+            <li>
+              {badge === 'To do'
+                ? '1. Pass the identity check. You can start it below while you wait for the review.'
+                : '1. Pass the identity check.'}
+            </li>
+            <li>2. The lolipay team reviews your application.</li>
+            <li>3. Once approved, stake at least the minimum USDC on the Stake tab.</li>
+            <li>4. Add a bank payment method on the Rails tab.</li>
+            <li>5. Go online on the Dashboard and keep this app open in a browser tab.</li>
+          </ol>
+        )}
 
         <div className="w-full bg-lp-surface border border-lp-line rounded-lp-card p-4 text-sm space-y-2">
           <p>

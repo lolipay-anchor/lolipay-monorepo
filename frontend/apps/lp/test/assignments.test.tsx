@@ -1259,9 +1259,8 @@ describe('AssignmentsPage — full page', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/No assignments yet/i)).toBeTruthy()
+      expect(screen.getByText(/No assignments right now/i)).toBeTruthy()
     })
-    expect(screen.getByText(/stake the minimum, add a payment method for your rail, and go online/i)).toBeTruthy()
   })
 
   it('renders assignment cards when data is available', async () => {
@@ -1292,7 +1291,7 @@ describe('AssignmentsPage — full page', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
-      expect(screen.getByText(/Failed to load assignments/i)).toBeTruthy()
+      expect(screen.getByText(/Assignments could not be loaded\. This page tries again by itself\./)).toBeTruthy()
     })
   })
 })

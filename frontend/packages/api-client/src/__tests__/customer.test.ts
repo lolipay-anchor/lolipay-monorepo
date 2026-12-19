@@ -42,4 +42,21 @@ describe('splitProviderLink', () => {
     expect(splitProviderLink('no link here')).toEqual(['no link here', null, ''])
     expect(splitProviderLink('go to http://evil.example/')).toEqual(['go to http://evil.example/', null, ''])
   })
+
+  it.each([
+    'https://verify.didit.me@evil.example/x',
+    'https://user:pw@verify.didit.me/x',
+    'https://verify.didit.me.evil.example/x',
+    'https://evil.example/verify.didit.me',
+    'https://sub.verify.didit.me/x',
+    'https://verify.didit.me:8443/x',
+    'https://example.com/s/1',
+  ])('refuses %s as a link', (url) => {
+    const message = `complete it at ${url}; if expired`
+    expect(splitProviderLink(message)).toEqual([message, null, ''])
+  })
+
+  it('accepts the Didit host over https with a path and a query', () => {
+    expect(splitProviderLink('at https://verify.didit.me/u/abc?x=1; later')[1]).toBe('https://verify.didit.me/u/abc?x=1')
+  })
 })

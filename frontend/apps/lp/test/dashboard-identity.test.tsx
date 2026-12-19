@@ -54,4 +54,16 @@ describe('the dashboard puts the identity row in the list and the reason under t
       'Orders are not sent to you until your identity check passes. Finish it in the list below.',
     )
   })
+
+  it('an offline provider sees no reason line', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(provider({ online: false, identityAccepted: false }))
+    render(
+      <TestProviders kit={fakeKit}>
+        <DashboardPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByTestId('availability-state').textContent).toBe('Offline'))
+    await waitFor(() => expect(screen.getByTestId('identity-badge').textContent).toBe('To do'))
+    expect(screen.queryByTestId('not-receiving-reason')).toBeNull()
+  })
 })

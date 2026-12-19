@@ -112,7 +112,7 @@ describe('the dashboard shows the three prerequisites with honest ticks', () => 
     expect(tick('heartbeat')).toBe('true')
   })
 
-  it('keeps the tick while the check-in is failing, as long as the platform still counts this provider matchable — the heartbeat is an observation, not a gate (ADR 0053)', () => {
+  it('keeps the tick while the check-in is failing, as long as the platform read that says matchable is fresh (ADR 0062 reversed ADR 0053 for a read older than 120 s)', () => {
     queryClient.setQueryData(['lpBeatFailingSince'], T0 - 2_700_000)
     mount(provider({ matchable: true }), ready)
     expect(screen.getByText('check-in failing for 45 min')).toBeTruthy()

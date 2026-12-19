@@ -4,7 +4,8 @@ import type { CustomerRecord, KycFieldDescriptor, LpMe } from '@lolipay/api-clie
 import { splitProviderLink } from '@lolipay/api-client'
 import { StatusPill } from '@lolipay/ui'
 import { useCustomer, useSubmitCustomer } from '@/hooks/useCustomer'
-import { identityBadge } from '@/lib/identity'
+import { useQueryClient } from '@tanstack/react-query'
+import { acceptedAwaitingServer, explainIdentityRefusal, identityBadge } from '@/lib/identity'
 import { networkPassphrase } from '@/lib/trustline'
 
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015'
@@ -13,7 +14,9 @@ const TESTNET_NOTE =
   "On testnet this check runs in Didit's test mode, which returns a test result and does not confirm a real document."
 const ELSEWHERE =
   'If you already passed a check somewhere else and this still says To do, that check does not count for this provider wallet. Do the check again from this app.'
-const LOAD_FAILED = 'The status of your identity check could not be loaded.'
+const LOAD_FAILED = 'The status of your identity check could not be loaded. Reload this page to try again.'
+const ACCEPTED_WAIT =
+  'Your identity check has passed. This page is waiting for the server to confirm that it counts for this provider wallet, and updates by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
 
 function Sentence({ message }: { message: string }) {
   const [before, url, after] = splitProviderLink(message)
@@ -71,7 +74,7 @@ function IdentityForm({
       ))}
       {submit.isError && (
         <p role="alert" data-testid="identity-refusal" className="text-xs text-lp-danger">
-          {(submit.error as Error).message}
+          {explainIdentityRefusal((submit.error as Error).message)}
         </p>
       )}
       <button
@@ -85,21 +88,26 @@ function IdentityForm({
   )
 }
 
-function messageOf(customer: CustomerRecord | undefined): string | undefined {
-  return customer?.message
-}
-
 export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAccepted'>; as?: 'li' | 'div' }) {
+  const qc = useQueryClient()
   const { data: customer, isError } = useCustomer()
   const badge = identityBadge(me, customer)
   const done = badge === 'Done'
-  const message = done ? undefined : messageOf(customer)
+  const waiting = acceptedAwaitingServer(me, customer)
+  const message = done ? undefined : waiting ? ACCEPTED_WAIT : customer?.message
   const [submitted, setSubmitted] = React.useState(false)
   const messageRef = React.useRef<HTMLParagraphElement>(null)
 
   React.useEffect(() => {
-    if (submitted && message) messageRef.current?.focus()
+    if (submitted && message) {
+      messageRef.current?.focus()
+      setSubmitted(false)
+    }
   }, [submitted, message])
+
+  React.useEffect(() => {
+    if (waiting) qc.invalidateQueries({ queryKey: ['lpMe'] })
+  }, [waiting, qc])
 
   const showForm = !done && badge === 'To do' && customer?.fields !== undefined
   const ok = done ? true : badge === 'Unknown' ? null : false
@@ -121,7 +129,7 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
         </StatusPill>
       </div>
 
-      {isError && (
+      {isError && !customer && !done && (
         <p role="alert" className="text-xs text-lp-danger">
           {LOAD_FAILED}
         </p>
@@ -133,7 +141,6 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
             ref={messageRef}
             tabIndex={-1}
             data-testid="identity-message"
-            aria-live="polite"
             className="text-xs leading-[1.45] text-lp-ink-soft outline-none"
           >
             <Sentence message={message} />

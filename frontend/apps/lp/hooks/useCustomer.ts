@@ -12,7 +12,8 @@ export function useCustomer() {
     queryFn: () => getCustomer(client),
     staleTime: 30_000,
     refetchOnWindowFocus: true,
-    refetchInterval: (q) => (q.state.data?.status === 'PROCESSING' ? 10_000 : false),
+    refetchInterval: (q) =>
+      q.state.status === 'error' || q.state.data?.status === 'PROCESSING' ? 10_000 : false,
   })
 }
 

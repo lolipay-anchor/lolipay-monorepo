@@ -141,10 +141,11 @@ describe('AppGate (LP)', () => {
     expect(screen.getByText('https://example.com/proof')).toBeTruthy()
     expect(screen.getByText(/Refresh/i)).toBeTruthy()
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '1. The lolipay team reviews your application.',
-      '2. Once approved, stake at least the minimum USDC on the Stake tab.',
-      '3. Add a payment method on the Rails tab.',
-      '4. Go online on the Dashboard to start receiving orders.',
+      '1. Pass the identity check.',
+      '2. The lolipay team reviews your application.',
+      '3. Once approved, stake at least the minimum USDC on the Stake tab.',
+      '4. Add a bank payment method on the Rails tab.',
+      '5. Go online on the Dashboard and keep this app open in a browser tab.',
     ])
 
     expect(screen.queryByTestId('lp-shell')).toBeNull()
