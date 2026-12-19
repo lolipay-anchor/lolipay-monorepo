@@ -365,4 +365,15 @@ describe('the withdrawal signing claims follow the page script', () => {
 
     expect(text).toContain('A withdrawal in dispute has the same status')
   })
+
+  it('tells an integrator what PUT /customer takes, refuses and answers for an id', async () => {
+    const text = await read()
+
+    expect(text).toContain('PUT /customer accepts the text fields that GET /customer names, as JSON, a URL-encoded form or multipart')
+    expect(text).toContain('It takes no files: a request that carries one is refused')
+    expect(text).toContain('You can leave out account and memo, because your token already names the customer. If you send account, send the G address, also when your token is for an M address. Send memo only when your token carries a separate memo, and send the same one. Anything else is refused.')
+    expect(text).toContain('If you send an id, send the one this anchor returned for this customer. The id of another customer answers 404.')
+    expect(text).not.toContain('must match the ones your token speaks for')
+    expect(text).not.toContain('PUT /customer accepts the fields it names')
+  })
 })
