@@ -4,6 +4,7 @@ import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import { platformWalletRemedy } from './platform-wallet-remedy';
 import { RPC_TIMEOUT_MS } from '../stellar/stellar-read.service';
 import { readRpcPassphrase } from './rpc-network';
+import { redactSecretSeeds } from '../order/payment-destination';
 
 export const BOOT_CHAIN_READ_MS = 2 * RPC_TIMEOUT_MS + 1000;
 import { PrismaService } from '../prisma/prisma.service';
@@ -168,7 +169,7 @@ export class ConfigBootService implements OnModuleInit {
     try {
       chain = await withRpcTimeout(this.stellar.readEscrowPlatformDefaults(this.cfg.escrowContractId), 'escrow get_config', BOOT_CHAIN_READ_MS);
     } catch (err) {
-      this.log.warn(`the escrow contract defaults could not be read at boot, so Config.platformFeeBps and platformWallet are unchecked against them until the drift tick runs: ${String(err)}`);
+      this.log.warn(`the escrow contract defaults could not be read at boot, so Config.platformFeeBps and platformWallet are unchecked against them until the drift tick runs: ${redactSecretSeeds(String(err))}`);
     }
     if (chain && chain.platformFeeBps !== row.platformFeeBps) {
       this.log.warn(

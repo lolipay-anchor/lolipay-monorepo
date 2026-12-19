@@ -134,6 +134,14 @@ describe('ObjectStorageService', () => {
       expect(message).toContain('MINIO_BUCKET');
     });
 
+    it('replaces values holding regex characters and different case, which are not seed-shaped', async () => {
+      const BUCKET = 'Bkt+(a.b)[x]';
+      const HOST = 'Ho/st+one.example';
+      mockBucketExists.mockRejectedValue(new Error(`no ${BUCKET.toLowerCase()} at ${HOST.toUpperCase()}`));
+      const message = ((await new ObjectStorageService(makeCfg({ minioBucket: BUCKET, minioEndpoint: HOST })).ensureBucket().catch((e: unknown) => e)) as Error).message;
+      expect(message).toBe('no MINIO_BUCKET at MINIO_ENDPOINT');
+    });
+
     it('removes anything shaped like a secret seed from the failure, in either case', async () => {
       const SEED = `S${'D'.repeat(55)}`;
       mockBucketExists.mockRejectedValue(new Error(`bad ${SEED} and ${SEED.toLowerCase()}`));
