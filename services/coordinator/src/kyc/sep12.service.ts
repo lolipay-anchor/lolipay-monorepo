@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { IDENTITY_REFUSED_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
 import { awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS } from './screening-requirement';
 import { PrismaService } from '../prisma/prisma.service';
@@ -15,6 +15,7 @@ import {
   REQUIRED_KYC_FIELDS,
 } from './kyc-provider';
 import { isStorableEmailAddress } from './email-address';
+import { openOrderRefusalSentence } from './open-order-refusal';
 
 export function stillInFlight(
   row: { status: string; providerRef: string | null; updatedAt: Date | null } | null | undefined,
@@ -244,34 +245,51 @@ export class Sep12Service {
 
   async forget(customerRef: string): Promise<number> {
     const person = await this.people.lookupPerson(customerRef);
-    const scope = person ? [{ customerRef }, { personId: person.id }] : [{ customerRef }];
-    const { count } = await this.prisma.kycVerification.deleteMany({
-      where: { OR: scope, status: { not: 'REJECTED' } },
-    });
-    if (!person) {
+    const personId =
+      person?.id ??
+      (await this.prisma.kycVerification.findUnique({ where: { customerRef }, select: { personId: true } }))?.personId;
+    if (!personId) {
+      const { count } = await this.prisma.kycVerification.deleteMany({
+        where: { customerRef, status: { not: 'REJECTED' } },
+      });
       if (count > 0) return count;
       const standing = await this.prisma.kycVerification.findUnique({ where: { customerRef } });
       return standing ? 1 : 0;
     }
 
-    const redacted = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${person.id}))`;
+    const scope = person ? [{ customerRef }, { personId }] : [{ customerRef }];
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${personId}))`;
+      const open = await tx.order.findFirst({
+        where: { personId, status: 'FUNDED', confirmDeadline: { gte: BigInt(Math.floor(Date.now() / 1000)) } },
+        orderBy: { confirmDeadline: 'desc' },
+        select: { confirmDeadline: true },
+      });
+      if (open) {
+        const sentence = openOrderRefusalSentence(open.confirmDeadline);
+        throw new ConflictException({ statusCode: 409, error: sentence, message: sentence });
+      }
+      const { count } = await tx.kycVerification.deleteMany({
+        where: { OR: scope, status: { not: 'REJECTED' } },
+      });
+      if (!person) return count > 0 ? count : 1;
       const cleared = await tx.person.updateMany({
-        where: { id: person.id, email: { not: null } },
+        where: { id: personId, email: { not: null } },
         data: { email: null },
       });
       const refusals = await tx.kycVerification.findMany({
-        where: { status: 'REJECTED', OR: [{ customerRef }, { personId: person.id }] },
+        where: { status: 'REJECTED', OR: [{ customerRef }, { personId }] },
         select: { customerRef: true },
       });
-      if (refusals.length === 0) return cleared.count;
-      await tx.kycVerification.updateMany({
-        where: { customerRef: { in: refusals.map((r) => r.customerRef) } },
-        data: { rejectionReason: null, screenedAt: null, verifiedAt: null, verificationUrl: null, providerRef: null, environment: null },
-      });
-      return cleared.count + 1;
+      if (refusals.length > 0) {
+        await tx.kycVerification.updateMany({
+          where: { customerRef: { in: refusals.map((r) => r.customerRef) } },
+          data: { rejectionReason: null, screenedAt: null, verifiedAt: null, verificationUrl: null, providerRef: null, environment: null },
+        });
+      }
+      const redacted = refusals.length > 0 ? cleared.count + 1 : cleared.count;
+      return count > 0 ? count : redacted;
     });
-    return count > 0 ? count : redacted;
   }
 
   async put(customerRef: string, fields: Record<string, string>) {

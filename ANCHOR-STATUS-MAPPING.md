@@ -348,7 +348,9 @@ Stated plainly, because a specification that only lists strengths is not one.
 - **Identity is bound to a verified person, not to a Stellar address**, and one verification
   authorises the accounts this anchor currently accepts for that person. Two carve-outs: an erasure
   request removes non-refused verifications but a **refused** one is redacted and retained, and
-  continues to refuse resubmission; and while SEP-12 records are keyed by the memo-inclusive customer
+  continues to refuse resubmission (the request itself is answered with a 409, and removes nothing,
+  while the person has an order in `FUNDED` whose confirm deadline has not passed; an order in any
+  other status does not stop it); and while SEP-12 records are keyed by the memo-inclusive customer
   reference, the **person who is authorised to trade** is resolved with the memo stripped — so a
   custodial wallet's per-user memos collapse to one authorising identity. That is a deliberate
   deviation from SEP-12's shared-account model and is stated here rather than discovered.

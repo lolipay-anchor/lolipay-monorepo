@@ -380,3 +380,15 @@ describe('the withdrawal signing claims follow the page script', () => {
     expect(text).not.toContain('PUT /customer accepts the fields it names')
   })
 })
+
+describe('what the page says DELETE /customer does while the person has an open order', () => {
+  const DELETE_TEXT =
+    "DELETE /customer/:account removes the verification this anchor holds for that person and clears the contact detail stored with it. It does not remove everything. The person's orders stay, with the payout account given for them. If an identity was refused, the anchor keeps that fact and clears its details. Records held by the identity provider are not deleted by this request. The request is refused with a 409, and nothing is removed, while the person has an order with USDC locked in escrow that is not yet marked as paid on chain and whose time limit has not passed. Once the order is marked as paid on chain, or is in dispute, it no longer stops the request. The message gives the time after which you can send the request again. Show it to the person as it is, and send the request again yourself, because the anchor does not do it later."
+
+  it('states the 409 and tells the developer to send the request again', async () => {
+    const { container } = render(await AnchorPage())
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).toContain(DELETE_TEXT)
+    expect(text).not.toContain('One thing it does not remove: a refusal.')
+  })
+})

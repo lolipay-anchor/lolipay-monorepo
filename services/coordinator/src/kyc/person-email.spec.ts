@@ -17,6 +17,7 @@ function make(opts: { refused?: boolean; personEmail?: string | null } = {}) {
       upsert: jest.fn(async () => ({})),
       create: jest.fn(async () => ({})),
     },
+    order: { findFirst: jest.fn(async () => null) },
     lp: {
       updateMany: jest.fn(async () => {
         throw new Error('forget() touched the Lp table; Lp.alertEmail is the provider\'s own channel and a SEP-12 erasure must never reach it');
