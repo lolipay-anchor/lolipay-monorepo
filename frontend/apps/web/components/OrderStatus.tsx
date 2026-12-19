@@ -77,9 +77,14 @@ function useElapsed(deadlineMs: number | null): boolean {
   React.useEffect(() => {
     setElapsed(false)
     if (deadlineMs == null) return
-    const msLeft = deadlineMs - Date.now()
-    if (msLeft <= 0) return
-    const timer = setTimeout(() => setElapsed(true), msLeft)
+    if (deadlineMs - Date.now() <= 0) return
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const msLeft = deadlineMs - Date.now()
+      if (msLeft <= 0) setElapsed(true)
+      else timer = setTimeout(tick, msLeft)
+    }
+    tick()
     return () => clearTimeout(timer)
   }, [deadlineMs])
   return elapsed
