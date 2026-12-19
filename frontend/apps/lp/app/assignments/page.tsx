@@ -738,10 +738,8 @@ export function AssignmentCard({
 const NO_ASSIGNMENTS = 'No assignments right now.'
 
 function emptyAssignmentsSentence(me: LpMe | null | undefined, meFailed: boolean, meFresh: boolean): string {
-  if (meFailed || (me && !meFresh)) {
-    return `${NO_ASSIGNMENTS} This page could not check whether orders can be sent to you.`
-  }
-  if (!me) return NO_ASSIGNMENTS
+  if (meFailed) return `${NO_ASSIGNMENTS} This page could not check whether orders can be sent to you.`
+  if (!me || !meFresh) return NO_ASSIGNMENTS
   if (me.matchable) {
     return `${NO_ASSIGNMENTS} New ones appear here by themselves. The Dashboard shows whether anything is still missing.`
   }
@@ -756,6 +754,7 @@ export default function AssignmentsPage() {
     isLoading,
     isError,
     errorUpdateCount,
+    fetchStatus,
   } = useQuery({
     queryKey: ['assignments'],
     queryFn: () => getAssignments(client),
@@ -772,7 +771,7 @@ export default function AssignmentsPage() {
   const { now } = useBeatHealth()
   const emptyText = emptyAssignmentsSentence(me, meFailed, meIsFresh(meUpdatedAt, now))
 
-  const assignmentsFailed = isError || (assignments === undefined && errorUpdateCount > 0)
+  const assignmentsFailed = isError || fetchStatus === 'paused' || (assignments === undefined && errorUpdateCount > 0)
 
   function refetch() {
     qc.invalidateQueries({ queryKey: ['assignments'] })
