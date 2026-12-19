@@ -245,7 +245,7 @@ export function OrderStatus({ id, submitFn }: Props) {
         {!lpPaysFiat && !isTerminal(order.status) && <TrustlineNotice />}
 
         {}
-        {cd && (
+        {cd && !(cd.expired && cannotRefresh) && (
           <div className="flex items-center justify-between rounded-lp-card border border-lp-line bg-lp-surface px-4 py-[14px]">
             <span className="text-[13px] text-lp-muted">{cd.label}</span>
             {cd.expired ? (
@@ -481,7 +481,9 @@ export function OrderStatus({ id, submitFn }: Props) {
           ) : (
             <div className="flex flex-col gap-1.5 rounded-lp-card border border-lp-line bg-lp-surface p-4">
               <p className="text-center text-[13px] text-lp-muted">
-                {`Your USDC is locked. The provider has not marked ${formatIDR(fiatAmount)} as sent to your bank yet. If that does not happen ${
+                {cd?.expired
+                  ? `When this page last refreshed, the provider had not marked ${formatIDR(fiatAmount)} as sent to your bank. They had until ${formatDeadline(refundOpensAtMs!)}. If they marked it in time, this page asks you to confirm once it refreshes. Do that only after the rupiah has arrived. If they did not, your USDC can go back to your wallet, or may already be there.`
+                  : `Your USDC is locked. The provider has not marked ${formatIDR(fiatAmount)} as sent to your bank yet. If that does not happen ${
                   refundOpensAtMs !== null && Number.isFinite(refundOpensAtMs)
                     ? `by ${formatDeadline(refundOpensAtMs)}`
                     : 'in time'

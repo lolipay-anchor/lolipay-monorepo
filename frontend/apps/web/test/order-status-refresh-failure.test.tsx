@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { makeFakeSocket } from './realtime-helpers'
 import { queryClient } from '@/app/providers'
+import { formatIDR } from '@/lib/money'
 import type { Order } from '@lolipay/api-client'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
@@ -289,6 +290,33 @@ describe('OrderStatus: a failed refresh', () => {
       pollAgain()
       await screen.findByTestId('refresh-failed')
       expect(screen.queryByText('The merchant did not confirm your payout in time.')).toBeNull()
+      expect(screen.queryByText("Merchant's time is up")).toBeNull()
+      expect(screen.queryByText('Refund open')).toBeNull()
+      const until = new Date((NOW - 60 + 1) * 1000).toLocaleString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+      expect(
+        screen.getByText(
+          `When this page last refreshed, the provider had not marked ${formatIDR(1600000)} as sent to your bank. They had until ${until}. If they marked it in time, this page asks you to confirm once it refreshes. Do that only after the rupiah has arrived. If they did not, your USDC can go back to your wallet, or may already be there.`,
+        ),
+      ).toBeTruthy()
+    })
+
+    it('a withdrawal whose time is not over keeps today sentence and card when the page cannot refresh', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...ORDER, status: 'FUNDED' } as Order)
+      mount()
+      await screen.findByText(/Your USDC is locked\. The provider has not marked/)
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      pollAgain()
+      await screen.findByTestId('refresh-failed')
+      expect(screen.getByText(/Your USDC is locked\. The provider has not marked/)).toBeTruthy()
+      expect(screen.queryByText(/When this page last refreshed/)).toBeNull()
+      expect(screen.getByText('Merchant pays within')).toBeTruthy()
     })
   })
 })
