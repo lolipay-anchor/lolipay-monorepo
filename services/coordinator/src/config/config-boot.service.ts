@@ -140,9 +140,9 @@ export class ConfigBootService implements OnModuleInit {
       );
     }
 
-    if (!this.cfg.usdcAssetCode) {
+    if (!/^[A-Za-z0-9]{1,12}$/.test(this.cfg.usdcAssetCode ?? '')) {
       throw new Error(
-        'refusing to start: USDC_ASSET_CODE is empty, so the coordinator does not know which asset the escrow settles in',
+        'refusing to start: USDC_ASSET_CODE must be one to twelve letters or digits, because it is published and names the asset the escrow settles in',
       );
     }
     if (!/^G[A-Z2-7]{55}$/.test(this.cfg.usdcAssetIssuer)) {

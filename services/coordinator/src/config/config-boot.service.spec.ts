@@ -321,11 +321,38 @@ describe('the asset code never reaches the refusal about the issuer', () => {
   it('names USDC_ASSET_ISSUER only', async () => {
     const SEED = `S${'B'.repeat(55)}`;
     const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
-    const err = await new ConfigBootService(prisma, makeCfg({ usdcAssetCode: SEED, usdcAssetIssuer: 'bad' }), makeStellar())
+    const err = await new ConfigBootService(prisma, makeCfg({ usdcAssetCode: 'USDC', usdcAssetIssuer: 'bad' }), makeStellar())
       .onModuleInit()
       .catch((e: unknown) => e as Error);
     expect((err as Error).message).toContain('USDC_ASSET_ISSUER');
     expect((err as Error).message).not.toContain(SEED);
+  });
+});
+
+describe('USDC_ASSET_CODE is one to twelve letters or digits, because /sep24/info publishes it', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const boot = (code: string) => {
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    return new ConfigBootService(prisma, makeCfg({ usdcAssetCode: code }), makeStellar()).onModuleInit();
+  };
+
+  it.each([
+    ['a bare seed', SEED],
+    ['a seed with a space', `${SEED} x`],
+    ['a seed with a line break', `${SEED}\nx`],
+    ['a seed inside a url', `https://x.test/${SEED}`],
+    ['an empty value', ''],
+    ['thirteen characters', 'ABCDEFGHIJKLM'],
+    ['a code with a dash', 'US-DC'],
+  ])('refuses %s and names only the setting', async (_n, code) => {
+    const err = (await boot(code).catch((e: unknown) => e)) as Error;
+    expect(err.message).toMatch(/refusing to start: USDC_ASSET_CODE/);
+    expect(err.message).not.toContain(SEED);
+    expect(err.message).not.toContain(code || '\u0000');
+  });
+
+  it.each(['USDC', 'a', 'ABCDEFGHIJKL', 'usdc1'])('admits %s', async (code) => {
+    await expect(boot(code)).resolves.toBeUndefined();
   });
 });
 
