@@ -229,13 +229,40 @@ describe('a receipt without a typed payment time is stamped with the server time
 })
 
 describe('a page paused while a request was in flight does not move the clock', () => {
-  it('a round trip over ten seconds, or a receive before the send, keeps the last offset', () => {
+  it('a round trip over ten seconds keeps the last offset while it is inside the limits, and a receive before the send keeps it always', () => {
     serverIs(-600_000)
     const before = clockOffsetMs()
     const now = Date.now()
-    noteServerTime(new Date(now).toUTCString(), now - 11_000, now)
+    noteServerTime(new Date(now - 605_000).toUTCString(), now - 11_000, now)
     expect(clockOffsetMs()).toBe(before)
     noteServerTime(new Date(now).toUTCString(), now, now - 1)
+    expect(clockOffsetMs()).toBe(before)
+  })
+  it('a slow answer moves an offset that lies outside its limits to the nearest limit', () => {
+    serverIs(-1_800_000)
+    const now = Date.now()
+    noteServerTime(new Date(now - 600_000).toUTCString(), now - 11_000, now)
+    expect(clockOffsetMs()).toBeGreaterThanOrEqual(-600_000 - 1000)
+    expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 11_000 + 1000)
+  })
+  it('a slow answer also lowers an offset above its upper limit', () => {
+    serverIs(1_800_000)
+    const now = Date.now()
+    noteServerTime(new Date(now - 600_000).toUTCString(), now - 11_000, now)
+    expect(clockOffsetMs()).toBeGreaterThanOrEqual(-600_000 - 1000)
+    expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 11_000 + 1000)
+  })
+  it('a clamp that ends under a minute counts as none, like a fast answer', () => {
+    serverIs(-1_800_000)
+    const now = Date.now()
+    noteServerTime(new Date(now).toUTCString(), now - 11_000, now)
+    expect(clockOffsetMs()).toBe(0)
+  })
+  it('a slow answer with an unparseable Date changes nothing', () => {
+    serverIs(-600_000)
+    const before = clockOffsetMs()
+    const now = Date.now()
+    noteServerTime('not a date', now - 11_000, now)
     expect(clockOffsetMs()).toBe(before)
   })
   it('a round trip of ten seconds is still used', () => {
@@ -364,6 +391,49 @@ describe('the same cases on the real assignments page', () => {
     })
     await poll()
     await waitFor(() => expect(screen.queryByTestId('stale-order-warning')).toBeNull())
+  })
+})
+
+describe('a slow answer still corrects an offset it proves wrong, on the page', () => {
+  type Note = (date: string | null, sent: number, received: number) => void
+  const slowAnswer = (list: Order[], deltaMs: number) => async (_c: unknown, cb?: Note) => {
+    const now = Date.now()
+    cb?.(new Date(now + deltaMs).toUTCString(), now - 11_000, now)
+    return list.map((o) => ({ order: o }))
+  }
+  const page = () =>
+    render(
+      <TestProviders kit={fakeKit}>
+        <AssignmentsPage />
+      </TestProviders>,
+    )
+
+  it('M-2 repaired clock: a phone that was 30 minutes fast and is now right does not show the account five minutes after the end', async () => {
+    serverIs(-1_800_000)
+    const o = order({ refund_opens_at: nowSecs() - 300 })
+    vi.mocked(apiClient.getAssignments).mockImplementation(slowAnswer([o], 0) as never)
+    page()
+    await screen.findByTestId('closed-heading')
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    expect(clockOffsetMs()).toBe(0)
+  })
+
+  it('M-2 repaired clock the other way: a phone that was 30 minutes slow and is now right gets its mark-paid back', async () => {
+    serverIs(1_800_000)
+    const o = order({ refund_opens_at: nowSecs() + 1200 })
+    vi.mocked(apiClient.getAssignments).mockImplementation(slowAnswer([o], 0) as never)
+    page()
+    await screen.findByRole('button', MARK)
+    expect(clockOffsetMs()).toBe(0)
+  })
+
+  it('M-2 slow phone that never had a fast answer: 30 minutes slow, five minutes after the end, no account', async () => {
+    const o = order({ refund_opens_at: nowSecs() + 1800 - 300 })
+    vi.mocked(apiClient.getAssignments).mockImplementation(slowAnswer([o], 1_800_000) as never)
+    page()
+    await screen.findByTestId('closed-heading')
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    expect(clockOffsetMs()).toBeGreaterThan(1_790_000)
   })
 })
 

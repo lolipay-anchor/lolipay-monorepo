@@ -15,12 +15,15 @@ export const resetClock = () => {
 const LONGEST_TRIP_MS = 10_000
 
 export function noteServerTime(date: string | null, sentAt: number, receivedAt: number) {
-  if (receivedAt < sentAt || receivedAt - sentAt > LONGEST_TRIP_MS) return
+  if (receivedAt < sentAt) return
+  const slow = receivedAt - sentAt > LONGEST_TRIP_MS
   const parsed = date ? Date.parse(date) : NaN
   if (!Number.isFinite(parsed)) {
-    offsetMs = 0
+    if (!slow) offsetMs = 0
     return
   }
-  const difference = parsed + 500 - (sentAt + receivedAt) / 2
-  offsetMs = Math.abs(difference) < ONE_MINUTE_MS ? 0 : difference
+  const next = slow
+    ? Math.min(Math.max(offsetMs, parsed - receivedAt), parsed + 1000 - sentAt)
+    : parsed + 500 - (sentAt + receivedAt) / 2
+  offsetMs = Math.abs(next) < ONE_MINUTE_MS ? 0 : next
 }
