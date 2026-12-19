@@ -66,6 +66,7 @@ export const MONITORING_ALERT_SCOPE = [
   'didit_sanctions_match',
   'didit_unscreened_acceptances_last_day',
   'didit_provider_unreachable',
+  'didit_foreign_link',
   'didit_deliveries_unauthenticated',
   'didit_budget_exhausted',
   'attestation_failed',
@@ -613,6 +614,19 @@ export class MonitoringService {
         text:
           `${refusals.overBudget} customers were turned away because ${refusals.budgetReason}. ` +
           `This is the ceiling this anchor was configured with, not a provider failure.`,
+      });
+    }
+
+    if (refusals.foreignLinks > 0) {
+      const n = refusals.foreignLinks;
+      alerts.push({
+        key: 'didit_foreign_link',
+        fingerprint: `${10 ** Math.floor(Math.log10(n))}+`,
+        urgency: 'urgent',
+        text:
+          `${n >= OUT_OF_SESSION_CAP ? `${n} or more` : n} ${n === 1 ? 'verification' : 'verifications'} opened in the last 24 hours ` +
+          `returned a link that is not on verify.didit.me. The sessions exist, but no customer is shown that link, so none of them can finish. ` +
+          `Check whether Didit has moved its verification pages before anyone else starts one.`,
       });
     }
 

@@ -182,9 +182,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     }
 
     this.refusals.providerAnswered();
-    if (!providerPageOrNull(String(session.url))) {
-      this.refusals.providerFailed('identity verification returned a link that is not the provider\'s own page, so no customer is shown it');
-    }
+    if (!providerPageOrNull(String(session.url))) this.refusals.foreignProviderLink();
     return {
       status: 'PROCESSING',
       providerRef: String(session.session_id),
