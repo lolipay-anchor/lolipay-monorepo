@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { ApiClient } from '../http'
+import { ApiClient, ApiError } from '../http'
 import { getCustomer, putCustomer } from '../endpoints'
-import { splitProviderLink } from '../kyc'
+import { splitProviderLink, isTooManyAttempts } from '../kyc'
 
 function makeClient() {
   const fetchMock = vi.fn()
@@ -60,5 +60,14 @@ describe('splitProviderLink', () => {
 
   it('accepts the Didit host over https with a path and a query', () => {
     expect(splitProviderLink('at https://verify.didit.me/u/abc?x=1; later')[1]).toBe('https://verify.didit.me/u/abc?x=1')
+  })
+})
+
+describe('isTooManyAttempts', () => {
+  it('is true only for an error carrying status 429', () => {
+    expect(isTooManyAttempts(new ApiError(429, 'x'))).toBe(true)
+    expect(isTooManyAttempts(new ApiError(500, 'x'))).toBe(false)
+    expect(isTooManyAttempts(new Error('429'))).toBe(false)
+    expect(isTooManyAttempts(null)).toBe(false)
   })
 })

@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { ApiError } from '@lolipay/api-client'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders } from './helpers'
 import { queryClient } from '@/app/providers'
@@ -279,6 +280,21 @@ describe('the provider app shows the identity check as a row with an honest badg
     })
     await waitFor(() => expect(screen.getByTestId('identity-message').textContent).toContain('complete it at'))
     expect(document.activeElement).toBe(other)
+  })
+
+  it('says plainly that too many attempts came from the connection on a 429', async () => {
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'GET') return NOT_STARTED
+      throw new ApiError(429, 'ThrottlerException: Too Many Requests')
+    })
+    mount({ identityAccepted: false })
+    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    expect((await screen.findByTestId('identity-refusal')).textContent).toBe(
+      'Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.',
+    )
   })
 
   it('hides a raw transport error behind a plain sentence', async () => {

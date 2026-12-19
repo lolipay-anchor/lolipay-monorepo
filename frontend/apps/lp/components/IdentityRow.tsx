@@ -1,11 +1,11 @@
 'use client'
 import * as React from 'react'
 import type { KycFieldDescriptor, LpMe } from '@lolipay/api-client'
-import { splitProviderLink } from '@lolipay/api-client'
+import { explainIdentityRefusal, splitProviderLink } from '@lolipay/api-client'
 import { StatusPill } from '@lolipay/ui'
 import { useCustomer, useSubmitCustomer } from '@/hooks/useCustomer'
 import { useQueryClient } from '@tanstack/react-query'
-import { acceptedAwaitingServer, explainIdentityRefusal, identityBadge } from '@/lib/identity'
+import { acceptedAwaitingServer, identityBadge } from '@/lib/identity'
 import { networkPassphrase } from '@/lib/trustline'
 
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015'
@@ -74,7 +74,7 @@ function IdentityForm({
       ))}
       {submit.isError && (
         <p role="alert" data-testid="identity-refusal" className="text-xs text-lp-danger">
-          {explainIdentityRefusal((submit.error as Error).message)}
+          {explainIdentityRefusal(submit.error)}
         </p>
       )}
       <button

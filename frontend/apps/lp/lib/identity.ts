@@ -28,13 +28,6 @@ export function acceptedAwaitingServer(
   return me.identityAccepted !== true && customer?.status === 'ACCEPTED'
 }
 
-const TRANSPORT = /→ \d{3}$|failed to fetch|networkerror|load failed/i
-
-export function explainIdentityRefusal(message: string): string {
-  if (message.trim() === '' || TRANSPORT.test(message)) return 'Could not start the check. Try again.'
-  return message
-}
-
 export const ME_FRESH_MS = 120_000
 
 export function meIsFresh(updatedAt: number | undefined, now: number): boolean {
