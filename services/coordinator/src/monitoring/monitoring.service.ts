@@ -499,14 +499,19 @@ export class MonitoringService {
       this.log.warn(`could not count the refusals of the last day: ${e instanceof Error ? e.message : String(e)}`);
     }
 
-    if (refusals.outOfSession >= 3) {
+    if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
+      const refusalsNote =
+        refusals.outOfSessionRefusals > 0
+          ? ` including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'}`
+          : '';
       alerts.push({
         key: 'didit_out_of_session_deliveries',
         fingerprint: `${10 ** Math.floor(Math.log10(refusals.outOfSession))}+`,
         urgency: 'routine',
         text:
-          `${refusals.outOfSession} deliveries since this coordinator started, within the last 24 hours, named a session an accepted or processing row is not following and were dropped ` +
-          `— the most recent because ${refusals.outOfSessionReason}. A late approval for a session a customer abandoned and re-registered after is normal and stays dropped while the newer session still holds the row, though a late refusal lands; a steady stream means session ids no longer match what this anchor opened.`,
+          `${refusals.outOfSession} ${refusals.outOfSession === 1 ? 'delivery' : 'deliveries'} since this coordinator started, within the last 24 hours, were dropped${refusalsNote} ` +
+          `— the most recent because ${refusals.outOfSessionReason}. A late approval for a session a customer abandoned and re-registered after is normal and stays dropped while the newer session still holds the row; ` +
+          `a refusal is dropped only when neither a valid signature nor the row's own session shows this anchor opened it, which is a stranger naming a customer or a session opened before signing began; a steady stream means session ids no longer match what this anchor opened.`,
       });
     }
 

@@ -7,6 +7,7 @@ export class DiditRefusalsService {
   private count = 0;
   private lastReason?: string;
   private outOfSessionAt: number[] = [];
+  private outOfSessionRefusalsAt: number[] = [];
   private outOfSessionReason?: string;
   private providerFailures = 0;
   private providerReason?: string;
@@ -26,8 +27,9 @@ export class DiditRefusalsService {
     this.lastReason = undefined;
   }
 
-  droppedOutOfSession(reason: string): void {
+  droppedOutOfSession(reason: string, refusing = false): void {
     this.outOfSessionAt.push(Date.now());
+    if (refusing) this.outOfSessionRefusalsAt.push(Date.now());
     this.outOfSessionReason = reason;
   }
 
@@ -68,6 +70,7 @@ export class DiditRefusalsService {
   private outOfSessionInWindow(): number {
     const since = Date.now() - OUT_OF_SESSION_WINDOW_MS;
     this.outOfSessionAt = this.outOfSessionAt.filter((t) => t > since);
+    this.outOfSessionRefusalsAt = this.outOfSessionRefusalsAt.filter((t) => t > since);
     if (this.outOfSessionAt.length === 0) this.outOfSessionReason = undefined;
     return this.outOfSessionAt.length;
   }
@@ -76,6 +79,7 @@ export class DiditRefusalsService {
     count: number;
     lastReason?: string;
     outOfSession: number;
+    outOfSessionRefusals: number;
     outOfSessionReason?: string;
     providerFailures: number;
     providerReason?: string;
@@ -90,6 +94,7 @@ export class DiditRefusalsService {
       count: this.count,
       lastReason: this.lastReason,
       outOfSession,
+      outOfSessionRefusals: this.outOfSessionRefusalsAt.length,
       outOfSessionReason: this.outOfSessionReason,
       providerFailures: this.providerFailures,
       providerReason: this.providerReason,

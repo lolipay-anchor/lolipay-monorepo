@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { createHmac } from 'crypto';
+import { customerTag } from './didit-signature';
 import { bootAuthApp, sessionToken } from '../auth/auth-test-helpers';
 import { Keypair } from '@stellar/stellar-sdk';
 import { PrismaService } from '../prisma/prisma.service';
@@ -37,6 +38,8 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
     'x-signature': createHmac('sha256', secret).update(Buffer.from(raw, 'utf8')).digest('hex'),
     'x-timestamp': ts,
   });
+
+  const vd = (ref: string) => `${ref}.${customerTag(secret, ref)}`;
 
   let prisma: PrismaService;
   let savedEnv: string | undefined;
@@ -149,7 +152,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-1',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });
@@ -165,6 +168,39 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
     expect(row!.personId).not.toBeNull();
   });
 
+  it('leaves a verified customer alone when a stranger names them in an unsigned refusal from a session nobody here opened', async () => {
+    const kp = Keypair.random();
+    await sessionToken(app, kp);
+
+    const accept = JSON.stringify({
+      event_id: 'e-own',
+      webhook_type: 'status.updated',
+      timestamp: Math.floor(Date.now() / 1000),
+      session_id: 'sess-own',
+      status: 'Approved',
+      vendor_data: vd(kp.publicKey()),
+      environment: 'sandbox',
+      decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
+    });
+    await post(accept, signed(accept)).expect(200);
+
+    const strangers = JSON.stringify({
+      event_id: 'e-stranger',
+      webhook_type: 'status.updated',
+      timestamp: Math.floor(Date.now() / 1000),
+      session_id: 'sess-stranger',
+      status: 'Declined',
+      vendor_data: kp.publicKey(),
+      environment: 'sandbox',
+      decision: { aml_screenings: [{ status: 'Declined', total_hits: 1, hits: [{ score: 0.9 }], warnings: [] }] },
+    });
+    await post(strangers, signed(strangers)).expect(200);
+
+    const row = await prisma.kycVerification.findUnique({ where: { customerRef: kp.publicKey() } });
+    expect(row!.status).toBe('ACCEPTED');
+    expect(row!.providerRef).toBe('sess-own');
+  });
+
   it('keeps the door to the vendor open on the Not Started delivery Didit sends at session creation: PROCESSING with no delivery time', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
@@ -175,7 +211,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-not-started',
       status: 'Not Started',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
     });
     await post(raw, signed(raw)).expect(200);
@@ -196,7 +232,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-hit',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 1, hits: [{ score: 0.4 }], warnings: [] }] },
     });
@@ -220,7 +256,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-unreadable',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: ['SOME_NEW_WARNING'] }] },
     });
@@ -244,7 +280,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-didnotrun',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: ['COULD_NOT_PERFORM_AML_SCREENING'] }] },
     });
@@ -267,7 +303,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-2',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'live',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });
@@ -291,7 +327,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: bodyTime(),
       session_id: 'sess-clock',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });
@@ -333,7 +369,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       user_id: 'usr-1',
       status: 'ACTIVE',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
     });
     await post(raw, signed(raw)).expect(200);
@@ -350,7 +386,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-noname',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });

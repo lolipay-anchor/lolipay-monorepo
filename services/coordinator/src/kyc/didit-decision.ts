@@ -16,6 +16,7 @@ export interface DiditConclusion {
   environment?: string;
   providerRef?: string;
   customerRef?: string;
+  customerTag?: string;
   rejectionReason?: string;
   unrecognisedStatus?: string;
   notStarted?: true;
@@ -88,12 +89,19 @@ function documentFailed(payload: any): boolean {
   return Array.isArray(list) && list.some((d) => d?.status !== PASSED_DOCUMENT);
 }
 
+const SIGNED_VENDOR_DATA = /^(.+)\.([0-9a-f]{64})$/;
+
+function splitVendorData(vendorData: unknown): { customerRef: any; customerTag?: string } {
+  const m = typeof vendorData === 'string' ? SIGNED_VENDOR_DATA.exec(vendorData) : null;
+  return m ? { customerRef: m[1], customerTag: m[2] } : { customerRef: vendorData };
+}
+
 export function readDiditDecision(payload: any, requireAml = true): DiditConclusion {
   const base = {
     screened: false,
     environment: payload?.environment,
     providerRef: payload?.session_id,
-    customerRef: payload?.vendor_data,
+    ...splitVendorData(payload?.vendor_data),
   };
   const status: unknown = payload?.status;
 

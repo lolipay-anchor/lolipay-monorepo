@@ -300,6 +300,25 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries')).toBeUndefined();
   });
 
+  it('alerts on the first refusal dropped for naming a session this anchor cannot show it opened, because a stranger can name anybody', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('a delivery named a session this anchor cannot show it opened', true);
+    await svc.checkAndAlert();
+    const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(dropped).toBeDefined();
+    expect(dropped.urgency).toBe('routine');
+    expect(dropped.text).toContain('1 refusal');
+    expect(dropped.text).not.toContain('late refusal lands');
+  });
+
+  it('keeps the threshold of three for drops that are not refusals', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('x');
+    refusals.droppedOutOfSession('x');
+    await svc.checkAndAlert();
+    expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries')).toBeUndefined();
+  });
+
   it('reports acceptances delivered in the last day with no screening while the bound workflow performs AML, because that is what a dropped or moved aml_screenings field looks like', async () => {
     const { svc, raised, prisma, refusals } = quiet();
     refusals.workflowPerformsAml(true);

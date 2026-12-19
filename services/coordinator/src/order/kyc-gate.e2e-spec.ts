@@ -19,6 +19,7 @@ import { onChainTradeFor } from './test-helpers';
 import { KYC_PROVIDER } from '../kyc/kyc-provider';
 import { StubKycProvider } from '../kyc/stub-kyc-provider';
 import { createHmac } from 'crypto';
+import { customerTag } from '../kyc/didit-signature';
 import { invalidateAllConfigCaches } from '../config/config-cache';
 
 const noopStorage = {
@@ -272,7 +273,7 @@ describe('a deposit cannot be opened by an identity the anchor has not verified'
       timestamp: Math.floor(Date.now() / 1000),
       session_id: '7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: `${kp.publicKey()}.${customerTag(process.env.DIDIT_WEBHOOK_SECRET!, kp.publicKey())}`,
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });

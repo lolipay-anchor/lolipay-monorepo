@@ -1,11 +1,14 @@
 import { Sep12Service } from './sep12.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
+import { customerTag } from './didit-signature';
 
 const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
+const OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
+const SECRET = 'example-webhook-secret-not-a-real-one';
 const AT = new Date('2026-08-28T05:00:00.000Z');
 const EARLIER = new Date('2026-08-28T04:00:00.000Z');
 
-function svc(row: any, environment = 'sandbox', personRefusal: any = null) {
+function svc(row: any, environment = 'sandbox', personRefusal: any = null, secret = SECRET) {
   const store = { row };
   const prisma: any = {
     person: { update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 0 })) },
@@ -19,7 +22,7 @@ function svc(row: any, environment = 'sandbox', personRefusal: any = null) {
   prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
   prisma.$executeRaw = jest.fn().mockResolvedValue(0);
   const people = { lookupPerson: jest.fn(async () => ({ id: 'person-1' })) } as any;
-  const cfg = { diditEnvironment: environment } as any;
+  const cfg = { diditEnvironment: environment, diditWebhookSecret: secret } as any;
   const refusals = new DiditRefusalsService();
   return { s: new Sep12Service(prisma, people, {} as any, cfg, refusals), store, prisma, people, refusals };
 }
@@ -30,8 +33,13 @@ const accepted = (over: Record<string, unknown> = {}) => ({
   environment: 'sandbox',
   providerRef: 'sess-1',
   customerRef: REF,
+  customerTag: customerTag(SECRET, REF),
   ...over,
 });
+
+const unsigned = (over: Record<string, unknown> = {}) => accepted({ customerTag: undefined, ...over });
+const refused = (over: Record<string, unknown> = {}) =>
+  accepted({ status: 'REJECTED', screened: false, rejectionReason: 'sanctions or watchlist match', ...over });
 
 describe('applying what a delivery concluded', () => {
   it('records an accepted, screened customer against the person who owns the address', async () => {
@@ -146,15 +154,12 @@ describe('applying what a delivery concluded', () => {
 
   it.each([
     ['a session the row never followed', 'sess-9'],
-    ['no session at all, as ongoing monitoring sends', undefined],
-  ])('applies a refusal arriving from %s, because a hit is not tied to a verification session', async (_n, ref) => {
+    ['no session at all, as ongoing monitoring may send', undefined],
+  ])('applies a signed refusal arriving from %s, because a hit is not tied to a verification session', async (_n, ref) => {
     const { s, store } = svc({
       customerRef: REF, status: 'ACCEPTED', providerRef: 'sess-1', deliveredAt: AT, screenedAt: AT,
     });
-    await s.applyDelivery(
-      accepted({ status: 'REJECTED', screened: false, providerRef: ref, rejectionReason: 'sanctions or watchlist match' }),
-      EARLIER,
-    );
+    await s.applyDelivery(refused({ providerRef: ref }), EARLIER);
     expect(store.row.status).toBe('REJECTED');
     expect(store.row.screenedAt).toBeNull();
   });
@@ -219,7 +224,7 @@ describe('applying what a delivery concluded', () => {
     expect(refusals.state()).toMatchObject({ count: 0, outOfSession: 1, outOfSessionReason: expect.stringMatching(/not following/) });
   });
 
-  it('still lets a refusal land whatever session it names, because a refusal follows the person', async () => {
+  it('still lets a signed refusal land whatever session it names, because a refusal follows the person', async () => {
     const { s, store } = svc({
       customerRef: REF, status: 'PROCESSING', providerRef: 'sess-2', deliveredAt: null, screenedAt: null,
     });
@@ -270,6 +275,106 @@ describe('applying what a delivery concluded', () => {
     expect(store.row.screenedAt).toBe(EARLIER);
     expect(store.row.providerRef).toBe('sess-1');
     expect(refusals.state().outOfSession).toBe(1);
+  });
+});
+
+describe('only a delivery this anchor can show it opened is applied', () => {
+  const following = (over: Record<string, unknown> = {}) => ({
+    customerRef: REF, status: 'ACCEPTED', providerRef: 'sess-1', deliveredAt: EARLIER, screenedAt: EARLIER, ...over,
+  });
+
+  it('leaves an accepted row unchanged when a stranger names it in a refusal from a session nobody here opened, and alerts on the first one', async () => {
+    const { s, store, prisma, refusals } = svc(following());
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, providerRef: 'sess-stranger' }), AT);
+    expect(store.row.status).toBe('ACCEPTED');
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
+    expect(refusals.state()).toMatchObject({ outOfSession: 1, outOfSessionRefusals: 1 });
+  });
+
+  it('drops a refusal signed for another customer', async () => {
+    const { s, store, refusals } = svc(following());
+    await s.applyDelivery(refused({ providerRef: 'sess-stranger', customerTag: customerTag(SECRET, OTHER) }), AT);
+    expect(store.row.status).toBe('ACCEPTED');
+    expect(refusals.state().outOfSessionRefusals).toBe(1);
+  });
+
+  it('drops a refusal signed with another secret', async () => {
+    const { s, store } = svc(following());
+    await s.applyDelivery(refused({ providerRef: 'sess-stranger', customerTag: customerTag('another-secret', REF) }), AT);
+    expect(store.row.status).toBe('ACCEPTED');
+  });
+
+  it('drops a signed delivery when no webhook secret is configured, because nothing can then be verified', async () => {
+    const { s, store } = svc(following(), 'sandbox', null, '');
+    await s.applyDelivery(refused({ providerRef: 'sess-stranger', customerTag: customerTag('', REF) }), AT);
+    expect(store.row.status).toBe('ACCEPTED');
+  });
+
+  it('applies a signed refusal from an older session than the one the row now follows', async () => {
+    const { s, store } = svc({ customerRef: REF, status: 'PROCESSING', providerRef: 'sess-2', deliveredAt: null, screenedAt: null });
+    await s.applyDelivery(refused({ providerRef: 'sess-1' }), AT);
+    expect(store.row.status).toBe('REJECTED');
+  });
+
+  it('writes REJECTED for a signed refusal that arrives after the row was deleted', async () => {
+    const { s, store } = svc(null);
+    await s.applyDelivery(refused({ providerRef: 'sess-1' }), AT);
+    expect(store.row).toMatchObject({ customerRef: REF, personId: 'person-1', status: 'REJECTED' });
+  });
+
+  it('writes nothing for an unsigned acceptance when there is no row, and writes it when signed', async () => {
+    const stranger = svc(null);
+    await stranger.s.applyDelivery(unsigned(), AT);
+    expect(stranger.prisma.kycVerification.create).not.toHaveBeenCalled();
+    expect(stranger.store.row).toBeNull();
+    const own = svc(null);
+    await own.s.applyDelivery(accepted(), AT);
+    expect(own.store.row).toMatchObject({ status: 'ACCEPTED' });
+  });
+
+  it('writes nothing for an unsigned refusal when there is no row', async () => {
+    const { s, prisma, refusals } = svc(null);
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false }), AT);
+    expect(prisma.kycVerification.create).not.toHaveBeenCalled();
+    expect(refusals.state().outOfSessionRefusals).toBe(1);
+  });
+
+  it('applies an unsigned acceptance for the session the row follows', async () => {
+    const { s, store, refusals } = svc({ customerRef: REF, status: 'PROCESSING', providerRef: 'sess-2', deliveredAt: null, screenedAt: null });
+    await s.applyDelivery(unsigned({ providerRef: 'sess-2' }), AT);
+    expect(store.row.status).toBe('ACCEPTED');
+    expect(refusals.state().outOfSession).toBe(0);
+  });
+
+  it('applies an unsigned refusal for the session the row follows', async () => {
+    const { s, store } = svc({ customerRef: REF, status: 'PROCESSING', providerRef: 'sess-2', deliveredAt: null, screenedAt: null });
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, providerRef: 'sess-2' }), AT);
+    expect(store.row.status).toBe('REJECTED');
+  });
+
+  it('drops an unsigned refusal that names no session, even for a row that follows one', async () => {
+    const { s, store, refusals } = svc(following());
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, providerRef: undefined }), AT);
+    expect(store.row.status).toBe('ACCEPTED');
+    expect(refusals.state().outOfSessionRefusals).toBe(1);
+  });
+
+  it('does not treat a row with no session as following a delivery that also names none', async () => {
+    const { s, store } = svc({ customerRef: REF, status: 'NEEDS_INFO', providerRef: null, deliveredAt: null, screenedAt: null });
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, providerRef: undefined }), AT);
+    expect(store.row.status).toBe('NEEDS_INFO');
+  });
+
+  it('does not count an unsigned acceptance as a dropped refusal', async () => {
+    const { s, refusals } = svc(following());
+    await s.applyDelivery(unsigned({ providerRef: 'sess-stranger' }), AT);
+    expect(refusals.state()).toMatchObject({ outOfSession: 1, outOfSessionRefusals: 0 });
+  });
+
+  it('applies nothing for a refusal that stands already, signed or not', async () => {
+    const { s, store } = svc({ customerRef: REF, status: 'REJECTED', providerRef: 'sess-1', deliveredAt: EARLIER });
+    await s.applyDelivery(unsigned({ providerRef: 'sess-stranger' }), AT);
+    expect(store.row.status).toBe('REJECTED');
   });
 });
 

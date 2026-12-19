@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
+import { customerTag } from './didit-signature';
 import { DIDIT_SESSION_URL, DIDIT_WORKFLOWS_URL, DiditKycProvider } from './didit-kyc-provider';
 
 const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
@@ -21,6 +22,7 @@ function provider(reply: { status: number; body: unknown }, cfg: Record<string, 
   const config = {
     diditApiKey: 'example-api-key-not-a-real-one',
     diditWorkflowId: 'wf-1',
+    diditWebhookSecret: 'example-webhook-secret-not-a-real-one',
     diditDailySessionBudget: 200,
     kycRequireAml: true,
     ...cfg,
@@ -52,9 +54,16 @@ describe('opening a verification a customer can actually complete', () => {
     const [, init] = fetcher.mock.calls[0];
     expect(JSON.parse(init.body)).toEqual({
       workflow_id: 'wf-1',
-      vendor_data: REF,
+      vendor_data: `${REF}.${customerTag('example-webhook-secret-not-a-real-one', REF)}`,
       expected_details: { first_name: 'Budi', last_name: 'Santoso' },
     });
+  });
+
+  it('signs the customer reference it sends, so a delivery can prove this anchor opened the session', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    await p.start(REF, fields);
+    const sent = JSON.parse(fetcher.mock.calls[0][1].body).vendor_data;
+    expect(sent).toMatch(new RegExp(`^${REF}\\.[0-9a-f]{64}$`));
   });
 
   it('sends the key in the header the provider expects, and never in the body', async () => {
@@ -198,7 +207,7 @@ describe('a budget slot is held while the money is being spent', () => {
     }) as any;
     const refusals = new DiditRefusalsService();
     const p = new DiditKycProvider(
-      { diditApiKey: 'k', diditWorkflowId: 'wf', diditDailySessionBudget: 1 } as any,
+      { diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 's', diditDailySessionBudget: 1 } as any,
       refusals,
       fetcher,
     );

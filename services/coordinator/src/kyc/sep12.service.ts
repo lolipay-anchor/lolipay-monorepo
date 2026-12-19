@@ -6,6 +6,7 @@ import { PersonService } from '../person/person.service';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { DiditConclusion } from './didit-decision';
+import { customerTagMatches } from './didit-signature';
 
 import {
   KYC_FIELD_DESCRIPTORS,
@@ -118,8 +119,18 @@ export class Sep12Service {
       }
 
       const standing = await tx.kycVerification.findUnique({ where: { customerRef } });
+      if (standing?.status === 'REJECTED') return;
+      const ours =
+        customerTagMatches(this.cfg.diditWebhookSecret, customerRef, conclusion.customerTag) ||
+        (!!standing?.providerRef && standing.providerRef === conclusion.providerRef);
+      if (!ours) {
+        this.log.warn(
+          `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: this anchor cannot show it opened that session`,
+        );
+        this.refusals.droppedOutOfSession('a delivery named a session this anchor cannot show it opened', refusing);
+        return;
+      }
       if (standing) {
-        if (standing.status === 'REJECTED') return;
         if (
           !refusing &&
           (standing.status === 'ACCEPTED' || standing.status === 'PROCESSING') &&
