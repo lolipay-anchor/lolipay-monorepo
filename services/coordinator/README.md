@@ -243,7 +243,7 @@ Both are limited to 30 requests per minute per IP.
 | Method | Path | What it is |
 |---|---|---|
 | GET, POST | `/admin/lps` | list providers; register one |
-| POST | `/admin/lps/:id/approve`, `/suspend`, `/revoke` | change a provider's status |
+| POST | `/admin/lps/:id/approve`, `/suspend`, `/revoke` | change a provider's status; approve must carry the `contact` and `liquidityProof` the admin saw, and answers 409 if either changed since, 400 if either is missing |
 | GET | `/admin/orders`, `/admin/orders/:id/risk` | orders; one order's risk view |
 | POST | `/admin/orders/:id/attest` | make the attestor mark a deposit paid on the administrator's word — the rescue path |
 | GET | `/admin/metrics/overview` | operational metrics |
