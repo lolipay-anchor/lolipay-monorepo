@@ -383,8 +383,10 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(found).toHaveLength(1);
     expect(found[0].urgency).toBe('routine');
     expect(found[0].fingerprint).toBe('2026-12-19T10:00:00.000Z');
-    expect(found[0].text).toContain('2 customers');
-    expect(found[0].text).toContain('sanctions or watchlist match');
+    expect(found[0].text).toBe(
+      '2 customers were refused for a sanctions or watchlist match in the last 24 hours. ' +
+        'The refusal stands. Read the match in Didit before anything else is decided about the person, and do not set a refusal back.',
+    );
     expect(found[0].text).not.toMatch(/sess/i);
   });
 
