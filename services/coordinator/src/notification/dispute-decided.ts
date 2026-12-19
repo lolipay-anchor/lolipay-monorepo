@@ -63,7 +63,9 @@ export function decidedMessage(i: DecidedInput, reader: Reader): { title: string
     let disagree = '';
     if (reader === 'user' && winner === 'lp' && !anotherOpen) {
       disagree =
-        !chainDisputed && i.chain?.postSettleDeadline
+        !chainDisputed && i.chain?.postSettleDeadline && i.chain.postSettleDeadline * 1000 <= i.nowSecs * 1000
+          ? ` The time to open a dispute on this order ended on ${formatDeadline(i.chain.postSettleDeadline)}, so nobody can open another one.`
+          : !chainDisputed && i.chain?.postSettleDeadline
           ? ` If you disagree, you can open one more dispute until ${formatDeadline(i.chain.postSettleDeadline)}. Open the order at app.lolipay.app with the same wallet.`
           : ` ${OLD_DISAGREE}`;
     }

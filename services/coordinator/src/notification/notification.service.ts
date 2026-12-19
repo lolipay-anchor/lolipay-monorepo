@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
+import type { OrderStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { OutboxService } from '../outbox/outbox.service';
@@ -26,11 +27,15 @@ export interface NoticeOrder {
   settledAt?: Date | null;
   payDeadline?: bigint | number | null;
   confirmDeadline?: bigint | number | null;
+  disputeClosedAt?: Date | null;
+  settledStatus?: string | null;
 }
 interface Ref {
   id: string;
   payDeadline?: bigint | number | null;
   confirmDeadline?: bigint | number | null;
+  disputeClosedAt?: Date | null;
+  settledStatus?: string | null;
 }
 
 export function caseOf(id: string): string {
@@ -165,14 +170,36 @@ function messageFor(
             title: 'Order refunded',
             body: 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.',
           };
-    case 'DISPUTED':
-      if (settledAt) {
-        return {
-          title: 'Post-settlement dispute opened',
-          body: 'A dispute was raised after this order settled — it is under review by the platform.',
-        };
+    case 'DISPUTED': {
+      const settled = Boolean(settledAt);
+      const another = settled && Boolean(ref.disputeClosedAt);
+      const title = another ? 'Another dispute opened' : 'Dispute opened';
+      const lead = another
+        ? `Case ${caseNo}: another dispute was opened on this order, after an earlier one was decided. Opening it moved no USDC.`
+        : settled
+          ? `Case ${caseNo}: a dispute was opened on this order after it was settled. Opening it moved no USDC.`
+          : `Case ${caseNo}: a dispute was opened on this order. The USDC stays in the escrow until the dispute is decided.`;
+      const parts = [lead];
+      if (role === 'user' && !settled && isBuy) parts.push('If you have not sent the rupiah yet, do not send it now.');
+      const providerHolds =
+        (isBuy && ref.settledStatus === 'REFUNDED') || (!isBuy && ref.settledStatus === 'RELEASED');
+      if (role === 'lp' && settled && providerHolds) {
+        parts.push('If it is decided for the user, up to the trade amount in total may be taken from your stake and paid to the user.');
       }
-      return { title: 'Dispute opened', body: 'This order is under review by the platform.' };
+      const where = role === 'user' ? 'at app.lolipay.app with the same wallet' : 'in the provider app';
+      const proof =
+        role === 'user'
+          ? isBuy
+            ? 'your transfer receipt'
+            : 'the statement of the account you gave for this order'
+          : isBuy
+            ? 'the statement of the account the rupiah was sent to'
+            : 'your transfer receipt';
+      parts.push(
+        `If you have not written your side yet, open the order ${where} and add it there, with ${proof}. Do it soon: the dispute can be decided at any time, and after that you cannot add anything. If you cannot open the order, write to support@lolipay.app and name this case.`,
+      );
+      return { title, body: parts.join(' ') };
+    }
     default:
       return null;
   }
@@ -188,7 +215,7 @@ export class NotificationService {
   ) {}
 
   async notifyOrderStatus(order: NoticeOrder, status: string, lpPenalized = false): Promise<void> {
-    await this.prisma.$transaction((tx) => this.writeOrderStatus(tx, order, status, { lpPenalized }));
+    await this.prisma.$transaction((tx) => this.writeOrderStatus(tx, order, status as Exclude<OrderStatus, 'DISPUTED'>, { lpPenalized }));
     this.emitOrderStatus(order, status);
   }
 
@@ -202,14 +229,18 @@ export class NotificationService {
     });
   }
 
+  writeOrderStatus(tx: Prisma.TransactionClient, order: NoticeOrder, status: 'DISPUTED', opts: { disputedAt: Date }): Promise<void>;
+  writeOrderStatus(
+    tx: Prisma.TransactionClient,
+    order: NoticeOrder,
+    status: Exclude<OrderStatus, 'DISPUTED'>,
+    opts?: { lpPenalized?: boolean },
+  ): Promise<void>;
   async writeOrderStatus(
     tx: Prisma.TransactionClient,
     order: NoticeOrder,
     status: string,
-    opts: ({ lpPenalized?: boolean } & (
-      | { disputedAt: Date }
-      | { disputedAt?: undefined }
-    )) = {},
+    opts: { lpPenalized?: boolean; disputedAt?: Date } = {},
   ): Promise<void> {
     const key = status === 'DISPUTED' && opts.disputedAt ? `DISPUTED:${Math.floor(opts.disputedAt.getTime() / 1000)}` : status;
     const u = messageFor(order.flow, status, 'user', order.settledAt, order.payDeadline, opts.lpPenalized ?? false, order);

@@ -255,13 +255,17 @@ export class IndexerService {
           ...(hash ? { settlementTxHash: hash } : {}),
         };
       }
-      const res = await this.prisma.order.updateMany({
-        where: {
-          id: order.id,
-          status: { in: STATUS_BEFORE[target] as any[] },
-          ...(pos === null ? {} : { eventPos: { lt: pos } }),
-        },
-        data: { status: target as any, ...extra },
+      const res = await this.prisma.$transaction(async (tx) => {
+        const w = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: { in: STATUS_BEFORE[target] as any[] },
+            ...(pos === null ? {} : { eventPos: { lt: pos } }),
+          },
+          data: { status: target as any, ...extra },
+        });
+        if (w.count > 0) await this.notifications.writeOrderStatus(tx, order, target as any);
+        return w;
       });
       if (res.count === 0) {
         if (!settling || !hash) return 0;
@@ -275,31 +279,27 @@ export class IndexerService {
         return 0;
       }
 
-      await this.notifySafely(order, target);
+      this.notifications.emitOrderStatus(order, target);
       return 1;
     }
     return 0;
   }
 
   private async backfillSettlementHash(order: any, target: string, hash: string): Promise<number> {
-    const filled = await this.prisma.order.updateMany({
-      where: { id: order.id, status: target as any, settlementTxHash: null },
-      data: { settlementTxHash: hash },
+    const filled = await this.prisma.$transaction(async (tx) => {
+      const w = await tx.order.updateMany({
+        where: { id: order.id, status: target as any, settlementTxHash: null },
+        data: { settlementTxHash: hash },
+      });
+      if (w.count > 0) await this.notifications.writeOrderStatus(tx, order, target as any);
+      return w;
     });
     if (filled.count > 0) {
-      await this.notifySafely(order, target);
+      this.notifications.emitOrderStatus(order, target);
     } else {
       this.log.warn(`settlement hash backfill for ${order.id} matched no row at ${target} with a null hash`);
     }
     return 0;
-  }
-
-  private async notifySafely(order: any, status: string): Promise<void> {
-    try {
-      await this.notifications.notifyOrderStatus(order, status);
-    } catch (err) {
-      this.log.warn(`notification for order ${order.id} at ${status} failed: ${describeErr(err)}`);
-    }
   }
 
   private async bindTradeToOrder(contractId: string, order: any): Promise<boolean> {

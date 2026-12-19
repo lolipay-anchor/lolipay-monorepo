@@ -87,4 +87,11 @@ describe('the decided notice, by the state of the chain read', () => {
     const m = decidedMessage(base({ settledStatus: 'REFUNDED', chain: { status: 'REFUNDED', disputeAtSecs: null, postSettleDeadline: NOW - 5, slashDeadline: null } }), 'user');
     expect(m.body).toContain('so nobody can open another one');
   });
+
+  it('before settlement, a deadline that has already passed says the time ended', () => {
+    const m = decidedMessage(base({ arm: 'pre', released: false, chain: { status: 'REFUNDED', disputeAtSecs: null, postSettleDeadline: NOW - 5, slashDeadline: null } }), 'user');
+    expect(m.body).toContain('The time to open a dispute on this order ended on');
+    expect(m.body).toContain('so nobody can open another one.');
+    expect(m.body).not.toContain('you can open one more dispute until');
+  });
 });

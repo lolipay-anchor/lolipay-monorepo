@@ -87,8 +87,11 @@ export class OrderStatusService {
   async writeNotice(tx: Prisma.TransactionClient, order: any, onChain: TradeOnChain): Promise<void> {
     if (!this.notifications) return;
     const { disputeAt } = disputeTimeFrom(onChain);
-    if (onChain.status === 'DISPUTED' && !disputeAt) return;
-    await this.notifications.writeOrderStatus(tx, order, onChain.status, { disputedAt: disputeAt });
+    if (onChain.status === 'DISPUTED') {
+      if (disputeAt) await this.notifications.writeOrderStatus(tx, order, 'DISPUTED', { disputedAt: disputeAt });
+      return;
+    }
+    await this.notifications.writeOrderStatus(tx, order, onChain.status as any);
   }
 
   contractIdFor(order: { contractId?: string | null }): string {

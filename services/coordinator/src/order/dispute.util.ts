@@ -99,10 +99,9 @@ export function isUnsignedFiling(order: FilingOrder & { status?: string }): bool
 }
 
 export function canSeeFiling(order: FilingOrder & { status?: string }, viewer: 'user' | 'lp' | 'admin' | undefined): boolean {
+  if (viewer === 'admin') return true;
   if (!isUnsignedFiling(order)) return true;
-  if (viewer === undefined) return false;
-  if (viewer === order.disputeBy) return true;
-  return viewer === 'admin' && !order.onChainDisputedBy;
+  return viewer !== undefined && viewer === order.disputeBy;
 }
 
 export function postSettleDisputeDeadline(
