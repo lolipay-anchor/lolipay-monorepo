@@ -212,7 +212,7 @@ describe('a stack that only pretends to screen must never be the one taking real
 
 describe('a production coordinator without its identity provider must not start, whatever network it runs on', () => {
   const TESTNET = 'Test SDF Network ; September 2015';
-  const vendor = { diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 'shared' };
+  const vendor = { diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 'shared', diditEnvironment: 'live' };
   const saved = process.env.NODE_ENV;
   afterEach(() => {
     process.env.NODE_ENV = saved;
@@ -257,6 +257,28 @@ describe('a production coordinator without its identity provider must not start,
 
   it.each(['development', 'test'])('keeps the stub allowed when NODE_ENV is %s', async (env) => {
     await expect(boot(env, { diditApiKey: '', diditWorkflowId: '' })).resolves.toBeUndefined();
+  });
+});
+
+describe('a provider whose environment cannot be told is refused on every network', () => {
+  const TESTNET = 'Test SDF Network ; September 2015';
+  const boot = (over: Record<string, unknown>) => {
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    const cfg = makeCfg({ diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 'shared', networkPassphrase: TESTNET, ...over });
+    return new ConfigBootService(prisma, cfg, makeStellar()).onModuleInit();
+  };
+
+  it.each([undefined, '', '   ', 'Live', 'staging'])('refuses %p and names DIDIT_ENVIRONMENT', async (value) => {
+    const err = await boot({ diditEnvironment: value }).catch((e: unknown) => e as Error);
+    expect(String((err as Error).message)).toMatch(/refusing to start: DIDIT_ENVIRONMENT must be live or sandbox/);
+  });
+
+  it.each(['live', 'sandbox'])('starts with %s', async (value) => {
+    await expect(boot({ diditEnvironment: value })).resolves.toBeUndefined();
+  });
+
+  it('does not ask for an environment when no provider is configured', async () => {
+    await expect(boot({ diditApiKey: '', diditWorkflowId: '', diditEnvironment: undefined })).resolves.toBeUndefined();
   });
 });
 

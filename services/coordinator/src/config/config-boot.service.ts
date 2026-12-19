@@ -76,6 +76,12 @@ export class ConfigBootService implements OnModuleInit {
       }
     }
 
+    if (this.cfg.diditApiKey?.trim() && this.cfg.diditWorkflowId?.trim() && !['live', 'sandbox'].includes(this.cfg.diditEnvironment ?? '')) {
+      throw new Error(
+        'refusing to start: DIDIT_ENVIRONMENT must be live or sandbox while identity checks run through Didit, because without it no delivery can be matched to the environment that sent it',
+      );
+    }
+
     if (this.cfg.diditApiKey && this.cfg.diditWorkflowId && !this.cfg.diditWebhookSecret?.trim()) {
       throw new Error(
         'refusing to start: an identity provider is configured but DIDIT_WEBHOOK_SECRET is not, so every verdict it sends would be refused and no deposit could ever open',
