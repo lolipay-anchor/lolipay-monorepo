@@ -90,3 +90,17 @@ export function identityFieldProps(name: string, description: string): IdentityF
   }
   return { label, type: 'text' }
 }
+
+export const NEEDS_INFO_AFTER_SUBMIT =
+  'Your details were received, but the check has not started yet. Make sure every box is filled in, then press Start verification again.'
+export const UNREAD_AFTER_SUBMIT =
+  'Your details were sent, but this page could not read the result. Reload this page before you send them again.'
+
+export function initialIdentityValues(names: string[]): Record<string, string> {
+  return Object.fromEntries(names.map((n) => [n, IDENTITY_INITIAL[n] ?? '']))
+}
+
+export function afterSubmitSentence(readFailed: boolean, status: string | undefined): string | null {
+  if (readFailed) return UNREAD_AFTER_SUBMIT
+  return status === 'NEEDS_INFO' ? NEEDS_INFO_AFTER_SUBMIT : null
+}

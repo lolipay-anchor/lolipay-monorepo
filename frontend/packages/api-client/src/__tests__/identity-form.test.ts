@@ -15,6 +15,10 @@ import {
   LAST_NAME_HINT,
   COUNTRY_HINT,
   TOO_MANY_ATTEMPTS,
+  initialIdentityValues,
+  afterSubmitSentence,
+  NEEDS_INFO_AFTER_SUBMIT,
+  UNREAD_AFTER_SUBMIT,
 } from '../kyc'
 
 const popup = readFileSync(
@@ -92,5 +96,25 @@ describe('explainIdentityRefusal', () => {
   it('hides anything that is not an ApiError', () => {
     expect(explainIdentityRefusal(new Error('Failed to fetch'))).toBe(plain)
     expect(explainIdentityRefusal(undefined)).toBe(plain)
+  })
+})
+
+describe('start values and the sentence after a submit', () => {
+  it('starts the list on the ID card and the country on IDN, so an untouched form still sends them', () => {
+    expect(initialIdentityValues(['first_name', 'id_type', 'id_country_code'])).toEqual({
+      first_name: '',
+      id_type: 'id_card',
+      id_country_code: 'IDN',
+    })
+  })
+  it('says the check has not started when the read after the send still asks for details', () => {
+    expect(afterSubmitSentence(false, 'NEEDS_INFO')).toBe(NEEDS_INFO_AFTER_SUBMIT)
+  })
+  it('says the page could not read the result when the read failed, even if the old answer says NEEDS_INFO', () => {
+    expect(afterSubmitSentence(true, 'NEEDS_INFO')).toBe(UNREAD_AFTER_SUBMIT)
+  })
+  it('says nothing once the check has moved on', () => {
+    expect(afterSubmitSentence(false, 'PROCESSING')).toBeNull()
+    expect(afterSubmitSentence(false, undefined)).toBeNull()
   })
 })
