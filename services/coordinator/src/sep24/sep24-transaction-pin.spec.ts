@@ -38,15 +38,15 @@ describe('every record a wallet reads, except a refund, is served exactly as bef
     const out: Record<string, string> = {};
     for (const flow of ['TOP_UP', 'WITHDRAW'] as const) {
       for (const status of STATUSES) {
-        if (status === 'REFUNDED') continue;
         for (const claimed of [false, true]) {
           for (const hashes of [false, true]) {
+            if (status === 'REFUNDED' && hashes) continue;
             out[`${flow} ${status} claimed=${claimed} hashes=${hashes}`] = JSON.stringify(serializeSep24(record(flow, status, claimed, hashes), BASE));
           }
         }
       }
     }
-    expect(Object.keys(out)).toHaveLength(72);
+    expect(Object.keys(out)).toHaveLength(76);
     expect(out).toMatchSnapshot();
   });
 });

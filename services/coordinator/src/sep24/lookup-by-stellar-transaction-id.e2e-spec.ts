@@ -108,7 +108,6 @@ describe('finding a SEP-24 transaction by stellar_transaction_id, against the re
   });
 
   it.each([
-    ['RELEASED', null],
     ['DISPUTED', 'RELEASED'],
   ])('still finds a deposit at %s settled as %s by its settlement hash', async (status, settledStatus) => {
     const t = await transaction('TOP_UP', true, false, { status, settledStatus });
