@@ -43,7 +43,7 @@ import { useToast } from '@/components/Toast'
 
 type DisputePhase = 'open' | 'disputed' | 'settled'
 
-function disputePhase(status: Order['status']): DisputePhase {
+export function disputePhase(status: Order['status']): DisputePhase {
   if (status === 'DISPUTED') return 'disputed'
   return status === 'RELEASED' || status === 'REFUNDED' ? 'settled' : 'open'
 }

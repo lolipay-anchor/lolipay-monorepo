@@ -18,7 +18,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
   return { ...actual, getOrder: mockGetOrder, getCreateTradeTx: mockGetCreateTradeTx, getConfirmReleaseTx: mockGetConfirmReleaseTx, postDispute: mockPostDispute }
 })
 
-const { OrderStatus } = await import('@/components/OrderStatus')
+const { OrderStatus, disputePhase } = await import('@/components/OrderStatus')
 const { OutcomeUnknown } = await import('@/hooks/useSignOrderTx')
 type SubmitFn = import('@/hooks/useSignOrderTx').SubmitFn
 
@@ -171,5 +171,13 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       await move('FIAT_PAID')
       expect(screen.getByTestId('dispute-note')).toHaveValue('writing')
     })
+  })
+
+  it('the dispute phases: before settlement, disputed, settled', () => {
+    expect(disputePhase('FUNDED')).toBe(disputePhase('FIAT_PAID'))
+    expect(disputePhase('FIAT_PAID')).toBe('open')
+    expect(disputePhase('DISPUTED')).toBe('disputed')
+    expect(disputePhase('RELEASED')).toBe('settled')
+    expect(disputePhase('REFUNDED')).toBe('settled')
   })
 })
