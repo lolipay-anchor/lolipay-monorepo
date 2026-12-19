@@ -109,7 +109,7 @@ export class Sep12Service {
     try {
       accountOf(customerRef);
     } catch {
-      return this.refusals.record('a delivery named a customer this anchor cannot read');
+      return this.refusals.droppedOutOfSession('a delivery named a customer this anchor cannot read');
     }
 
     const person = await this.people.lookupPerson(customerRef);

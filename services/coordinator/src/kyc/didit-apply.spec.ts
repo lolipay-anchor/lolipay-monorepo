@@ -953,7 +953,14 @@ describe('a delivery that names something that is not a wallet', () => {
     await s.applyDelivery(accepted({ customerRef: ref, customerTag: undefined }), AT);
     expect(people.lookupPerson).not.toHaveBeenCalled();
     expect(prisma.kycVerification.update).not.toHaveBeenCalled();
-    expect(refusals.state()).toMatchObject({ count: 1, lastReason: 'a delivery named a customer this anchor cannot read' });
+    expect(refusals.state()).toMatchObject({ count: 0, outOfSession: 1, outOfSessionRefusals: 0, outOfSessionReason: 'a delivery named a customer this anchor cannot read' });
+  });
+
+  it('does not leave the alert that a delivery was refused standing until the next delivery is written', async () => {
+    const { s, refusals } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: 'MNOTAWALLET', customerTag: undefined }), AT);
+    expect(refusals.state().count).toBe(0);
+    expect(refusals.state().lastReason).toBeUndefined();
   });
 
   it('counts an object in place of the reference as a delivery that named no customer', async () => {
@@ -964,9 +971,11 @@ describe('a delivery that names something that is not a wallet', () => {
   });
 
   it('still looks up a muxed account that is valid', async () => {
+    const muxed = 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAABQHF6OU';
     const { s, people } = svc(open());
-    await s.applyDelivery(accepted({ customerRef: REF }), AT);
+    await s.applyDelivery(accepted({ customerRef: muxed, customerTag: undefined }), AT);
     expect(people.lookupPerson).toHaveBeenCalledTimes(1);
+    expect(people.lookupPerson).toHaveBeenCalledWith(muxed);
   });
 });
 
