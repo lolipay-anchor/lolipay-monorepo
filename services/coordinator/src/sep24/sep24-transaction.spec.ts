@@ -413,6 +413,15 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       expect(out.stellar_transaction_id).toBe(LOCK);
     });
 
+    it.each(['DISPUTED', 'EXPIRED', 'CANCELLED'] as const)('is still the lock hash on a withdrawal at %s, whatever was settled before', (status) => {
+      const out = serializeSep24(
+        tx({ flow: 'WITHDRAW', order: order({ status, lockTxHash: LOCK, settlementTxHash: SETTLE, settledAt: settled }) }),
+        BASE,
+      );
+      expect(out.stellar_transaction_id).toBe(LOCK);
+      expect(out).not.toHaveProperty('completed_at');
+    });
+
     it('is null for a withdrawal recorded before the lock hash was kept, never its settlement hash', () => {
       const out = serializeSep24(
         tx({ flow: 'WITHDRAW', order: order({ status: 'RELEASED', lockTxHash: null, settlementTxHash: SETTLE, settledAt: settled }) }),
