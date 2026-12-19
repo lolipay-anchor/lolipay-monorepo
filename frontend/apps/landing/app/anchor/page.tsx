@@ -403,7 +403,7 @@ export default async function AnchorPage() {
             {
               term: 'refunded',
               detail:
-                'The trade closed without completing, and no USDC was sent to the person. It does not tell you whether the person sent the rupiah: the escrow can return to the provider either because the rupiah never arrived or because the provider did not confirm one that did. Render message. It covers the transfer receipt and does not end there: it goes on to name a page the person can sign in to with the same wallet, and what to look for there. A wallet that shows only the receipt clause drops that. lolipay emits no refunds object on a deposit, because the escrow returns to the provider and not to the person, so there is no refund figure here to show anyone. stellar_transaction_id is null here, because no transfer completed the deposit.',
+                'The trade closed without completing, and no USDC was sent to the person. It does not tell you whether the person sent the rupiah: the escrow can return to the provider either because the rupiah never arrived or because the provider did not confirm one that did. Render message. It covers the transfer receipt and does not end there: it goes on to name a page the person can sign in to with the same wallet, and what to look for there. A wallet that shows only the receipt clause drops that. lolipay emits no refunds object on a deposit, because the escrow returns to the provider and not to the person, so there is no refund figure here to show anyone. stellar_transaction_id is null here, because no transfer completed the deposit. amount_out and fee_details still show the amounts that were agreed, although the escrow sent no USDC to the person and took no fee.',
             },
             {
               term: 'expired',
@@ -440,7 +440,7 @@ export default async function AnchorPage() {
             {
               term: 'refunded',
               detail:
-                'The trade closed without completing, and the locked USDC returned to the person. completed_at is when it returned. stellar_transaction_id is still the transaction that locked the USDC, not the return, and it is null when this anchor has no record of that lock. Once this anchor has recorded the return, refunds.payments carries it with id_type stellar, amount_refunded equals amount_in, the refund fees are zero and amount_out is 0. Until then no refunds object is sent and amount_out is unchanged. The page at more_info_url shows the return too.',
+                'The trade closed without completing, and the locked USDC returned to the person. completed_at is when it returned. stellar_transaction_id is still the transaction that locked the USDC, not the return, and it is null when this anchor has no record of that lock. Once this anchor has recorded the return, refunds.payments carries it with id_type stellar, amount_refunded equals amount_in, the refund fees are zero, amount_out is 0, and the page at more_info_url shows the return. If this anchor has no record of the return transaction, no refunds object is sent, amount_out is still the rupiah amount, and that page shows no transaction for the return.',
             },
             {
               term: 'expired',
@@ -452,6 +452,11 @@ export default async function AnchorPage() {
         <P>
           {
             'Two statuses appear in one direction only, and that absence is information rather than a gap: pending_user_transfer_start is deposit-only, pending_user is withdrawal-only. Your wallet will not see either in the other direction.'
+          }
+        </P>
+        <P>
+          {
+            'pending_anchor also covers an open dispute, in both directions. A dispute can be opened after a trade has closed, so completed and refunded can go back to pending_anchor. When that dispute is decided, the earlier status comes back. Until then completed_at and refunds are not sent, a deposit carries no stellar_transaction_id, and the amount_out of a refunded withdrawal is the rupiah amount again. The record does not say that a dispute is open.'
           }
         </P>
         <P>
