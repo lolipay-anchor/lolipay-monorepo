@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { LP_CAPACITY_LOCK_NAMESPACE } from './lp-exposure';
+import { providerIdentity } from '../matching/matching.service';
 import { orderStatusFor, orderTxFor, verifiedCustomerStub } from './test-helpers';
 import {
   LP_CAPACITY_LOST_SENTENCE,
@@ -49,6 +50,10 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     usedInsideTx?: bigint;
     limitBase?: bigint;
     quoteConsumeCount?: number;
+    providerStillMatchable?: boolean;
+    kycRequireAml?: boolean;
+    activeMethodIds?: string[];
+    methodNowReads?: { details: string; rail: string; label?: string };
   } = {}) {
     const quote = makeQuote(opts.quoteOverrides);
     const limitBase = opts.limitBase ?? 1_000_000_000n;
@@ -71,7 +76,20 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     const txExecuteRaw = jest.fn().mockResolvedValue(0);
 
     const txQueryRaw = jest.fn().mockResolvedValue([{ total: '0' }]);
-    const tx = { quote: txQuote, order: txOrder, $executeRaw: txExecuteRaw, $queryRaw: txQueryRaw,
+    const txLp = {
+      count: jest.fn(async ({ where }: any) => {
+        if (opts.providerStillMatchable === false) return 0;
+        const wanted = where?.paymentMethods?.some?.id;
+        const some = where?.paymentMethods?.some;
+        if (opts.methodNowReads && some) {
+          const row: Record<string, unknown> = { id: 'pm1', active: true, label: 'BCA main', ...opts.methodNowReads };
+          return Object.entries(some).every(([k, v]) => row[k] === v) ? 1 : 0;
+        }
+        if (opts.activeMethodIds && wanted !== undefined) return opts.activeMethodIds.includes(wanted) ? 1 : 0;
+        return 1;
+      }),
+    };
+    const tx = { quote: txQuote, order: txOrder, lp: txLp, $executeRaw: txExecuteRaw, $queryRaw: txQueryRaw,
       kycVerification: verifiedCustomerStub() };
 
     const transactionSpy = jest.fn((cb: (tx: any) => unknown) => cb(tx));
@@ -105,15 +123,15 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
 
     const stellar = { getStakeInfo: jest.fn().mockResolvedValue({ staked: '1000000000000', unbonding: '0', unbond_available_at: 0, min_stake: '1', eligible: true }),  hasUsdcTrustline: jest.fn().mockResolvedValue(true) } as any;
     const matching = {
-      pickLp: jest.fn().mockResolvedValue({ staked: 1000000000000n, id: 'lp1', stellarAddress: LP, paymentMethodId: 'pm1', details: 'BCA 123' }),
+      pickLp: jest.fn().mockResolvedValue({ staked: 1000000000000n, id: 'lp1', stellarAddress: LP, paymentMethodId: 'pm1', details: 'BCA 123', label: 'BCA main' }),
     } as any;
-    const cfg = { platformWallet: PLATFORM } as any;
+    const cfg = { platformWallet: PLATFORM, kycRequireAml: opts.kycRequireAml } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
     const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
     const storage = {} as any;
 
     const svc = new OrderService(prisma, stellar, matching, cfg, markets, notifications, storage, userReputation, orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg));
-    return { svc, prisma, tx, txQuote, txOrder, txExecuteRaw, transactionSpy, userReputation };
+    return { svc, prisma, tx, txLp, txQuote, txOrder, txExecuteRaw, transactionSpy, userReputation };
   }
 
   it('TOP_UP/WITHDRAW path: wraps the critical section in prisma.$transaction exactly once', async () => {
@@ -150,6 +168,89 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
       'no eligible LP available',
     );
+  });
+
+  it.each([true, false])('re-reads the picked provider with the identity rule for kycRequireAml=%s, exactly', async (requireAml) => {
+    const { svc, txLp } = makeSvc({ kycRequireAml: requireAml });
+    await svc.createFromQuote(USER, 'q1', 'bank details');
+    expect(txLp.count).toHaveBeenCalledTimes(1);
+    expect(txLp.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'lp1',
+        status: 'APPROVED',
+        online: true,
+        lastHeartbeatAt: { gt: expect.any(Date) },
+        person: providerIdentity(requireAml),
+      }),
+    });
+  });
+
+  it('re-reads the very payment method that was picked, so a provider that switched it off while keeping another on gets no order', async () => {
+    const { svc, txLp, txQuote, txOrder } = makeSvc({ activeMethodIds: ['pm2'] });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
+    expect(txLp.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'lp1',
+        paymentMethods: { some: { id: 'pm1', active: true, details: 'BCA 123', rail: 'BANK', label: 'BCA main' } },
+      }),
+    });
+    expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the provider changed the account details of the picked method between the match and the write', async () => {
+    const { svc, txQuote, txOrder } = makeSvc({ methodNowReads: { details: 'BCA 999', rail: 'BANK' } });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
+    expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the provider renamed the picked method, because the label is copied to the order and shown to the customer', async () => {
+    const { svc, txOrder } = makeSvc({ methodNowReads: { details: 'BCA 123', rail: 'BANK', label: 'BCA other' } });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the picked method now sits on another rail', async () => {
+    const { svc, txOrder } = makeSvc({ methodNowReads: { details: 'BCA 123', rail: 'QRIS' } });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('still opens the order when the picked payment method is the active one', async () => {
+    const { svc, txOrder } = makeSvc({ activeMethodIds: ['pm1', 'pm2'] });
+    await svc.createFromQuote(USER, 'q1', 'bank details');
+    expect(txOrder.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads after the provider capacity lock is taken, so a writer that waits on that lock is seen', async () => {
+    const { svc, txLp, txExecuteRaw } = makeSvc();
+    await svc.createFromQuote(USER, 'q1', 'bank details');
+    expect(txExecuteRaw).toHaveBeenCalledTimes(2);
+    expect(txLp.count.mock.invocationCallOrder[0]).toBeGreaterThan(txExecuteRaw.mock.invocationCallOrder[1]);
+  });
+
+  it('refuses the order, consumes no quote and writes no order when the picked provider no longer matches, and says nothing about capacity', async () => {
+    const { svc, txQuote, txOrder } = makeSvc({ providerStillMatchable: false });
+
+    expect.assertions(5);
+    try {
+      await svc.createFromQuote(USER, 'q1', 'bank details');
+    } catch (e) {
+      expect((e as Error).message).toBe('the matched provider is no longer available');
+      expect(interactiveSentenceOf(e)).toBe(NO_PROVIDER_SENTENCE);
+      expect(interactiveSentenceOf(e)).not.toBe(LP_CAPACITY_LOST_SENTENCE);
+    }
+    expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
   });
 
   it('hands the lost-capacity refusal the sentence that blames the lost headroom, not the matcher\'s global-absence sentence', async () => {

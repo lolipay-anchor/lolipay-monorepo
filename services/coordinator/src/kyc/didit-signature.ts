@@ -34,3 +34,18 @@ export function verifyDiditDelivery(delivery: {
   }
   return { trusted: true };
 }
+
+export function customerTag(secret: string, customerRef: string): string {
+  return createHmac('sha256', secret).update(`lolipay-customer:${customerRef}`).digest('hex');
+}
+
+export function customerTagMatches(secret: string, customerRef: string, tag: string | undefined): boolean {
+  if (!secret || !tag) return false;
+  const a = Buffer.from(customerTag(secret, customerRef), 'utf8');
+  const b = Buffer.from(tag, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function customerTagKey(cfg: { diditWebhookSecret: string }): string {
+  return cfg.diditWebhookSecret;
+}

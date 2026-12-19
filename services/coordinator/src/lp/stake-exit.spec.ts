@@ -172,7 +172,7 @@ describe('a provider can always reach their own staked money on the way OUT, wha
         buildClaimUnstakeTx: jest.fn(async () => ({ xdr: 'x', networkPassphrase: 'n' })),
         getStakeInfo: jest.fn(async () => ({ staked: '0', unbonding: '0', eligible: false })),
       };
-      return { svc: new LpService(prisma, stellar), prisma, stellar };
+      return { svc: new LpService(prisma, stellar, { kycRequireAml: true } as any), prisma, stellar };
     }
 
     async function refusal(call: Promise<unknown>) {

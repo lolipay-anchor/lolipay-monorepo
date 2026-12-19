@@ -1,8 +1,10 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { createHmac } from 'crypto';
+import { customerTag } from './didit-signature';
 import { bootAuthApp, sessionToken } from '../auth/auth-test-helpers';
 import { Keypair } from '@stellar/stellar-sdk';
+import { PersonService } from '../person/person.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 
@@ -37,6 +39,15 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
     'x-signature': createHmac('sha256', secret).update(Buffer.from(raw, 'utf8')).digest('hex'),
     'x-timestamp': ts,
   });
+
+  const follow = async (kp: Keypair, session: string) => {
+    const person = await app.get(PersonService).lookupPerson(kp.publicKey());
+    await prisma.kycVerification.create({
+      data: { customerRef: kp.publicKey(), personId: person!.id, status: 'PROCESSING', providerRef: session },
+    });
+  };
+
+  const vd = (ref: string) => `${ref}.${customerTag(secret, ref)}`;
 
   let prisma: PrismaService;
   let savedEnv: string | undefined;
@@ -142,6 +153,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('records a screened approval against a person the anchor already knows', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-1');
 
     const raw = JSON.stringify({
       event_id: 'e-1',
@@ -149,7 +161,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-1',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });
@@ -165,9 +177,44 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
     expect(row!.personId).not.toBeNull();
   });
 
+  it('leaves a verified customer alone when a stranger names them in an unsigned refusal from a session nobody here opened', async () => {
+    const kp = Keypair.random();
+    await sessionToken(app, kp);
+    await follow(kp, 'sess-own');
+
+    const accept = JSON.stringify({
+      event_id: 'e-own',
+      webhook_type: 'status.updated',
+      timestamp: Math.floor(Date.now() / 1000),
+      session_id: 'sess-own',
+      status: 'Approved',
+      vendor_data: vd(kp.publicKey()),
+      environment: 'sandbox',
+      decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
+    });
+    await post(accept, signed(accept)).expect(200);
+
+    const strangers = JSON.stringify({
+      event_id: 'e-stranger',
+      webhook_type: 'status.updated',
+      timestamp: Math.floor(Date.now() / 1000),
+      session_id: 'sess-stranger',
+      status: 'Declined',
+      vendor_data: kp.publicKey(),
+      environment: 'sandbox',
+      decision: { aml_screenings: [{ status: 'Declined', total_hits: 1, hits: [{ score: 0.9 }], warnings: [] }] },
+    });
+    await post(strangers, signed(strangers)).expect(200);
+
+    const row = await prisma.kycVerification.findUnique({ where: { customerRef: kp.publicKey() } });
+    expect(row!.status).toBe('ACCEPTED');
+    expect(row!.providerRef).toBe('sess-own');
+  });
+
   it('keeps the door to the vendor open on the Not Started delivery Didit sends at session creation: PROCESSING with no delivery time', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-not-started');
 
     const raw = JSON.stringify({
       event_id: 'e-ns',
@@ -175,7 +222,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-not-started',
       status: 'Not Started',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
     });
     await post(raw, signed(raw)).expect(200);
@@ -189,6 +236,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('refuses an approval whose screening carried a hit, records the refusal against the person', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-hit');
 
     const raw = JSON.stringify({
       event_id: 'e-hit',
@@ -196,7 +244,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-hit',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 1, hits: [{ score: 0.4 }], warnings: [] }] },
     });
@@ -213,6 +261,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('asks a customer again when the vendor approved them with a screening this anchor cannot read, and marks the row so the monitor can count it', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-unreadable');
 
     const raw = JSON.stringify({
       event_id: 'e-unreadable',
@@ -220,7 +269,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-unreadable',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: ['SOME_NEW_WARNING'] }] },
     });
@@ -237,6 +286,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('asks a customer again with the did-not-run marker when the vendor approved them but could not run the screening, so a vendor outage is counted apart from an unreadable payload', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-didnotrun');
 
     const raw = JSON.stringify({
       event_id: 'e-didnotrun',
@@ -244,7 +294,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-didnotrun',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: ['COULD_NOT_PERFORM_AML_SCREENING'] }] },
     });
@@ -267,7 +317,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-2',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'live',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });
@@ -291,7 +341,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: bodyTime(),
       session_id: 'sess-clock',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });
@@ -333,7 +383,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       timestamp: Math.floor(Date.now() / 1000),
       user_id: 'usr-1',
       status: 'ACTIVE',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
     });
     await post(raw, signed(raw)).expect(200);
@@ -345,12 +395,13 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('still applies a delivery with no event name at all, so a real verdict is never dropped by the event filter', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-noname');
     const raw = JSON.stringify({
       event_id: 'e-noname',
       timestamp: Math.floor(Date.now() / 1000),
       session_id: 'sess-live-noname',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: vd(kp.publicKey()),
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });

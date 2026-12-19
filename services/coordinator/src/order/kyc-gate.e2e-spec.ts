@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Keypair } from '@stellar/stellar-sdk';
+import { seedVerifiedProvider } from '../../test/e2e-provider';
 import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
 import path from 'path';
@@ -18,6 +19,7 @@ import { onChainTradeFor } from './test-helpers';
 import { KYC_PROVIDER } from '../kyc/kyc-provider';
 import { StubKycProvider } from '../kyc/stub-kyc-provider';
 import { createHmac } from 'crypto';
+import { customerTag } from '../kyc/didit-signature';
 import { invalidateAllConfigCaches } from '../config/config-cache';
 
 const noopStorage = {
@@ -80,13 +82,7 @@ describe('a deposit cannot be opened by an identity the anchor has not verified'
     await prisma.paymentMethod.deleteMany({});
     await prisma.lp.deleteMany({});
     lpKp = Keypair.random();
-    const lp = await prisma.lp.create({
-      data: {
-        stellarAddress: lpKp.publicKey(), status: 'APPROVED', online: true,
-        lastHeartbeatAt: new Date(), contact: 'lp@kyc.test', liquidityProof: 'proof',
-        approvedAt: new Date(),
-      },
-    });
+    const lp = await seedVerifiedProvider(prisma, { stellarAddress: lpKp.publicKey(), contact: 'lp@kyc.test' });
     await prisma.paymentMethod.create({
       data: { lpId: lp.id, rail: 'BANK', label: 'BCA', details: 'BCA 1', active: true },
     });
@@ -272,12 +268,17 @@ describe('a deposit cannot be opened by an identity the anchor has not verified'
       })
       .expect(202);
 
+    await prisma.kycVerification.update({
+      where: { customerRef: kp.publicKey() },
+      data: { providerRef: 'gate-proof-session' },
+    });
+
     const body = JSON.stringify({
       event_id: 'gate-proof',
       timestamp: Math.floor(Date.now() / 1000),
-      session_id: '7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47',
+      session_id: 'gate-proof-session',
       status: 'Approved',
-      vendor_data: kp.publicKey(),
+      vendor_data: `${kp.publicKey()}.${customerTag(process.env.DIDIT_WEBHOOK_SECRET!, kp.publicKey())}`,
       environment: 'sandbox',
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });

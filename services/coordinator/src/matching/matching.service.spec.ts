@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
-import { MatchingService, matchableLpWhere } from './matching.service';
+import { MatchingService, matchableLpWhere, providerIdentity, HEARTBEAT_STALE_MS } from './matching.service';
+import { acceptedForFunds } from '../kyc/screening-requirement';
 import type { PersonId } from '../person/person.service';
 
 const PM = { id: 'pm1', rail: 'BANK', active: true, currency: 'IDR', details: 'BCA 123' };
@@ -79,6 +80,8 @@ function makeStellar(eligibilityMap: Record<string, boolean>) {
   } as any;
 }
 
+const NOW = new Date('2026-12-19T10:00:00.000Z');
+
 describe('MatchingService.pickLp', () => {
   it('picks the least-active eligible LP', async () => {
     const busyLp = makeCandidate('lp-busy', 'GBUSY', 5);
@@ -86,7 +89,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([busyLp, idleLp]);
     const stellar = makeStellar({ GBUSY: true, GIDLE: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     const result = await svc.pickLp('BANK', 'IDR', 1n);
 
     expect(result.id).toBe('lp-idle');
@@ -101,7 +104,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([ineligible, eligible]);
     const stellar = makeStellar({ GBAD: false, GGOOD: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     const result = await svc.pickLp('BANK', 'IDR', 1n);
 
     expect(result.id).toBe('lp-good');
@@ -114,7 +117,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([lp1, lp2]);
     const stellar = makeStellar({ GAAAA: false, GBBBB: false });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     await expect(svc.pickLp('BANK', 'IDR', 1n)).rejects.toThrow(ServiceUnavailableException);
     await expect(svc.pickLp('BANK', 'IDR', 1n)).rejects.toThrow('no eligible LP available');
   });
@@ -123,7 +126,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([]);
     const stellar = makeStellar({});
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     await expect(svc.pickLp('QRIS', 'IDR', 1n)).rejects.toThrow(ServiceUnavailableException);
   });
 
@@ -133,7 +136,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([phpOnlyLp, idrLp]);
     const stellar = makeStellar({ GPHP: true, GIDR: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     const result = await svc.pickLp('BANK', 'IDR', 1n);
 
     expect(result.id).toBe('lp-idr');
@@ -145,43 +148,87 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([phpOnlyLp]);
     const stellar = makeStellar({ GPHP: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     await expect(svc.pickLp('BANK', 'IDR', 1n)).rejects.toThrow(ServiceUnavailableException);
   });
 
-  it('queries LPs with online:true (persistent intent) and NO lastHeartbeatAt clause at all — the heartbeat is an observation, not a gate (ADR 0053)', async () => {
-    const idrLp = makeCandidate('lp-idr', 'GIDR', 0, PM);
-    const prisma = makePrisma([idrLp]);
-    const stellar = makeStellar({ GIDR: true });
+  it('queries LPs with online:true, a heartbeat newer than 120 seconds ago, and the provider identity rule', async () => {
+    jest.useFakeTimers().setSystemTime(NOW);
+    try {
+      const idrLp = makeCandidate('lp-idr', 'GIDR', 0, PM);
+      const prisma = makePrisma([idrLp]);
+      const stellar = makeStellar({ GIDR: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+      const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
+      await svc.pickLp('BANK', 'IDR', 1n);
+
+      const where = (prisma.lp.findMany as jest.Mock).mock.calls[0][0].where;
+      expect(where.status).toBe('APPROVED');
+      expect(where.online).toBe(true);
+      expect(where.lastHeartbeatAt).toEqual({ gt: new Date(NOW.getTime() - 120_000) });
+      expect(where.person).toEqual(providerIdentity(true));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('hands the screening requirement of the config to the identity rule, not a constant', async () => {
+    const prisma = makePrisma([makeCandidate('lp-a', 'GA', 0, PM)]);
+    const svc = new MatchingService(prisma, makeStellar({ GA: true }), { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: false } as any);
     await svc.pickLp('BANK', 'IDR', 1n);
+    const where = prisma.lp.findMany.mock.calls[0][0].where;
+    expect(where.person).toEqual(providerIdentity(false));
+    expect(where.person).not.toEqual(providerIdentity(true));
+  });
 
-    const where = (prisma.lp.findMany as jest.Mock).mock.calls[0][0].where;
-    expect(where.status).toBe('APPROVED');
-    expect(where.online).toBe(true);
-    expect(where).not.toHaveProperty('lastHeartbeatAt');
+  it('the cutoff is exactly now minus 120 seconds, and 120 seconds is a constant', () => {
+    expect(HEARTBEAT_STALE_MS).toBe(120_000);
+    expect(matchableLpWhere(true, NOW).lastHeartbeatAt).toEqual({ gt: new Date(NOW.getTime() - 120_000) });
+  });
+
+  it('the identity rule admits only a plain G reference accepted for funds, and refuses a rejection under any reference', () => {
+    expect(providerIdentity(true)).toEqual({
+      is: {
+        kyc: {
+          some: { ...acceptedForFunds(true), customerRef: { startsWith: 'G', not: { contains: ':' } } },
+          none: { status: 'REJECTED' },
+        },
+      },
+    });
   });
 
   it('asks for every provider the shared matchability rule names, so the monitor that counts them cannot drift from the matcher that picks them', async () => {
     const prisma = makePrisma([makeCandidate('lp-a', 'GA', 0, PM)]);
     const stellar = makeStellar({ GA: true });
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
 
     await svc.pickLp('BANK', 'IDR', 1n);
 
     const where = prisma.lp.findMany.mock.calls[0][0].where;
-    const shared = matchableLpWhere();
-    expect(Object.keys(shared)).toHaveLength(3);
+    const shared = matchableLpWhere(true);
+    expect(Object.keys(shared).sort()).toEqual(['lastHeartbeatAt', 'online', 'paymentMethods', 'person', 'status']);
     for (const key of Object.keys(shared)) {
       expect(Object.keys(where)).toContain(key);
     }
     expect(where.status).toBe(shared.status);
     expect(where.online).toBe(shared.online);
-    expect(where).not.toHaveProperty('lastHeartbeatAt');
+    expect(where).toHaveProperty('lastHeartbeatAt');
+    expect(where).toHaveProperty('person');
   });
 
-  describe('Join-A: presence, not liveness, is what pickLp requires (ADR 0053)', () => {
+  describe('Join-A: a provider is matched only while its app is open and its person is verified (ADR 0062)', () => {
+    function matchesRef(ref: string, cond: any): boolean {
+      if (cond.startsWith !== undefined && !ref.startsWith(cond.startsWith)) return false;
+      if (cond.not?.contains !== undefined && ref.includes(cond.not.contains)) return false;
+      return true;
+    }
+    function matchesKyc(row: any, cond: Record<string, any>): boolean {
+      return Object.entries(cond).every(([k, v]) => {
+        if (k === 'customerRef') return matchesRef(row.customerRef, v);
+        if (v && typeof v === 'object' && 'not' in v) return row[k] !== v.not;
+        return row[k] === v;
+      });
+    }
     function evalWhere(row: any, where: Record<string, any>): boolean {
       return Object.entries(where).every(([key, cond]) => {
         if (key === 'paymentMethods') {
@@ -189,6 +236,11 @@ describe('MatchingService.pickLp', () => {
           return row.paymentMethods.some((pm: any) =>
             Object.entries(some).every(([k, v]) => pm[k] === v),
           );
+        }
+        if (key === 'person') {
+          if (!row.person) return false;
+          const { some, none } = (cond as any).is.kyc;
+          return row.person.kyc.some((k: any) => matchesKyc(k, some)) && !row.person.kyc.some((k: any) => matchesKyc(k, none));
         }
         if (cond && typeof cond === 'object' && 'gt' in cond) {
           return row[key] instanceof Date && row[key].getTime() > (cond as any).gt.getTime();
@@ -218,27 +270,67 @@ describe('MatchingService.pickLp', () => {
       } as any;
     }
 
-    it('picks a provider whose browser tab has been closed for a week, because the heartbeat only runs while it is open and no longer gates a match', async () => {
-      const staleHeartbeat = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      const candidate = {
-        id: 'lp-stale',
-        stellarAddress: 'GSTALE',
+    const ACCEPTED = { customerRef: 'GPROV', status: 'ACCEPTED', screenedAt: new Date(), deliveredAt: new Date() };
+
+    function provider(over: Record<string, any> = {}) {
+      return {
+        id: 'lp-1',
+        stellarAddress: 'GPROV',
         status: 'APPROVED',
         online: true,
-        lastHeartbeatAt: staleHeartbeat,
+        lastHeartbeatAt: new Date(NOW.getTime() - 30_000),
         paymentMethods: [PM],
+        person: { kyc: [ACCEPTED] },
         _count: { orders: 0 },
+        ...over,
       };
-      const prisma = makeRealisticPrisma([candidate]);
-      const stellar = makeStellar({ GSTALE: true });
+    }
 
-      const svc = new MatchingService(prisma, stellar, {
-        walletsOf: jest.fn(),
-        lookupPerson: jest.fn(async () => null),
-      } as any);
-      const result = await svc.pickLp('BANK', 'IDR', 1n);
+    async function pick(candidate: any, requireAml = true) {
+      jest.useFakeTimers().setSystemTime(NOW);
+      try {
+        const svc = new MatchingService(makeRealisticPrisma([candidate]), makeStellar({ GPROV: true }), {
+          walletsOf: jest.fn(),
+          lookupPerson: jest.fn(async () => null),
+        } as any, { kycRequireAml: requireAml } as any);
+        return await svc.pickLp('BANK', 'IDR', 1n);
+      } finally {
+        jest.useRealTimers();
+      }
+    }
 
-      expect(result.stellarAddress).toBe('GSTALE');
+    it('admits a verified provider whose app beat 30 seconds ago', async () => {
+      expect((await pick(provider())).stellarAddress).toBe('GPROV');
+    });
+
+    it('refuses a provider whose browser tab has been closed for a week', async () => {
+      await expect(pick(provider({ lastHeartbeatAt: new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000) }))).rejects.toThrow(ServiceUnavailableException);
+    });
+
+    it('refuses a provider that has never beaten', async () => {
+      await expect(pick(provider({ lastHeartbeatAt: null }))).rejects.toThrow(ServiceUnavailableException);
+    });
+
+    it('refuses a provider with no linked person', async () => {
+      await expect(pick(provider({ person: null }))).rejects.toThrow(ServiceUnavailableException);
+    });
+
+    it('refuses a provider whose person was rejected under another reference beside an accepted one', async () => {
+      const person = { kyc: [ACCEPTED, { customerRef: 'GPROV:7001', status: 'REJECTED', screenedAt: null, deliveredAt: null }] };
+      await expect(pick(provider({ person }))).rejects.toThrow(ServiceUnavailableException);
+    });
+
+    it('refuses an accepted check that was not screened when screening is required, and admits it when it is not', async () => {
+      const person = { kyc: [{ ...ACCEPTED, screenedAt: null }] };
+      await expect(pick(provider({ person }), true)).rejects.toThrow(ServiceUnavailableException);
+      expect((await pick(provider({ person }), false)).stellarAddress).toBe('GPROV');
+    });
+
+    it('refuses a check accepted only under a memo or a muxed reference', async () => {
+      for (const customerRef of ['GPROV:7001', 'MABCDEF']) {
+        const person = { kyc: [{ ...ACCEPTED, customerRef }] };
+        await expect(pick(provider({ person }))).rejects.toThrow(ServiceUnavailableException);
+      }
     });
   });
 
@@ -248,7 +340,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([idrLp]);
     const stellar = makeStellar({ GIDR: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     const result = await svc.pickLp('BANK', 'IDR', 1n);
 
     expect(result.label).toBe('Provider Label Under Test 4f2');
@@ -259,7 +351,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([idrLp]);
     const stellar = makeStellar({ GIDR: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
 
     await svc.pickLp('BANK', 'PHP', 1n).catch(() => {});
 
@@ -277,7 +369,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([multiLp]);
     const stellar = makeStellar({ GMULTI: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     const result = await svc.pickLp('BANK', 'IDR', 1n);
 
     expect(result.paymentMethodId).toBe(PM_MULTI_IDR.id);
@@ -289,7 +381,7 @@ describe('MatchingService.pickLp', () => {
     const prisma = makePrisma([multiLp]);
     const stellar = makeStellar({ GMULTI: true });
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     const result = await svc.pickLp('BANK', 'PHP', 1n);
 
     expect(result.paymentMethodId).toBe(PM_MULTI_PHP.id);
@@ -319,7 +411,7 @@ describe('MatchingService.pickLp', () => {
     const svc = new MatchingService(prisma, stellar, {
       walletsOf: jest.fn(async () => ['GOWN']),
       lookupPerson: jest.fn(async () => null),
-    } as any);
+    } as any, { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 100n, 'person-1' as PersonId)).rejects.toThrow(
       ServiceUnavailableException,
@@ -342,7 +434,7 @@ describe('MatchingService.pickLp', () => {
       ),
     } as any;
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
     const result = await svc.pickLp('BANK', 'IDR', 1n);
 
     expect(result.id).toBe('lp-unbonding');
@@ -359,7 +451,7 @@ describe('MatchingService.pickLp', () => {
     } as any;
     const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 1000000000001n)).rejects.toThrow(ServiceUnavailableException);
 
@@ -377,7 +469,7 @@ describe('MatchingService.pickLp', () => {
     const stellar = { getStakeInfo: jest.fn(() => Promise.reject(new Error('rpc unreachable'))) } as any;
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
-    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any);
+    const svc = new MatchingService(prisma, stellar, { walletsOf: jest.fn(), lookupPerson: jest.fn(async () => null) } as any, { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 1n)).rejects.toThrow(ServiceUnavailableException);
     await expect(svc.pickLp('BANK', 'IDR', 1n)).rejects.toThrow('no eligible LP available');

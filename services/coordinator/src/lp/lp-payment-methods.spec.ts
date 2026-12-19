@@ -18,7 +18,7 @@ function makePrisma(overrides: Partial<Record<string, any>> = {}) {
 }
 
 function makeSvc(prisma: any) {
-  return new LpService(prisma, {} as any);
+  return new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 }
 
 const DANGEROUS_CODE_POINTS: Array<[string, string]> = [

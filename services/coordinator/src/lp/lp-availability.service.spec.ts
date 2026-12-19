@@ -11,7 +11,7 @@ function makePrisma() {
 }
 
 function makeSvc(prisma: any) {
-  return new LpService(prisma, {} as any);
+  return new LpService(prisma, {} as any, { kycRequireAml: true } as any);
 }
 
 describe('LpService.heartbeat', () => {

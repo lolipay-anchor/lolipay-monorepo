@@ -23,7 +23,7 @@ import { jwtVerifyOptions } from '../auth/jwt-options';
 
 const CORS_ORIGINS = corsAllowlist(process.env.CORS_ORIGINS);
 
-const PRESENCE_BUMP_INTERVAL_MS = 60_000;
+const PRUNE_INTERVAL_MS = 60_000;
 
 const JOIN_ORDER_RATE_LIMIT = 30;
 const JOIN_ORDER_RATE_WINDOW_MS = 10_000;
@@ -60,24 +60,20 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   private socketsByAddress = new Map<string, Set<string>>();
 
-  private lpAddressesOnline = new Set<string>();
-
   private joinAttempts = new Map<string, { count: number; windowStart: number }>();
 
   private connectAttempts = new Map<string, { count: number; windowStart: number }>();
-  private presenceInterval?: ReturnType<typeof setInterval>;
+  private pruneInterval?: ReturnType<typeof setInterval>;
   private expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   private async applyRoleChange(socket: Socket, data: SocketData, role: Role): Promise<void> {
     if (data.role === 'admin') await socket.leave('admin:orders');
     if (data.role === 'lp') {
       await socket.leave('lp:assignments');
-      this.lpAddressesOnline.delete(data.address);
     }
     if (role === 'admin') await socket.join('admin:orders');
     if (role === 'lp') {
       await socket.join('lp:assignments');
-      this.lpAddressesOnline.add(data.address);
     }
     socket.data = { address: data.address, role, cls: data.cls } satisfies SocketData;
   }
@@ -94,18 +90,15 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     private cfg: AppConfigService,
     private prisma: PrismaService,
   ) {
-    this.presenceInterval = setInterval(() => {
-      this.bumpLpPresence().catch((e) =>
-        this.log.warn(`presence bump failed: ${e instanceof Error ? e.message : String(e)}`),
-      );
+    this.pruneInterval = setInterval(() => {
       this.pruneConnectAttempts();
-    }, PRESENCE_BUMP_INTERVAL_MS);
+    }, PRUNE_INTERVAL_MS);
 
-    this.presenceInterval.unref?.();
+    this.pruneInterval.unref?.();
   }
 
   onModuleDestroy(): void {
-    if (this.presenceInterval) clearInterval(this.presenceInterval);
+    if (this.pruneInterval) clearInterval(this.pruneInterval);
     this.expiryTimers.forEach((timer) => clearTimeout(timer));
     this.expiryTimers.clear();
   }
@@ -168,6 +161,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       return;
     }
 
+    if (socket.disconnected) {
+      this.releaseSocketSlot(address, socket.id);
+      return;
+    }
+
     socket.data = { address, role, cls } satisfies SocketData;
 
     const remaining = Math.min(expiresAt - Date.now(), MAX_TIMER_MS);
@@ -191,18 +189,6 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     if (role === 'lp') {
       await socket.join('lp:assignments');
-      this.lpAddressesOnline.add(address);
-
-      try {
-        await this.prisma.lp.update({
-          where: { stellarAddress: address },
-          data: { lastHeartbeatAt: new Date() },
-        });
-      } catch (e) {
-        this.log.warn(
-          `presence liveness-bump failed for ${address}: ${e instanceof Error ? e.message : String(e)}`,
-        );
-      }
     }
   }
 
@@ -213,11 +199,6 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (!data?.address) return;
 
     this.releaseSocketSlot(data.address, socket.id);
-    const stillConnected = (this.socketsByAddress.get(data.address)?.size ?? 0) > 0;
-
-    if (data.role === 'lp' && !stillConnected) {
-      this.lpAddressesOnline.delete(data.address);
-    }
   }
 
   @SubscribeMessage('join:order')
@@ -353,19 +334,6 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     const now = Date.now();
     for (const [address, rec] of this.connectAttempts) {
       if (now - rec.windowStart > CONNECT_RATE_WINDOW_MS) this.connectAttempts.delete(address);
-    }
-  }
-
-  private async bumpLpPresence(): Promise<void> {
-    if (this.lpAddressesOnline.size === 0) return;
-    const addresses = Array.from(this.lpAddressesOnline);
-    try {
-      await this.prisma.lp.updateMany({
-        where: { stellarAddress: { in: addresses }, status: 'APPROVED' },
-        data: { lastHeartbeatAt: new Date() },
-      });
-    } catch (e) {
-      this.log.warn(`presence bump write failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 }

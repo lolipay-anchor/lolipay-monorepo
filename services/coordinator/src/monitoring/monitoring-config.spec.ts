@@ -10,8 +10,8 @@ describe('the environment template offers every variable the monitor needs', () 
     expect(env).toMatch(/^ALERT_WEBHOOK_URL=/m);
   });
 
-  it('offers HEARTBEAT_STALE_SECONDS, which the matching guard reads', () => {
-    expect(env).toMatch(/^HEARTBEAT_STALE_SECONDS=/m);
+  it('does not offer HEARTBEAT_STALE_SECONDS, because the window is a constant and a setting could switch the promise off', () => {
+    expect(env).not.toMatch(/HEARTBEAT_STALE_SECONDS/);
   });
 });
 

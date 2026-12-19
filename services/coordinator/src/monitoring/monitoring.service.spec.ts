@@ -1,3 +1,4 @@
+import { HEARTBEAT_STALE_MS, providerIdentity } from '../matching/matching.service';
 import { MonitoringService, MONITORING_ALERT_SCOPE } from './monitoring.service';
 import { DiditRefusalsService } from './didit-refusals.service';
 import { byUrgencyFirst } from './alerts.service';
@@ -22,6 +23,7 @@ function make(opts: {
   webhook?: string;
   kycRequireAml?: boolean;
   matchableLps?: number | 'throws';
+  verifiedLps?: number | 'throws';
   stuckCounts?: 'throws';
   alertHistoryRow?: { fingerprint: string; firstSeenAt: Date; sendCount: number } | null | 'throws';
 }) {
@@ -55,9 +57,11 @@ function make(opts: {
     adminAudit: { findMany: jest.fn().mockResolvedValue([]) },
     lp: {
       count:
-        opts.matchableLps === 'throws'
-          ? jest.fn().mockRejectedValue(new Error('database unreachable'))
-          : jest.fn().mockResolvedValue(opts.matchableLps ?? 1),
+        jest.fn().mockImplementation(async ({ where }: any) => {
+          const answer = 'online' in where ? opts.matchableLps : (opts.verifiedLps ?? opts.matchableLps);
+          if (answer === 'throws') throw new Error('database unreachable');
+          return answer ?? 1;
+        }),
     },
     alertState: {
       findUnique:
@@ -296,6 +300,50 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries')).toBeUndefined();
   });
 
+  it('alerts on the first refusal dropped for naming a session this anchor cannot show it opened, because a stranger can name anybody', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('a delivery named a session this anchor cannot show it opened', true);
+    await svc.checkAndAlert();
+    const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(dropped).toBeDefined();
+    expect(dropped.urgency).toBe('routine');
+    expect(dropped.text).toContain('1 refusal');
+    expect(dropped.text).toContain('1 delivery in the last 24 hours was dropped');
+    expect(dropped.text).not.toContain('late refusal lands');
+    expect(dropped.text).toContain('a replaced webhook secret');
+  });
+
+  it('sends a new alert when a second refusal is dropped after the first, instead of waiting out the repeat window', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('x', true, 'sess-a');
+    await svc.checkAndAlert();
+    const first = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    raised.length = 0;
+    refusals.droppedOutOfSession('x', true, 'sess-b');
+    await svc.checkAndAlert();
+    const second = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+    expect(second.text).toContain('sess-b');
+  });
+
+  it('names the session of the most recent dropped refusal, so an operator can compare it with the sessions opened before signing began', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('x', true, 'sess-old');
+    refusals.droppedOutOfSession('x', true, '7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47');
+    await svc.checkAndAlert();
+    const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeGreaterThan(-1);
+    expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeLessThan(dropped.text.indexOf('sess-old'));
+  });
+
+  it('keeps the threshold of three for drops that are not refusals', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('x');
+    refusals.droppedOutOfSession('x');
+    await svc.checkAndAlert();
+    expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries')).toBeUndefined();
+  });
+
   it('reports acceptances delivered in the last day with no screening while the bound workflow performs AML, because that is what a dropped or moved aml_screenings field looks like', async () => {
     const { svc, raised, prisma, refusals } = quiet();
     refusals.workflowPerformsAml(true);
@@ -439,18 +487,79 @@ describe('the platform going dark is an alert, because nothing else notices', ()
     const where = prisma.lp.count.mock.calls[0][0].where;
     expect(where.status).toBe('APPROVED');
     expect(where.online).toBe(true);
-    expect(where).not.toHaveProperty('lastHeartbeatAt');
+    expect(where.lastHeartbeatAt.gt).toBeInstanceOf(Date);
+    expect(where.person).toEqual(providerIdentity(true));
     expect(where.paymentMethods.some.active).toBe(true);
   });
 
-  it('the operator sentence no longer promises a heartbeat window that no longer gates a match (ADR 0053)', async () => {
-    const { svc } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0 });
+  it('when no provider is matchable but a verified one exists, only the provider can fix it, so it is routine and has its own fingerprint', async () => {
+    const { svc } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0, verifiedLps: 2 });
+    const alerts = await svc.buildAlerts(await svc.metrics(), new Set());
+    const dark = alerts.filter((a) => a.key === 'no_lp_matchable');
+    expect(dark).toHaveLength(1);
+    expect(dark[0].urgency).toBe('routine');
+    expect(dark[0].fingerprint).toBe('none_online');
+    expect(dark[0].text).toContain('open the provider app, sign in, switch to Online and keep it open');
+    expect(dark[0].text).toContain(`${HEARTBEAT_STALE_MS / 1000} seconds`);
+    expect(dark[0].text).toContain('ask whoever runs that provider wallet');
+  });
+
+  it('when not even a verified provider exists, an operator must act, so it stays urgent with the old fingerprint', async () => {
+    const { svc } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0, verifiedLps: 0 });
+    const alerts = await svc.buildAlerts(await svc.metrics(), new Set());
+    const dark = alerts.filter((a) => a.key === 'no_lp_matchable');
+    expect(dark).toHaveLength(1);
+    expect(dark[0].urgency).toBe('urgent');
+    expect(dark[0].fingerprint).toBe('none');
+    expect(dark[0].text).toContain('identity check');
+    expect(dark[0].text).toContain('opening a provider app will not be enough to fix it');
+    expect(dark[0].text).not.toContain('seconds');
+  });
+
+  it('counts the second time without the online and heartbeat clauses and with every other clause the matcher uses', async () => {
+    const { svc, prisma } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0, verifiedLps: 1 });
+    await svc.buildAlerts(await svc.metrics(), new Set());
+    const [first, second] = prisma.lp.count.mock.calls.map((c: any) => c[0].where);
+    expect(prisma.lp.count).toHaveBeenCalledTimes(2);
+    expect(second).not.toHaveProperty('online');
+    expect(second).not.toHaveProperty('lastHeartbeatAt');
+    const { online, lastHeartbeatAt, ...rest } = first;
+    expect(second).toEqual(rest);
+  });
+
+  it('does not count a second time while somebody is matchable', async () => {
+    const { svc, prisma } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 1 });
+    await svc.buildAlerts(await svc.metrics(), new Set());
+    expect(prisma.lp.count).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the persisted age under the fingerprint of the branch it raises', async () => {
+    const row = { fingerprint: 'none_online', firstSeenAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000), sendCount: 12 };
+    const { svc } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0, verifiedLps: 1, alertHistoryRow: row });
     const alerts = await svc.buildAlerts(await svc.metrics(), new Set());
     const dark = alerts.find((a) => a.key === 'no_lp_matchable');
-    expect(dark!.text).toContain(
-      'A provider counts only while it is APPROVED, online, and has an active payment method.',
-    );
-    expect(dark!.text).not.toContain('heartbeat within');
+    expect(dark!.fingerprint).toBe('none_online');
+    expect(dark!.text).toContain('3 days');
+    const { svc: other } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0, verifiedLps: 0, alertHistoryRow: row });
+    const urgent = (await other.buildAlerts(await other.metrics(), new Set())).find((a) => a.key === 'no_lp_matchable');
+    expect(urgent!.fingerprint).toBe('none');
+    expect(urgent!.text).not.toContain('3 days');
+  });
+
+  it('pages when the second count cannot be read, rather than reporting either branch', async () => {
+    const { svc } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0, verifiedLps: 'throws' });
+    const incomplete = new Set<string>();
+    const alerts = await svc.buildAlerts(await svc.metrics(), incomplete);
+    const blind = alerts.filter((a) => a.key === 'no_lp_matchable');
+    expect(incomplete.has('no_lp_matchable')).toBe(true);
+    expect(blind).toHaveLength(1);
+    expect(blind[0].fingerprint).toBe('unreadable');
+  });
+
+  it('counts with the screening requirement of the config, not a constant', async () => {
+    const { svc, prisma } = make({ disputes: 0, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000, matchableLps: 0, kycRequireAml: false });
+    await svc.buildAlerts(await svc.metrics(), new Set());
+    expect(prisma.lp.count.mock.calls[0][0].where.person).toEqual(providerIdentity(false));
   });
 
   it('pages when it cannot tell, rather than reporting the platform healthy', async () => {
@@ -569,9 +678,8 @@ describe('the platform going dark is an alert, because nothing else notices', ()
     });
     const alerts = await svc.buildAlerts(await svc.metrics(), new Set());
     const dark = alerts.find((a) => a.key === 'no_lp_matchable');
-    expect(dark!.text).toContain('ignores the rail and currency');
-    expect(dark!.text).toContain('on-chain stake eligibility');
-    expect(dark!.text).toContain('remaining capacity');
+    expect(dark!.text).toContain('This alert does not check stake or order size.');
+    expect(dark!.text).toContain('If it clears and orders are still refused');
   });
 
   it('a failure to read the alert history does not get mistaken for the LP query failing, and the alert stays the confident "none" alert', async () => {

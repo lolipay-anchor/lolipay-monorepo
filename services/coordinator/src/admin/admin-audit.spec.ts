@@ -41,7 +41,7 @@ describe('LpService.apply — a provider must not be able to clear its own sanct
   function svc(lpRow: any) {
     const { prisma } = makePrisma(lpRow);
     const stellar = { stakingCooldownSecs: jest.fn().mockResolvedValue(349_201), hasUsdcTrustline: jest.fn().mockResolvedValue(true) } as any;
-    return { service: new LpService(prisma, stellar), prisma };
+    return { service: new LpService(prisma, stellar, { kycRequireAml: true } as any), prisma };
   }
 
   it('refuses a re-application from a SUSPENDED provider', async () => {
@@ -100,7 +100,7 @@ describe('LpService.me — the administrator note is internal', () => {
     prisma.lp.findUnique = jest.fn().mockResolvedValue({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'SUSPENDED' });
     prisma.lp.count = jest.fn().mockResolvedValue(0);
     const stellar = { stakingCooldownSecs: jest.fn().mockResolvedValue(349_201), hasUsdcTrustline: jest.fn() } as any;
-    const service = new LpService(prisma, stellar);
+    const service = new LpService(prisma, stellar, { kycRequireAml: true } as any);
 
     await service.me(LP_ADDR);
 

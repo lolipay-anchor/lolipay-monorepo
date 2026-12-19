@@ -1,5 +1,5 @@
 import { createHmac } from 'crypto';
-import { verifyDiditDelivery } from './didit-signature';
+import { customerTag, customerTagMatches, verifyDiditDelivery } from './didit-signature';
 
 const SECRET = 'example-webhook-secret-not-a-real-one';
 const RAW = Buffer.from('{"b": 1,\n  "a":"héllo", "2":3, "10":2}', 'utf8');
@@ -94,5 +94,41 @@ describe('a delivery is trusted only when its bytes were signed by the shared se
     ['one second inside it, in the future', -299, true],
   ])('treats a timestamp %s as trusted=%s', (_n, offset, trusted) => {
     expect(verifyDiditDelivery(delivery({ timestamp: String(now() - offset) })).trusted).toBe(trusted);
+  });
+});
+
+describe('a customer reference signed into the session this anchor opens', () => {
+  const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
+  const OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
+
+  it('is the lowercase hex of an HMAC over the prefixed reference, keyed by the webhook secret', () => {
+    const expected = createHmac('sha256', SECRET).update(`lolipay-customer:${REF}`).digest('hex');
+    expect(customerTag(SECRET, REF)).toBe(expected);
+    expect(customerTag(SECRET, REF)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('matches its own reference', () => {
+    expect(customerTagMatches(SECRET, REF, customerTag(SECRET, REF))).toBe(true);
+  });
+
+  it('does not match when it was made for another customer', () => {
+    expect(customerTagMatches(SECRET, REF, customerTag(SECRET, OTHER))).toBe(false);
+  });
+
+  it('does not match when it was made with another secret', () => {
+    expect(customerTagMatches(SECRET, REF, customerTag('another-secret-not-a-real-one', REF))).toBe(false);
+  });
+
+  it.each([
+    ['no tag at all', undefined],
+    ['an empty tag', ''],
+    ['a tag of the wrong length', 'abcd'],
+    ['a tag that is not hex but is the right length', 'z'.repeat(64)],
+  ])('does not match %s', (_n, tag) => {
+    expect(customerTagMatches(SECRET, REF, tag as any)).toBe(false);
+  });
+
+  it('never matches when no secret is configured, even for the tag an empty secret would produce', () => {
+    expect(customerTagMatches('', REF, customerTag('', REF))).toBe(false);
   });
 });

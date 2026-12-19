@@ -11,7 +11,7 @@ import { AttestorService } from '../stellar/attestor.service';
 import { AppConfigService } from '../config/app-config.service';
 import { cooldownFloorSecs } from '../config/contract-limits';
 import { checkAnchorIdentity } from '../anchor/consistency';
-import { matchableLpWhere } from '../matching/matching.service';
+import { HEARTBEAT_STALE_MS, matchableLpWhere, withoutPresence } from '../matching/matching.service';
 import {
   ALERT_SAMPLE_LIMIT,
   ATTESTATION_AUDIT_ACTION,
@@ -276,20 +276,28 @@ export class MonitoringService {
         incomplete.add('slash_window_open');
       }
     try {
-      if ((await this.prisma.lp.count({ where: matchableLpWhere() })) === 0) {
-        const fingerprint = 'none';
+      const matchable = matchableLpWhere(this.cfg.kycRequireAml);
+      if ((await this.prisma.lp.count({ where: matchable })) === 0) {
+        const waiting = (await this.prisma.lp.count({ where: withoutPresence(matchable) })) > 0;
+        const fingerprint = waiting ? 'none_online' : 'none';
         const history = await this.noLpMatchableHistory(fingerprint);
         alerts.push({
           key: 'no_lp_matchable',
           fingerprint,
-          urgency: 'urgent',
-          text:
-            'no liquidity provider is matchable — every attempt to open an order is refused with "no eligible LP available". ' +
-            'A provider counts only while it is APPROVED, online, and has an active payment method. ' +
-            'Nothing an operator can do sets a provider online — there is no admin route for it; only the provider can, from their own dashboard. ' +
-            'The one operator lever is approving a suspended provider who is already online. ' +
-            'Silence here does not prove orders succeed: this check ignores the rail and currency of a particular order, on-chain stake eligibility, and remaining capacity, and it does not catch the case where the only provider left is the requester themself, or where the stake could not be read at all. ' +
-            `${alertAgeSentence(history)}.`,
+          urgency: waiting ? 'routine' : 'urgent',
+          text: waiting
+            ? 'Nobody can open a new top-up or withdrawal right now. ' +
+              `At least one approved provider has an accepted identity check and an active payment method, but none is both switched to Online and checking in. Either the toggle is off, or it is on but the app has not checked in for ${HEARTBEAT_STALE_MS / 1000} seconds, usually because it is closed. ` +
+              'What to do: ask whoever runs that provider wallet (contact is on the LPs page of the admin console) to open the provider app, sign in, switch to Online and keep it open. ' +
+              'If they say it already is, open the provider app yourself, because it may be down. ' +
+              'This alert does not check stake or order size. If it clears and orders are still refused, ask them to check "Ready to receive orders" in their app. ' +
+              `${alertAgeSentence(history)}.`
+            : 'Nobody can open a new top-up or withdrawal right now, and opening a provider app will not be enough to fix it. ' +
+              'No provider has all three: approval, an identity check accepted for their own wallet, and an active payment method. ' +
+              'What to do: open the LPs page of the admin console. If no provider is APPROVED, approve one you have vetted. ' +
+              'If one is, ask them to finish what is missing under "Ready to receive orders" in the provider app, because you cannot do it for them. If their identity was refused, it cannot be retried, so use another provider. ' +
+              'This alert does not check stake or order size. If it clears and orders are still refused, ask them to check that same list. ' +
+              `${alertAgeSentence(history)}.`,
         });
       }
     } catch (e) {
@@ -491,14 +499,21 @@ export class MonitoringService {
       this.log.warn(`could not count the refusals of the last day: ${e instanceof Error ? e.message : String(e)}`);
     }
 
-    if (refusals.outOfSession >= 3) {
+    if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
+      const n = refusals.outOfSession;
+      const refusalsNote =
+        refusals.outOfSessionRefusals > 0
+          ? `, including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (most recent sessions first: ${refusals.outOfSessionRefusalSessions.join(', ')})`
+          : '';
       alerts.push({
         key: 'didit_out_of_session_deliveries',
-        fingerprint: `${10 ** Math.floor(Math.log10(refusals.outOfSession))}+`,
+        fingerprint: [`${10 ** Math.floor(Math.log10(n))}+`, ...refusals.outOfSessionRefusalSessions.slice(0, 1)].join('/'),
         urgency: 'routine',
         text:
-          `${refusals.outOfSession} deliveries since this coordinator started, within the last 24 hours, named a session an accepted or processing row is not following and were dropped ` +
-          `— the most recent because ${refusals.outOfSessionReason}. A late approval for a session a customer abandoned and re-registered after is normal and stays dropped while the newer session still holds the row, though a late refusal lands; a steady stream means session ids no longer match what this anchor opened.`,
+          `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
+          `A refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: ` +
+          `a stranger naming a customer, a replaced webhook secret, or a session from before signing began, which needs no action. ` +
+          `Most recent reason: ${refusals.outOfSessionReason}.`,
       });
     }
 

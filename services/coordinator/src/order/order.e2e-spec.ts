@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { Keypair } from '@stellar/stellar-sdk';
+import { seedVerifiedProvider } from '../../test/e2e-provider';
 import { createHash } from 'crypto';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
@@ -138,26 +139,7 @@ describe('Order lifecycle (e2e)', () => {
     });
     await prisma.paymentMethod.deleteMany({});
     await prisma.lp.deleteMany({});
-    const lp = await prisma.lp.upsert({
-      where: { stellarAddress: lpKp.publicKey() },
-      update: {
-        status: 'APPROVED',
-        online: true,
-        lastHeartbeatAt: new Date(),
-        contact: 'lp@e2e.test',
-        liquidityProof: 'proof',
-        approvedAt: new Date(),
-      },
-      create: {
-        stellarAddress: lpKp.publicKey(),
-        status: 'APPROVED',
-        online: true,
-        lastHeartbeatAt: new Date(),
-        contact: 'lp@e2e.test',
-        liquidityProof: 'proof',
-        approvedAt: new Date(),
-      },
-    });
+    const lp = await seedVerifiedProvider(prisma, { stellarAddress: lpKp.publicKey(), contact: 'lp@e2e.test' });
 
     await prisma.paymentMethod.deleteMany({ where: { lpId: lp.id, rail: 'BANK' } });
     await prisma.paymentMethod.create({

@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
+import { customerTag, customerTagKey } from './didit-signature';
 import { KycDecision, KycProvider } from './kyc-provider';
 
 export const DIDIT_SESSION_URL = 'https://verification.didit.me/v3/session/';
@@ -137,7 +138,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       headers: { 'x-api-key': apiKey, 'content-type': 'application/json' },
       body: JSON.stringify({
         workflow_id: workflowId,
-        vendor_data: customerRef,
+        vendor_data: `${customerRef}.${customerTag(customerTagKey(this.cfg), customerRef)}`,
         expected_details: {
           first_name: fields.first_name.trim(),
           last_name: fields.last_name.trim(),

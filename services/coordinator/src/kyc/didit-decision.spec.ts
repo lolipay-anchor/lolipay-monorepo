@@ -182,6 +182,39 @@ describe('what the anchor concludes from a delivery', () => {
   });
 });
 
+describe('the customer reference arrives with the signature this anchor put beside it', () => {
+  const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
+  const TAG = 'a'.repeat(64);
+
+  it('splits the reference from the signature', () => {
+    const res = readDiditDecision(payload({ vendor_data: `${REF}.${TAG}` }));
+    expect(res.customerRef).toBe(REF);
+    expect(res.customerTag).toBe(TAG);
+  });
+
+  it('keeps a memo in the reference', () => {
+    const res = readDiditDecision(payload({ vendor_data: `${REF}:12345.${TAG}` }));
+    expect(res.customerRef).toBe(`${REF}:12345`);
+    expect(res.customerTag).toBe(TAG);
+  });
+
+  it.each([
+    ['an unsigned reference', REF],
+    ['a suffix that is too short', `${REF}.${'a'.repeat(63)}`],
+    ['a suffix with upper-case hex', `${REF}.${'A'.repeat(64)}`],
+    ['a suffix that is longer', `${REF}.${'a'.repeat(65)}`],
+  ])('returns %s unchanged and unsigned', (_n, vendor) => {
+    const res = readDiditDecision(payload({ vendor_data: vendor }));
+    expect(res.customerRef).toBe(vendor);
+    expect(res.customerTag).toBeUndefined();
+  });
+
+  it('does not invent a signature for a reference that is not a string', () => {
+    const res = readDiditDecision(payload({ vendor_data: { not: 'a string' } }));
+    expect(res.customerTag).toBeUndefined();
+  });
+});
+
 describe('a refusal names the worst thing that happened, not the first one checked', () => {
   it('names the hit, not the gap, when one screening matched and another could not run', () => {
     const res = readDiditDecision(

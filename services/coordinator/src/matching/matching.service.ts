@@ -1,9 +1,11 @@
 import { ForbiddenException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { NO_PROVIDER_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
+import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonId, PersonService } from '../person/person.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { lpExposure } from '../order/lp-exposure';
+import { acceptedForFunds } from '../kyc/screening-requirement';
 
 export interface LpMatch {
   id: string;
@@ -14,16 +16,32 @@ export interface LpMatch {
   staked: bigint;
 }
 
-export function heartbeatStaleMs() {
-  return Number(process.env.HEARTBEAT_STALE_SECONDS ?? 120) * 1000;
+export const HEARTBEAT_STALE_MS = 120_000;
+
+export function providerIdentity(requireAml: boolean) {
+  return {
+    is: {
+      kyc: {
+        some: { ...acceptedForFunds(requireAml), customerRef: { startsWith: 'G', not: { contains: ':' } } },
+        none: { status: 'REJECTED' as const },
+      },
+    },
+  };
 }
 
-export function matchableLpWhere() {
+export function matchableLpWhere(requireAml: boolean, now: Date = new Date()) {
   return {
     status: 'APPROVED' as const,
     online: true,
+    lastHeartbeatAt: { gt: new Date(now.getTime() - HEARTBEAT_STALE_MS) },
     paymentMethods: { some: { active: true } },
+    person: providerIdentity(requireAml),
   };
+}
+
+export function withoutPresence<T extends object>(where: T) {
+  const { online, lastHeartbeatAt, ...rest } = where as T & { online?: unknown; lastHeartbeatAt?: unknown };
+  return rest;
 }
 
 @Injectable()
@@ -34,6 +52,7 @@ export class MatchingService {
     private prisma: PrismaService,
     private stellar: StellarReadService,
     private people: PersonService,
+    private cfg: AppConfigService,
   ) {}
 
   async pickLp(
@@ -44,7 +63,7 @@ export class MatchingService {
   ): Promise<LpMatch> {
     const candidates = await this.prisma.lp.findMany({
       where: {
-        ...matchableLpWhere(),
+        ...matchableLpWhere(this.cfg.kycRequireAml),
         paymentMethods: { some: { rail, active: true, currency: fiat } },
       },
       include: {

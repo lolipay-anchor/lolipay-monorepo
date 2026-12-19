@@ -51,7 +51,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
   it('refuses when the only eligible provider is a wallet of the same person', async () => {
     const prisma = makePrisma([makeCandidate('lp-mine', MINE, 0)]);
     const stellar = makeStellar({ [MINE]: true });
-    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }));
+    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }), { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 1n, PERSON)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(svc.pickLp('BANK', 'IDR', 1n, PERSON)).rejects.toThrow(/your own order/i);
@@ -60,7 +60,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
   it('never asks the chain about a provider it has already refused as the caller themselves', async () => {
     const prisma = makePrisma([makeCandidate('lp-mine', MINE, 0)]);
     const stellar = makeStellar({ [MINE]: true });
-    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }));
+    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }), { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 1n, PERSON)).rejects.toBeInstanceOf(ForbiddenException);
     expect(stellar.getStakeInfo).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
       makeCandidate('lp-theirs', THEIRS, 1, PM2),
     ]);
     const stellar = makeStellar({ [MINE]: true, [THEIRS]: true });
-    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }));
+    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }), { kycRequireAml: true } as any);
 
     const match = await svc.pickLp('BANK', 'IDR', 1n, PERSON);
 
@@ -82,7 +82,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
   it('still offers that provider to a different person', async () => {
     const prisma = makePrisma([makeCandidate('lp-mine', MINE, 0)]);
     const stellar = makeStellar({ [MINE]: true });
-    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }));
+    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }), { kycRequireAml: true } as any);
 
     const match = await svc.pickLp('BANK', 'IDR', 1n, 'person-2' as PersonId);
 
@@ -95,7 +95,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
       makeCandidate('lp-theirs', THEIRS, 1, PM2),
     ]);
     const stellar = makeStellar({ [MINE]: true, [THEIRS]: false });
-    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }));
+    const svc = new MatchingService(prisma, stellar, makePeople({ [PERSON]: [MINE] }), { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 1n, PERSON)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
@@ -115,7 +115,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
       ),
     };
     const stellar = makeStellar({ [MINE]: true });
-    const svc = new MatchingService(prisma, stellar, new PersonService(prisma));
+    const svc = new MatchingService(prisma, stellar, new PersonService(prisma), { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 1n, PERSON)).rejects.toBeInstanceOf(ForbiddenException);
     expect(stellar.getStakeInfo).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
     const prisma = makePrisma([makeCandidate('lp-mine', MINE, 0)]);
     const stellar = makeStellar({ [MINE]: true });
     const people = makePeople({});
-    const svc = new MatchingService(prisma, stellar, people);
+    const svc = new MatchingService(prisma, stellar, people, { kycRequireAml: true } as any);
 
     const match = await svc.pickLp('BANK', 'IDR', 1n);
 
@@ -137,7 +137,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
     const prisma = makePrisma([makeCandidate('lp-mine', MINE, 0)]);
     const stellar = makeStellar({ [MINE]: true });
     const blindToTheLink = makePeople({}, { [MINE]: PERSON });
-    const svc = new MatchingService(prisma, stellar, blindToTheLink);
+    const svc = new MatchingService(prisma, stellar, blindToTheLink, { kycRequireAml: true } as any);
 
     await expect(svc.pickLp('BANK', 'IDR', 1n, PERSON)).rejects.toBeInstanceOf(
       ForbiddenException,
@@ -149,7 +149,7 @@ describe('MatchingService refuses to pair a person with their own provider', () 
     const prisma = makePrisma([makeCandidate('lp-theirs', THEIRS, 0)]);
     const stellar = makeStellar({ [THEIRS]: true });
     const people = makePeople({}, { [THEIRS]: 'person-9' });
-    const svc = new MatchingService(prisma, stellar, people);
+    const svc = new MatchingService(prisma, stellar, people, { kycRequireAml: true } as any);
 
     const match = await svc.pickLp('BANK', 'IDR', 1n, PERSON);
 

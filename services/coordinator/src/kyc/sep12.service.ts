@@ -6,6 +6,7 @@ import { PersonService } from '../person/person.service';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { DiditConclusion } from './didit-decision';
+import { customerTagKey, customerTagMatches } from './didit-signature';
 
 import {
   KYC_FIELD_DESCRIPTORS,
@@ -118,20 +119,23 @@ export class Sep12Service {
       }
 
       const standing = await tx.kycVerification.findUnique({ where: { customerRef } });
-      if (standing) {
-        if (standing.status === 'REJECTED') return;
-        if (
-          !refusing &&
-          (standing.status === 'ACCEPTED' || standing.status === 'PROCESSING') &&
-          standing.providerRef &&
-          standing.providerRef !== conclusion.providerRef
-        ) {
-          this.log.warn('a delivery named a session this customer is not following and was dropped');
-          this.refusals.droppedOutOfSession('a delivery named a session this customer is not following');
-          return;
+      if (standing?.status === 'REJECTED') return;
+      const followed = !!standing?.providerRef && standing.providerRef === conclusion.providerRef;
+      const tagged = customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag);
+      if (!followed && !(refusing && tagged)) {
+        this.log.warn(
+          `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: this anchor cannot show it opened that session`,
+        );
+        if (!tagged) {
+          this.refusals.droppedOutOfSession(
+            'a delivery named a session this anchor cannot show it opened',
+            refusing,
+            String(conclusion.providerRef ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),
+          );
         }
-        if (!refusing && standing.deliveredAt && standing.deliveredAt > deliveredAt) return;
+        return;
       }
+      if (!refusing && standing?.deliveredAt && standing.deliveredAt > deliveredAt) return;
       await this.writeDelivery(tx, customerRef, person.id, conclusion, deliveredAt, standing);
       return true;
     });

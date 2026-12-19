@@ -167,7 +167,7 @@ describe('LpService staking wrappers (unit)', () => {
       lp: { findUnique: jest.fn(async () => ({ id: 'lp1' })), upsert: jest.fn(), update: jest.fn(), findMany: jest.fn() },
       paymentMethod: { create: jest.fn(), findFirst: jest.fn(), update: jest.fn(), delete: jest.fn() },
     } as any;
-    return new LpService(prisma, stellar);
+    return new LpService(prisma, stellar, { kycRequireAml: true } as any);
   }
 
   it('buildStakeTx happy path → delegates to StellarReadService', async () => {

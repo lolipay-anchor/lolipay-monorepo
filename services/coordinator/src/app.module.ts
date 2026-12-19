@@ -1,7 +1,8 @@
 import { Module, Controller, Get } from '@nestjs/common';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { HeartbeatThrottlerGuard } from './lp/heartbeat-throttler.guard';
 import { TokenClassInterceptor } from './auth/token-class.interceptor';
 import { Sep10Module } from './sep10/sep10.module';
 import { AppConfigModule } from './config/config.module';
@@ -66,7 +67,7 @@ export const RATE_LIMIT_POLICY = [{ ttl: 60000, limit: 60, blockDuration: 60_000
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: HeartbeatThrottlerGuard,
     },
     {
       provide: APP_INTERCEPTOR,
