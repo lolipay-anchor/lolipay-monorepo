@@ -14,11 +14,11 @@ function requireUri(value: string): string {
   } catch {
     throw new Error(
       `JWT_ISSUER must be an absolute URI — SEP-10 tokens carry it as \`iss\`, and the ` +
-        `acceptance suite validates that claim against the "uri" format. Got: ${value}`,
+        `acceptance suite validates that claim against the "uri" format`,
     );
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error(`JWT_ISSUER must be an http(s) URI. Got: ${value}`);
+    throw new Error('JWT_ISSUER must be an http(s) URI');
   }
   if (parsed.username || parsed.password) {
     throw new Error('JWT_ISSUER must not carry a credential — it is published in every token');

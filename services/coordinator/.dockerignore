@@ -9,3 +9,5 @@ test_snapshots
 README.md
 anchor-tests
 .remember
+*.swp
+*.swo
