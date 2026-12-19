@@ -39,3 +39,28 @@ describe('resolveRole', () => {
     expect(prisma.lp.findUnique).not.toHaveBeenCalled();
   });
 });
+
+describe('resolveRole with a resolver address', () => {
+  const ADMIN = 'GADMIN...';
+  const RESOLVER = 'GRESOLVER...';
+
+  it('settles admin first, then resolver, then provider, then user', async () => {
+    const prisma = makePrisma({ stellarAddress: RESOLVER, status: 'APPROVED' });
+    await expect(resolveRole(RESOLVER, prisma, [ADMIN], 'session', RESOLVER)).resolves.toBe('resolver');
+    expect(prisma.lp.findUnique).not.toHaveBeenCalled();
+    await expect(resolveRole(ADMIN, makePrisma(null), [ADMIN], 'session', ADMIN)).resolves.toBe('admin');
+  });
+
+  it('grants the role to nobody while the setting is unset', async () => {
+    await expect(resolveRole(RESOLVER, makePrisma(null), [ADMIN], 'session')).resolves.toBe('user');
+    await expect(resolveRole(RESOLVER, makePrisma(null), [ADMIN], 'session', undefined)).resolves.toBe('user');
+  });
+
+  it('never promotes a token that may not be promoted', async () => {
+    await expect(resolveRole(RESOLVER, makePrisma(null), [ADMIN], 'sep10', RESOLVER)).resolves.toBe('user');
+  });
+
+  it('leaves everyone else as before', async () => {
+    await expect(resolveRole('GOTHER', makePrisma(null), [ADMIN], 'session', RESOLVER)).resolves.toBe('user');
+  });
+});

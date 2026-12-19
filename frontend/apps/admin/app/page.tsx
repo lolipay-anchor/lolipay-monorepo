@@ -77,11 +77,14 @@ function LpCard({ lp, pendingAction, onActionClick, onCancel, onConfirm, isPendi
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
           {lp.online && (
-            <span
-              className="inline-block w-2 h-2 rounded-full bg-lp-green"
-              aria-label="online"
-              title="Online"
-            />
+            <StatusPill tone="neutral">
+              <span title="The provider’s own switch. It does not say whether the app is open.">Switched on</span>
+            </StatusPill>
+          )}
+          {lp.hereNow && (
+            <StatusPill tone="green">
+              <span title="The provider’s app checked in within the last 2 minutes.">Here now</span>
+            </StatusPill>
           )}
           <StatusPill tone={lpStatusTone(lp.status)}>{lp.status}</StatusPill>
           {!lp.reachable && <StatusPill tone="amber">Cannot be told</StatusPill>}
@@ -272,14 +275,14 @@ function RegisterLpForm({ onDone, onCancel }: { onDone: () => void; onCancel: ()
 function LpSummaryStrip({ lps }: { lps: Lp[] }) {
   const approved = lps.filter((l) => l.status === 'APPROVED').length
   const pending = lps.filter((l) => l.status === 'PENDING').length
-  const online = lps.filter((l) => l.online).length
+  const hereNow = lps.filter((l) => l.hereNow).length
   const cannotBeTold = lps.filter((l) => !l.reachable).length
 
   return (
     <div className="grid grid-cols-4 gap-2 mb-4">
       <StatCard label="Approved" value={approved} />
       <StatCard label="Pending" value={<span className="text-lp-amber">{pending}</span>} />
-      <StatCard label="Online now" value={<span className="text-lp-green">{online}</span>} />
+      <StatCard label="Here now" value={<span className="text-lp-green">{hereNow}</span>} />
       <StatCard label="Cannot be told" value={<span className="text-lp-amber">{cannotBeTold}</span>} />
     </div>
   )
@@ -297,11 +300,13 @@ function LpList() {
   const { data: lps, isLoading, error } = useQuery({
     queryKey: ['lps', filter],
     queryFn: () => getLps(client, statusParam),
+    refetchInterval: 60_000,
   })
 
   const { data: allLps } = useQuery({
     queryKey: ['lps-all'],
     queryFn: () => getLps(client),
+    refetchInterval: 60_000,
   })
 
   const mutation = useMutation({
@@ -398,11 +403,11 @@ function LpList() {
         </p>
       )}
 
-      {!isLoading && !error && lps && lps.length === 0 && (
+      {!isLoading && lps && lps.length === 0 && (
         <p className="text-lp-muted text-sm text-center py-8">No LPs found.</p>
       )}
 
-      {!isLoading && !error && lps && lps.length > 0 && (
+      {!isLoading && lps && lps.length > 0 && (
         <ul className="space-y-3">
           {lps.map((lp) => (
             <li key={lp.id}>

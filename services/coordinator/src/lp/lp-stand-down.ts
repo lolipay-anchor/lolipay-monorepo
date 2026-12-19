@@ -2,25 +2,21 @@ import type { Logger } from '@nestjs/common';
 import type { Order, Prisma } from '../generated/prisma/client';
 import { LP_CAPACITY_LOCK_NAMESPACE } from '../order/lp-exposure';
 import { PRE_CHAIN_STATUSES } from '../order/order-status.service';
+import { STOOD_DOWN_LP_WHERE } from './lp-standing';
 import { recordAudit, type AuditAction } from '../admin/admin-audit';
 import type { NotificationService } from '../notification/notification.service';
 
-const REFUSAL_ACTION: AuditAction = 'order.cancelledByRefusal';
-const REFUSAL_ACTOR = 'system:identity-refusal';
-const REFUSAL_CAUSE = 'the provider identity check was refused';
+const REFUSAL_ACTION: AuditAction = 'order.cancelledByStandDown';
+const REFUSAL_ACTOR = 'system:provider-stand-down';
+const REFUSAL_CAUSE = 'the provider was not in good standing';
 
 export async function lockProviderCapacity(tx: Prisma.TransactionClient, lpId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LP_CAPACITY_LOCK_NAMESPACE}, hashtext(${lpId}))`;
 }
 
 export async function cancelPreChainOrdersOfRefused(tx: Prisma.TransactionClient): Promise<Order[]> {
-  const lps = await tx.lp.findMany({
-    where: { person: { is: { kyc: { some: { status: 'REJECTED' } } } } },
-    select: { id: true },
-  });
-  if (lps.length === 0) return [];
   const reachable = await tx.order.findMany({
-    where: { lpId: { in: lps.map((l) => l.id) }, status: { in: PRE_CHAIN_STATUSES as Order['status'][] } },
+    where: { status: { in: PRE_CHAIN_STATUSES as Order['status'][] }, lp: { is: STOOD_DOWN_LP_WHERE } },
     select: { id: true, status: true },
   });
   if (reachable.length === 0) return [];

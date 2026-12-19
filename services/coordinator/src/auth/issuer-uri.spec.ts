@@ -65,5 +65,18 @@ describe('only an http or https issuer is accepted', () => {
       expect(() => jwtVerifyOptions(cfg)).toThrow(/http/i);
     },
   );
-});
 
+  it.each(['not-a-uri', 'ftp://lolipay.app'])('names JWT_ISSUER and never prints what was pasted (%s)', (pasted) => {
+    const marker = `${pasted}-S${'B'.repeat(20)}`;
+    const cfg = cfgWith({ JWT_SECRET: 'a'.repeat(32), JWT_ISSUER: marker });
+    let message = '';
+    try {
+      jwtVerifyOptions(cfg);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain('JWT_ISSUER');
+    expect(message).not.toContain(marker);
+    expect(message).not.toContain('BBBBBBBBBB');
+  });
+});

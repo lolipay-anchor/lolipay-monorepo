@@ -7,7 +7,7 @@ export type AuditAction =
   | 'order.providerConfirmedReceipt'
   | 'order.disputeRoundClosed'
   | 'order.disputeFilingReplaced'
-  | 'order.cancelledByRefusal';
+  | 'order.cancelledByStandDown';
 
 export interface AuditEntry {
   actorAddress: string;

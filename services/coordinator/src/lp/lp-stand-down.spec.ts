@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { STOOD_DOWN_LP_WHERE } from './lp-standing';
 import {
   announceCancelled,
   cancelPreChainOrdersOfRefused,
@@ -7,7 +8,7 @@ import {
 
 type Row = { id: string; lpId: string; status: string };
 
-const REFUSED_WHERE = { person: { is: { kyc: { some: { status: 'REJECTED' } } } } };
+const REFUSED_WHERE = STOOD_DOWN_LP_WHERE;
 
 function build(refusedLpIds: string[], rows: Row[]) {
   const calls: string[] = [];
@@ -21,16 +22,11 @@ function build(refusedLpIds: string[], rows: Row[]) {
       }),
     },
     $executeRaw: jest.fn(async () => 0),
-    lp: {
-      findMany: jest.fn(async ({ where }: any) => {
-        calls.push('lp.findMany');
-        return JSON.stringify(where) === JSON.stringify(REFUSED_WHERE) ? refusedLpIds.map((id) => ({ id })) : [];
-      }),
-    },
     order: {
       findMany: jest.fn(async ({ where }: any) => {
         calls.push('order.findMany');
-        return rows.filter((r) => where.lpId.in.includes(r.lpId) && where.status.in.includes(r.status)).map((r) => ({ ...r }));
+        const asksForStoodDown = JSON.stringify(where.lp) === JSON.stringify({ is: REFUSED_WHERE });
+        return rows.filter((r) => asksForStoodDown && refusedLpIds.includes(r.lpId) && where.status.in.includes(r.status)).map((r) => ({ ...r }));
       }),
       updateManyAndReturn: jest.fn(async ({ where, data }: any) => {
         calls.push('order.updateManyAndReturn');
@@ -63,10 +59,10 @@ describe('the sweep cancels the pre-chain orders of every provider whose person 
     expect(rows.find((r) => r.id === 'awaiting')!.status).toBe('CANCELLED');
   });
 
-  it('asks for providers by the refusal on their person, nothing wider', async () => {
+  it('asks for exactly the providers the gate refuses: not approved, or refused', async () => {
     const { tx } = build(refused, rowsOf());
     await cancelPreChainOrdersOfRefused(tx);
-    expect(tx.lp.findMany.mock.calls[0][0].where).toEqual(REFUSED_WHERE);
+    expect(tx.order.findMany.mock.calls[0][0].where.lp).toEqual({ is: REFUSED_WHERE });
   });
 
   it.each(['funded', 'fiat-paid', 'disputed'])('leaves the %s order exactly as it is, because its money is on chain', async (id) => {
@@ -98,7 +94,7 @@ describe('the sweep cancels the pre-chain orders of every provider whose person 
   it('writes the audit rows after the cancel, in the same transaction, one per cancelled order', async () => {
     const { tx, audits, calls } = build(refused, rowsOf());
     await cancelPreChainOrdersOfRefused(tx);
-    expect(calls).toEqual(['lp.findMany', 'order.findMany', 'order.updateManyAndReturn', 'audit', 'audit']);
+    expect(calls).toEqual(['order.findMany', 'order.updateManyAndReturn', 'audit', 'audit']);
     expect(audits.map((a) => a.targetId).sort()).toEqual(['awaiting', 'matched']);
     const expected: Record<string, { before: string; lpId: string }> = {
       matched: { before: 'MATCHED', lpId: 'lp-a' },
@@ -106,12 +102,12 @@ describe('the sweep cancels the pre-chain orders of every provider whose person 
     };
     for (const a of audits) {
       expect(a).toEqual({
-        actorAddress: 'system:identity-refusal',
-        action: 'order.cancelledByRefusal',
+        actorAddress: 'system:provider-stand-down',
+        action: 'order.cancelledByStandDown',
         targetType: 'Order',
         targetId: a.targetId,
         before: { status: expected[a.targetId].before },
-        after: { status: 'CANCELLED', cause: 'the provider identity check was refused', lpId: expected[a.targetId].lpId },
+        after: { status: 'CANCELLED', cause: 'the provider was not in good standing', lpId: expected[a.targetId].lpId },
       });
     }
   });
@@ -168,5 +164,13 @@ describe('announceCancelled', () => {
     const notifications = { notifyOrderStatus: jest.fn().mockRejectedValueOnce(new Error('smtp')).mockResolvedValue(undefined) } as any;
     await expect(announceCancelled(notifications, new Logger('t'), [order('a'), order('b')])).resolves.toBeUndefined();
     expect(notifications.notifyOrderStatus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the sweep and the gate share one condition', () => {
+  it('is the status-or-refusal rule, spelled once', () => {
+    expect(STOOD_DOWN_LP_WHERE).toEqual({
+      OR: [{ status: { not: 'APPROVED' } }, { person: { is: { kyc: { some: { status: 'REJECTED' } } } } }],
+    });
   });
 });

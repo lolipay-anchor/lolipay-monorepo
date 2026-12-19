@@ -1,5 +1,9 @@
 import type { Prisma } from '../generated/prisma/client';
 
+export const STOOD_DOWN_LP_WHERE: Prisma.LpWhereInput = {
+  OR: [{ status: { not: 'APPROVED' } }, { person: { is: { kyc: { some: { status: 'REJECTED' } } } } }],
+};
+
 type Db = Pick<Prisma.TransactionClient, 'lp' | 'kycVerification'>;
 
 export async function providerStoodDown(db: Db, lpId: string): Promise<boolean> {

@@ -22,14 +22,8 @@ export function useBeatHealth() {
   return { now, failingFor }
 }
 
-export function HeartbeatKeeper() {
+function useBeating(online: boolean) {
   const qc = useQueryClient()
-  const { data: me } = useQuery({
-    queryKey: ['lpMe'],
-    queryFn: () => getLpMe(client),
-    staleTime: Infinity,
-  })
-  const online = me?.online === true
 
   React.useEffect(() => {
     if (!online) return
@@ -59,6 +53,19 @@ export function HeartbeatKeeper() {
       qc.setQueryData(['lpBeatFailingSince'], null)
     }
   }, [online, qc])
+}
 
+export function HeartbeatKeeper() {
+  const { data: me } = useQuery({
+    queryKey: ['lpMe'],
+    queryFn: () => getLpMe(client),
+    staleTime: Infinity,
+  })
+  useBeating(me?.online === true)
+  return null
+}
+
+export function BlindHeartbeat() {
+  useBeating(true)
   return null
 }

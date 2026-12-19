@@ -19,6 +19,7 @@ services:
     build: .
     env_file: [.env]
     environment:
+      NODE_ENV: development
       MINIO_ENDPOINT: minio
       MINIO_PORT: "9000"
       MINIO_USE_SSL: "false"
