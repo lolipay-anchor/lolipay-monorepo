@@ -171,4 +171,15 @@ describe('useSignOrderTx with the real submit', () => {
     await waitFor(() => expect(result.current.isUnconfirmed).toBe(true))
     expect(result.current.error).not.toBeInstanceOf(NetworkRefused)
   })
+
+  it('a resend that fails to go out is not shown, when the transaction then lands', async () => {
+    rpcState.send.mockResolvedValueOnce({ status: 'PENDING', hash: 'h1' }).mockRejectedValue(new Error('offline'))
+    rpcState.poll.mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValueOnce({ status: 'SUCCESS' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.error).toBeNull()
+  })
 })
