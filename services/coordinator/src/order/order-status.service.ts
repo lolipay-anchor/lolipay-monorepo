@@ -63,6 +63,14 @@ export function disputeTimeFrom(onChain: TradeOnChain): { disputeAt?: Date } {
   return raisedAt > 0 ? { disputeAt: new Date(raisedAt * 1000) } : {};
 }
 
+export function chainWriteWhere(id: string, status: string, onChain: TradeOnChain): Record<string, unknown> | null {
+  if (status !== 'DISPUTED') return { id, status };
+  if (!onChain.resolverDeadline) return null;
+  const raisedAt = Number(onChain.resolverDeadline) - RESOLVER_WINDOW_SECS;
+  if (!(raisedAt > 0)) return null;
+  return { id, status, disputeAt: { lte: new Date(raisedAt * 1000) } };
+}
+
 @Injectable()
 export class OrderStatusService {
   private readonly log = new Logger('OrderStatusService');
@@ -123,8 +131,10 @@ export class OrderStatusService {
     if (onChain && !(await this.tradeBindsToOrder(onChain, order))) return order;
 
     if (onChain && isAhead(onChain.status, order.status)) {
+      const where = chainWriteWhere(id, order.status, onChain);
+      if (!where) return order;
       const written = await this.prisma.order.updateMany({
-        where: { id, status: order.status },
+        where,
         data: {
           status: onChain.status as any,
           ...disputeTimeFrom(onChain),

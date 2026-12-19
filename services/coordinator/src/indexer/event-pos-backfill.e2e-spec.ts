@@ -3,6 +3,7 @@ import { join } from 'path';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { eventPosOf } from './event-position';
+import { eventAt } from './indexer-test-kit';
 
 const MIGRATION = readFileSync(
   join(__dirname, '../../prisma/migrations/00000000000033_settled_orders_start_at_the_indexer_cursor/migration.sql'),
@@ -11,9 +12,7 @@ const MIGRATION = readFileSync(
 
 class Rollback extends Error {}
 
-const toidOf = (ledger: number, transactionIndex: number, operationIndex: number) =>
-  (BigInt(ledger) << 32n) | (BigInt(transactionIndex) << 12n) | BigInt(operationIndex);
-const cursorOf = (toid: bigint) => `${toid.toString().padStart(19, '0')}-0000000003`;
+const cursorOf = (ledger: number, transactionIndex: number, eventIndex: number) => eventAt(ledger, transactionIndex, eventIndex).id;
 
 describe('migration 033 starts every settled order at the indexer cursor, in the position the TypeScript computes (row 721, e2e)', () => {
   let prisma: PrismaService;
@@ -79,27 +78,28 @@ describe('migration 033 starts every settled order at the indexer cursor, in the
   }
 
   it.each([
-    ['the first operation of a ledger', 4_571_800, 0, 0],
+    ['the first event of a ledger', 4_571_800, 0, 0],
     ['the middle of a ledger', 4_571_800, 7, 3],
     ['a late transaction in a ledger', 4_571_801, 250, 12],
-  ])('a settled order takes the position of a cursor at %s, the same number eventPosOf gives the event', async (_l, ledger, tx, op) => {
-    const [pos] = await runWith(cursorOf(toidOf(ledger, tx, op)), [{ settledStatus: 'RELEASED' }]);
-    expect(pos).toBe(eventPosOf({ ledger, transactionIndex: tx, operationIndex: op }));
+    ['the second event of one operation', 4_571_801, 250, 1],
+  ])('a settled order takes the position of a cursor at %s, the same number eventPosOf gives the event', async (_l, ledger, tx, idx) => {
+    const [pos] = await runWith(cursorOf(ledger, tx, idx), [{ settledStatus: 'RELEASED' }]);
+    expect(pos).toBe(eventPosOf(eventAt(ledger, tx, idx)));
   });
 
   it('a cursor in the form the RPC returns when a page is not full stays below the next ledger', async () => {
     const ledger = 6_335_170;
     const [pos] = await runWith('0027209352259567615-4294967295', [{ settledStatus: 'RELEASED' }]);
-    expect(pos).toBe(eventPosOf({ ledger, transactionIndex: 65_535, operationIndex: 4095 }));
-    expect(pos < eventPosOf({ ledger: ledger + 1, transactionIndex: 0, operationIndex: 0 })).toBe(true);
+    expect(pos).toBe(eventPosOf(eventAt(ledger, 65_535, 65_535)));
+    expect(pos < eventPosOf(eventAt(ledger + 1, 0, 0))).toBe(true);
   });
 
-  it('reads a live-shaped event id the way the ledger note says: ledger above bit 32, transaction in bits 12 to 31, operation in the low 12', async () => {
-    const live = '0019635731483852800-0000000000';
-    const n = BigInt(live.split('-')[0]);
-    const decoded = { ledger: Number(n >> 32n), transactionIndex: Number((n >> 12n) & 1048575n), operationIndex: Number(n & 4095n) };
+  it('reads a live-shaped event id: ledger above bit 32, transaction in bits 12 to 31, and the part after the dash as the event index', async () => {
+    const live = '0019635731483852800-0000000005';
+        const decoded = { id: live };
     const [pos] = await runWith(live, [{ settledStatus: 'REFUNDED', status: 'REFUNDED' }]);
     expect(pos).toBe(eventPosOf(decoded));
+    expect(pos & 65535n).toBe(5n);
   });
 
   it('changes nothing when the indexer has no cursor yet, or no state row at all', async () => {
@@ -115,7 +115,7 @@ describe('migration 033 starts every settled order at the indexer cursor, in the
   });
 
   it('leaves an order that never settled, and an order that already has a position, exactly as they are', async () => {
-    const [unsettled, positioned] = await runWith(cursorOf(toidOf(4_571_800, 1, 0)), [
+    const [unsettled, positioned] = await runWith(cursorOf(4_571_800, 1, 0), [
       { status: 'FUNDED' },
       { settledStatus: 'RELEASED', eventPos: 123n },
     ]);

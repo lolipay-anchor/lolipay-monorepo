@@ -343,7 +343,7 @@ export class Sep24Service {
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && !(row.order as any)?.settledAt && ['FUNDED', 'FIAT_PAID', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
+      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && !(row.order as any)?.settledAt && ['FUNDED', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
@@ -555,7 +555,7 @@ export class Sep24Service {
     state?: { screenedElsewhere?: unknown; refusedAnywhere?: unknown },
   ) {
     if (state?.refusedAnywhere) {
-      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: null });
+      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: (row.order?.status as any) ?? null, flow: row.flow });
     }
     const screened = Boolean(state?.screenedElsewhere);
     return interactiveScreen({

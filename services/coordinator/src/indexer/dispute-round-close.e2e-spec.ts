@@ -12,8 +12,12 @@ import { StellarReadService } from '../stellar/stellar-read.service';
 import { PRICE_ADAPTER } from '../rate/rate.module';
 import { IndexerService } from './indexer.service';
 import { eventPosOf } from './event-position';
+import { eventAt } from './indexer-test-kit';
 import { OrderService } from '../order/order.service';
 import { NotificationService } from '../notification/notification.service';
+
+const atFor = (tradeId: string, transactionIndex = 0, eventIndex = 0, ledgerOffset = 0) =>
+  eventAt(parseInt(tradeId.slice(0, 7), 16) + 10 + ledgerOffset, transactionIndex, eventIndex);
 
 const noopStorage = {
   increment: async () => ({ totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
@@ -141,13 +145,11 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
   }
 
   const verdictFor = (tradeId: string) => ({
-    id: `pre-${tradeId.slice(0, 16)}`,
+    ...atFor(tradeId, 1, 0),
+    ledgerClosedAt: new Date(Date.now() - 60_000).toISOString(),
     topic: [nativeToScVal('resolved', { type: 'symbol' }), nativeToScVal(Buffer.from(tradeId, 'hex'))],
     value: nativeToScVal({ released: true, post_settle: false }),
     contractId: escrow,
-    ledger: 1000,
-    transactionIndex: 1,
-    operationIndex: 0,
   });
 
   const postSettleVerdictFor = (tradeId: string, released: boolean) => ({
@@ -419,11 +421,8 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       const notify = jest.spyOn(app.get(NotificationService), 'notifyOrderStatus');
       stellar.getTradeStatusStrict.mockImplementation(async () => {
         await indexer.applyEvent({
-          id: `cancel-race-${order.tradeId.slice(0, 12)}`,
+          ...atFor(order.tradeId, 1, 0),
           ledgerClosedAt: EVENT,
-          ledger: 3000,
-          transactionIndex: 1,
-          operationIndex: 0,
           topic: [nativeToScVal('disputed', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
           value: nativeToScVal(null),
           contractId: escrow,
@@ -451,11 +450,8 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       await notifications.notifyOrderStatus(page, 'DISPUTED');
       expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).onChainDisputedBy).toBeNull();
       const advanced = await indexer.applyEvent({
-        id: `page-first-${order.tradeId.slice(0, 12)}`,
+        ...atFor(order.tradeId, 1, 0),
         ledgerClosedAt: EVENT,
-        ledger: 3100,
-        transactionIndex: 1,
-        operationIndex: 0,
         topic: [nativeToScVal('disputed', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
         value: nativeToScVal({ by: userKp.publicKey() }),
         contractId: escrow,
@@ -465,7 +461,7 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       expect(row.status).toBe('DISPUTED');
       expect(row.onChainDisputedBy).toBe(userKp.publicKey());
       expect(row.disputeAt?.toISOString()).toBe(EVENT);
-      expect(row.eventPos).toBe(eventPosOf({ ledger: 3100, transactionIndex: 1, operationIndex: 0 }));
+      expect(row.eventPos).toBe(eventPosOf(atFor(order.tradeId, 1, 0)));
       const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: 'DISPUTED' } });
       expect(notices.map((n) => n.address).sort()).toEqual([userKp.publicKey(), lpKp.publicKey()].sort());
     });
@@ -473,12 +469,12 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
     it('events delivered twice leave a live post-settlement dispute alone, on a real database (B1)', async () => {
       const order = await seedFiatPaid();
       const topic = (name: string) => [nativeToScVal(name, { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))];
-      const released = (n: number) => ({
-        id: `b1-released-${n}`, ledgerClosedAt: '2026-12-19T08:00:00.000Z', ledger: 5101, transactionIndex: 0, operationIndex: 0,
+      const released = (_n: number) => ({
+        ...atFor(order.tradeId, 0, 0, 1), ledgerClosedAt: '2026-12-19T08:00:00.000Z',
         topic: topic('released'), value: nativeToScVal(null), contractId: escrow,
       });
-      const disputed = (n: number) => ({
-        id: `b1-disputed-${n}`, ledgerClosedAt: '2026-12-19T08:30:00.000Z', ledger: 5103, transactionIndex: 0, operationIndex: 0,
+      const disputed = (_n: number) => ({
+        ...atFor(order.tradeId, 0, 0, 3), ledgerClosedAt: '2026-12-19T08:30:00.000Z',
         topic: topic('disputed'), value: nativeToScVal({ by: userKp.publicKey() }), contractId: escrow,
       });
       await indexer.applyEvent(released(1));
@@ -488,42 +484,82 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       await indexer.applyEvent(disputed(2));
       const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
       expect(row.status).toBe('DISPUTED');
-      expect(row.eventPos).toBe(eventPosOf({ ledger: 5103, transactionIndex: 0, operationIndex: 0 }));
+      expect(row.eventPos).toBe(eventPosOf(atFor(order.tradeId, 0, 0, 3)));
     });
 
-    describe('a refund and its pre-settlement verdict share one operation (B1)', () => {
-      const SAME = { ledger: 6200, transactionIndex: 3, operationIndex: 1 };
+    describe('a refund and its pre-settlement verdict from one operation (B1)', () => {
       async function run(order: any, verdictFirst: boolean) {
         const tid = nativeToScVal(Buffer.from(order.tradeId, 'hex'));
         const refund = () =>
-          indexer.applyEvent({ id: `same-op-refund-${order.id}`, ledgerClosedAt: '2026-12-19T08:00:00.000Z', ...SAME, topic: [nativeToScVal('refunded', { type: 'symbol' }), tid], value: nativeToScVal(null), contractId: escrow });
+          indexer.applyEvent({ ...atFor(order.tradeId, 3, 0, 2), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: [nativeToScVal('refunded', { type: 'symbol' }), tid], value: nativeToScVal(null), contractId: escrow });
         const verdict = () =>
-          indexer.applyEvent({ id: `same-op-verdict-${order.id}`, ledgerClosedAt: '2026-12-19T08:00:00.000Z', ...SAME, topic: [nativeToScVal('resolved', { type: 'symbol' }), tid], value: nativeToScVal({ released: false, post_settle: false }), contractId: escrow });
+          indexer.applyEvent({ ...atFor(order.tradeId, 3, 1, 2), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: [nativeToScVal('resolved', { type: 'symbol' }), tid], value: nativeToScVal({ released: false, post_settle: false }), contractId: escrow });
         if (verdictFirst) { await verdict(); await refund(); } else { await refund(); await verdict(); }
         return prisma.order.findUniqueOrThrow({ where: { id: order.id } });
       }
-      it.each([['refund first', false], ['verdict first', true]])('%s: the row ends REFUNDED, settled and positioned', async (_l, verdictFirst) => {
-        const row = await run(await seedDisputedOrder(), verdictFirst);
+      it.each([['refund first', false], ['verdict first', true]])('%s: the row ends REFUNDED, settled and positioned at the verdict', async (_l, verdictFirst) => {
+        const order = await seedDisputedOrder();
+        const row = await run(order, verdictFirst);
         expect(row.status).toBe('REFUNDED');
         expect(row.settledStatus).toBe('REFUNDED');
         expect(row.settledAt).not.toBeNull();
         expect(row.resolution).toBe('refunded');
-        expect(row.eventPos).toBe(eventPosOf(SAME));
+        expect(row.eventPos).toBe(eventPosOf(atFor(order.tradeId, 3, 1, 2)));
       });
     });
 
-    it('a replayed settling event at exactly the position of a live dispute row: is refused and the dispute stays (B1 edge)', async () => {
+    it.each([['refund', 'refunded', 'REFUNDED'], ['release', 'released', 'RELEASED']])(
+      'a %s and a raise from one operation through a wrapper contract leave the row DISPUTED with the signer and one notice, and a replay of both changes nothing (H1)',
+      async (_l, name, settled) => {
+        const order = await seedFiatPaid();
+        const topic = (n: string) => [nativeToScVal(n, { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))];
+        const settle = () => ({ ...atFor(order.tradeId, 6, 0, 4), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: topic(name), value: nativeToScVal(null), contractId: escrow });
+        const raise = () => ({ ...atFor(order.tradeId, 6, 1, 4), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: topic('disputed'), value: nativeToScVal({ by: lpKp.publicKey() }), contractId: escrow });
+        expect(await indexer.applyEvent(settle())).toBe(1);
+        expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(settled);
+        expect(await indexer.applyEvent(raise())).toBe(1);
+        const after = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+        expect(after.status).toBe('DISPUTED');
+        expect(after.onChainDisputedBy).toBe(lpKp.publicKey());
+        expect(after.disputeAt?.toISOString()).toBe('2026-12-19T08:00:00.000Z');
+        expect(after.eventPos).toBe(eventPosOf(atFor(order.tradeId, 6, 1, 4)));
+        expect(await indexer.applyEvent(settle())).toBe(0);
+        expect(await indexer.applyEvent(raise())).toBe(0);
+        const replayed = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+        expect(replayed.status).toBe('DISPUTED');
+        expect(replayed.eventPos).toBe(after.eventPos);
+        const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: 'DISPUTED' } });
+        expect(notices).toHaveLength(2);
+      },
+    );
+
+    it.each([['fiat paid first', false], ['raise first', true]])(
+      'mark_fiat_paid and a raise from one operation through a wrapper: %s, the row ends DISPUTED with the signer and the event time (H1)',
+      async (_l, raiseFirst) => {
+        const order = await seedFiatPaid();
+        await prisma.order.update({ where: { id: order.id }, data: { status: 'FUNDED', disputeAt: null, onChainDisputedBy: null } });
+        const topic = (n: string) => [nativeToScVal(n, { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))];
+        const paid = () => indexer.applyEvent({ ...atFor(order.tradeId, 9, 0, 6), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: topic('fiat_paid'), value: nativeToScVal(null), contractId: escrow });
+        const raise = () => indexer.applyEvent({ ...atFor(order.tradeId, 9, 1, 6), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: topic('disputed'), value: nativeToScVal({ by: lpKp.publicKey() }), contractId: escrow });
+        if (raiseFirst) { await raise(); await paid(); } else { await paid(); await raise(); }
+        await paid();
+        await raise();
+        const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+        expect(row.status).toBe('DISPUTED');
+        expect(row.onChainDisputedBy).toBe(lpKp.publicKey());
+        expect(row.disputeAt?.toISOString()).toBe('2026-12-19T08:00:00.000Z');
+        expect(row.eventPos).toBe(eventPosOf(atFor(order.tradeId, 9, 1, 6)));
+      },
+    );
+
+    it('a settlement the chain cannot be read for is dated by its ledger time, so a raise one ledger later still sends its notice (L1)', async () => {
       const order = await seedFiatPaid();
-      const pos = { ledger: 6300, transactionIndex: 0, operationIndex: 0 };
-      await prisma.order.update({ where: { id: order.id }, data: { status: 'DISPUTED', disputeAt: new Date(), eventPos: eventPosOf(pos) } });
-      await indexer.applyEvent({
-        id: 'equal-pos-released', ledgerClosedAt: '2026-12-19T08:00:00.000Z', ...pos,
-        topic: [nativeToScVal('released', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
-        value: nativeToScVal(null), contractId: escrow,
-      });
-      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
-      expect(row.status).toBe('DISPUTED');
-      expect(row.eventPos).toBe(eventPosOf(pos));
+      const topic = (n: string) => [nativeToScVal(n, { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))];
+      await indexer.applyEvent({ ...atFor(order.tradeId, 0, 0, 7), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: topic('released'), value: nativeToScVal(null), contractId: escrow });
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).settledAt?.toISOString()).toBe('2026-12-19T08:00:00.000Z');
+      await indexer.applyEvent({ ...atFor(order.tradeId, 0, 0, 8), ledgerClosedAt: '2026-12-19T08:00:05.000Z', topic: topic('disputed'), value: nativeToScVal({ by: userKp.publicKey() }), contractId: escrow });
+      const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: 'DISPUTED' } });
+      expect(notices).toHaveLength(2);
     });
 
     it('a user replacing a provider account that was already judged leaves the provider text in the audit log', async () => {
@@ -577,9 +613,8 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       where: { id: order.id },
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: new Date(), settlementTxHash: 'cd'.repeat(32) },
     });
-    const at = { ledger: 2000, transactionIndex: 4, operationIndex: 0 };
+    const at = atFor(order.tradeId, 4, 0, 5);
     const released = {
-      id: `rel-${order.tradeId.slice(0, 16)}`,
       topic: [nativeToScVal('released', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
       value: nativeToScVal(null),
       contractId: escrow,

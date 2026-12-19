@@ -29,6 +29,7 @@ function makeSvc(chainStatus: 'FUNDED' | 'DISPUTED') {
   const original = current;
   const prisma = {
     kycVerification: verifiedCustomerStub(),
+    lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
       updateMany: jest.fn().mockImplementation(async ({ where, data }: any) => {

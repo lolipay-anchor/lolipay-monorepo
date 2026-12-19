@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { nativeToScVal } from '@stellar/stellar-sdk';
 import { IndexerService } from './indexer.service';
-import { withDefaultPosition } from './indexer-test-kit';
+import { eventAt, withDefaultPosition } from './indexer-test-kit';
 import { eventPosOf } from './event-position';
 
 const TOPIC_TRADE_CREATED = 'AAAADwAAAA10cmFkZV9jcmVhdGVkAAAA';
@@ -523,7 +523,7 @@ describe('IndexerService.applyEvent', () => {
       postSettleDeadline: 0n,
     });
     await svc.applyEvent({
-      id: 'ev-442',
+      id: eventAt(100, 0, 442).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',
@@ -540,7 +540,7 @@ describe('IndexerService.applyEvent', () => {
       postSettleDeadline: 1_700_004_100n,
     });
     await svc.applyEvent({
-      id: 'ev-458',
+      id: eventAt(100, 0, 458).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',
@@ -579,7 +579,7 @@ describe('IndexerService.applyEvent', () => {
 
   describe('IndexerService.applyEvent — a settling event seeds the order position (ADR 0045 §2, step 3)', () => {
     const TOPIC_EARLY = nativeToScVal('early_released', { type: 'symbol' });
-    const at = (ledger: number, transactionIndex = 0, operationIndex = 0) => ({ ledger, transactionIndex, operationIndex });
+    const at = eventAt;
     const settle = (topic: any, position: any, extra: Record<string, any> = {}) => ({
       topic: [topic, tradeIdTopic(TRADE_ID_A)],
       value: VALUE_EMPTY,
@@ -597,7 +597,7 @@ describe('IndexerService.applyEvent', () => {
     ])('a %s event records its position on the order, monotone and with no status in the write', async (_n, topic) => {
       const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
       await svc.applyEvent(settle(topic, at(500, 3, 1)));
-      const pos = eventPosOf({ ledger: 500, transactionIndex: 3, operationIndex: 1 });
+      const pos = eventPosOf(eventAt(500, 3, 1));
       expect(eventPos()).toBe(pos);
       expect(seedWrites(prisma)).toEqual([[{ where: { id: 'ord-1', eventPos: { lt: pos } }, data: { eventPos: pos } }]]);
     });
@@ -622,14 +622,13 @@ describe('IndexerService.applyEvent', () => {
 
     it('refuses a settling event with no usable position instead of settling the order unordered', async () => {
       const { svc, prisma } = make('FIAT_PAID');
-      await expect(svc.applyEvent(settle(TOPIC_RELEASED, { ledger: 5, transactionIndex: undefined, operationIndex: 0 }))).rejects.toThrow(/position/);
+      await expect(svc.applyEvent(settle(TOPIC_RELEASED, { id: eventAt(5, 0, 0).id.replace('-', 'x') }))).rejects.toThrow(/position/);
       expect(prisma.order.updateMany).not.toHaveBeenCalled();
     });
 
     it('a pre-settlement verdict records its position too, because it is a settlement', async () => {
       const { svc, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
       await svc.applyEvent({
-        id: 'verdict-1',
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
         value: nativeToScVal({ released: true, post_settle: false }),
         contractId: 'CXXX',
@@ -638,26 +637,24 @@ describe('IndexerService.applyEvent', () => {
       expect(eventPos()).toBe(eventPosOf(at(600, 2, 0)));
     });
 
-    it('a refund and its verdict from one operation both land, because the verdict write is not guarded by the position', async () => {
+    it('a refund and its verdict in one operation both land, because the verdict write is not guarded by the position', async () => {
       const { svc, prisma, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
-      const same = at(600, 2, 0);
-      await svc.applyEvent(settle(TOPIC_REFUNDED, same));
+      await svc.applyEvent(settle(TOPIC_REFUNDED, at(600, 2, 0)));
       await svc.applyEvent({
-        id: 'verdict-2',
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
         value: nativeToScVal({ released: false, post_settle: false }),
         contractId: 'CXXX',
-        ...same,
+        ...at(600, 2, 1),
       });
       const verdict = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.resolution === 'refunded');
       expect(verdict).toBeDefined();
       expect(verdict[0].where.eventPos).toBeUndefined();
-      expect(eventPos()).toBe(eventPosOf(same));
+      expect(eventPos()).toBe(eventPosOf(at(600, 2, 1)));
     });
   });
 
   describe('IndexerService.applyEvent — a dispute applies in its own order and asks the chain nothing (ADR 0045 §3, step 5)', () => {
-    const at = (ledger: number, transactionIndex = 0, operationIndex = 0) => ({ ledger, transactionIndex, operationIndex });
+    const at = eventAt;
     const raised = (position: any, extra: Record<string, any> = {}) => ({
       topic: [TOPIC_DISPUTED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal(null),
@@ -764,15 +761,13 @@ describe('IndexerService.applyEvent', () => {
       ['verdict then refund', false],
     ])('a refund and its pre-settlement verdict from one operation: the verdict write settles the row in either order, %s (B1)', async (_l, refundFirst) => {
       const { svc, prisma, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
-      const same = at(600, 2, 0);
-      const refund = () => svc.applyEvent({ topic: [TOPIC_REFUNDED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...same });
+      const refund = () => svc.applyEvent({ topic: [TOPIC_REFUNDED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(600, 2, 0) });
       const verdict = () =>
         svc.applyEvent({
-          id: 'verdict-same-op',
           topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
           value: nativeToScVal({ released: false, post_settle: false }),
           contractId: 'CXXX',
-          ...same,
+          ...at(600, 2, 1),
         });
       if (refundFirst) {
         await refund();
@@ -783,7 +778,77 @@ describe('IndexerService.applyEvent', () => {
       }
       expect(prisma.order.updateMany.mock.calls.some((c: any) => c[0].data.resolution === 'refunded')).toBe(true);
       expect(prisma.order.updateMany.mock.calls.some((c: any) => c[0].data.status === 'REFUNDED')).toBe(true);
-      expect(eventPos()).toBe(eventPosOf(same));
+      expect(eventPos()).toBe(eventPosOf(at(600, 2, 1)));
+    });
+
+    it.each([
+      ['refund', TOPIC_REFUNDED],
+      ['release', TOPIC_RELEASED],
+    ])('a %s and a raise from one operation through a wrapper contract: the raise applies, then a replay of both changes nothing (H1)', async (_l, settleTopic) => {
+      const { svc, prisma, notifications, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const settleEv = () => ({ topic: [settleTopic, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(800, 4, 0) });
+      const raiseEv = () => raised(at(800, 4, 1), { ledgerClosedAt: '2026-03-04T05:06:09.000Z' });
+      expect(await svc.applyEvent(settleEv())).toBe(1);
+      expect(await svc.applyEvent(raiseEv())).toBe(1);
+      expect(eventPos()).toBe(eventPosOf(at(800, 4, 1)));
+      expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
+      const writes = prisma.order.updateMany.mock.calls.length;
+      expect(await svc.applyEvent(settleEv())).toBe(0);
+      expect(await svc.applyEvent(raiseEv())).toBe(0);
+      expect(eventPos()).toBe(eventPosOf(at(800, 4, 1)));
+      expect(prisma.order.updateMany.mock.calls.slice(writes).every((c: any) => c[0].where.eventPos?.lt !== undefined)).toBe(true);
+    });
+
+    it.each([['null chain read', null], ['chain read with settledAt 0', { status: 'RELEASED', settledAt: 0 }]])(
+      'a settlement whose %s is dated by its ledger close time, never by the server clock (L1)',
+      async (_l, chain) => {
+        const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(chain) } });
+        expect(await svc.applyEvent({ topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(800, 4, 0), ledgerClosedAt: '2026-03-04T05:06:07.000Z' })).toBe(1);
+        const write = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.status === 'RELEASED');
+        expect(write[0].data.settledAt).toEqual(new Date('2026-03-04T05:06:07.000Z'));
+      },
+    );
+
+    it('a settlement event with no ledger close time is refused rather than dated by the clock (L1)', async () => {
+      const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      await expect(svc.applyEvent({ topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(800, 4, 0), ledgerClosedAt: undefined })).rejects.toThrow(/close time/);
+      expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('a raise with exactly the settlement time still sends the notice (F2)', async () => {
+      const { svc, notifications } = make('RELEASED', { orderOverrides: { settledAt: new Date('2026-03-04T05:06:08.000Z') } });
+      expect(await svc.applyEvent(raised(at(900), { ledgerClosedAt: '2026-03-04T05:06:08.000Z' }))).toBe(1);
+      expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
+    });
+
+    it('a settlement whose stale chain answer carries settledAt 0 is dated by its ledger close time, in the past (F1)', async () => {
+      const { svc, prisma } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }) } });
+      await svc.applyEvent({ topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)], value: VALUE_EMPTY, contractId: 'CXXX', ...at(810, 0, 0), ledgerClosedAt: '2020-01-02T03:04:05.000Z' });
+      const write = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.status === 'RELEASED');
+      expect(write[0].data.settledAt).toEqual(new Date('2020-01-02T03:04:05.000Z'));
+    });
+
+    it.each([['null chain read', null], ['stale chain answer with settledAt 0', { status: 'DISPUTED', settledAt: 0 }]])(
+      'a pre-settlement verdict with a %s is dated by its ledger close time, in the past, and notifies (F1)',
+      async (_l, chain) => {
+        const { svc, prisma, notifications } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(chain) } });
+        await svc.applyEvent({
+          topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
+          value: nativeToScVal({ released: true, post_settle: false }),
+          contractId: 'CXXX',
+          ...at(830, 0, 0),
+          ledgerClosedAt: '2020-01-02T03:04:05.000Z',
+        });
+        const write = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.resolution === 'released');
+        expect(write[0].data.settledAt).toEqual(new Date('2020-01-02T03:04:05.000Z'));
+        expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'RELEASED');
+      },
+    );
+
+    it('a fiat_paid event for an order a raise already moved to DISPUTED writes nothing (H1)', async () => {
+      const { svc, prisma } = make('DISPUTED');
+      expect(await svc.applyEvent({ topic: [TOPIC_FIAT_PAID, TOPIC_TRADE_ID], value: VALUE_EMPTY, contractId: 'CXXX', ...at(820, 0, 0) })).toBe(0);
+      expect(prisma.order.updateMany.mock.calls.filter((c: any) => c[0].data.status === 'FIAT_PAID')).toHaveLength(0);
     });
 
     it('a raise whose event time is before the order settled flips the row but sends no DISPUTED notice (S1)', async () => {
@@ -798,11 +863,10 @@ describe('IndexerService.applyEvent', () => {
       expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
     });
 
-    it('a raise and its verdict in one ledger both apply and the closing round is recorded once (PIN 7)', async () => {
+    it('a raise and its pre-settlement verdict in one ledger both apply', async () => {
       const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
       expect(await svc.applyEvent(raised(at(700, 1, 0)))).toBe(1);
       await svc.applyEvent({
-        id: 'verdict-pin7',
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
         value: nativeToScVal({ released: true, post_settle: false }),
         contractId: 'CXXX',
@@ -828,7 +892,7 @@ describe('IndexerService.applyEvent', () => {
 
     it('refuses a raise with no usable position instead of applying it unordered', async () => {
       const { svc, prisma } = make('FIAT_PAID');
-      await expect(svc.applyEvent(raised({ ledger: 5, transactionIndex: 0, operationIndex: undefined }))).rejects.toThrow(/position/);
+      await expect(svc.applyEvent(raised({ ...eventAt(5, 0, 0), id: undefined }))).rejects.toThrow(/position/);
       expect(prisma.order.updateMany).not.toHaveBeenCalled();
     });
   });
@@ -888,7 +952,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-549',
+      id: eventAt(100, 0, 549).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -901,7 +965,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
   it('carries the resolve transaction hash onto a resolver-released order, which never sees a released event', async () => {
     const { svc, prisma } = make('DISPUTED');
     const advanced = await svc.applyEvent({
-      id: 'ev-561',
+      id: eventAt(100, 0, 561).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',
@@ -933,7 +997,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
       flow: 'TOP_UP',
     });
     const advanced = await svc.applyEvent({
-      id: 'ev-592',
+      id: eventAt(100, 0, 592).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: true }),
       contractId: 'CXXX',
@@ -958,7 +1022,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
       flow: 'TOP_UP',
     });
     const advanced = await svc.applyEvent({
-      id: 'ev-616',
+      id: eventAt(100, 0, 616).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',
@@ -984,7 +1048,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
       flow: 'TOP_UP',
     });
     const advanced = await svc.applyEvent({
-      id: 'ev-641',
+      id: eventAt(100, 0, 641).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: false, post_settle: false }),
       contractId: 'CXXX',
@@ -1009,7 +1073,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     const value = nativeToScVal({ released: false, post_settle: true });
     await svc.applyEvent({
-      id: 'ev-665',
+      id: eventAt(100, 0, 665).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1032,7 +1096,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     const value = nativeToScVal({ released: false, post_settle: true });
     await svc.applyEvent({
-      id: 'ev-687',
+      id: eventAt(100, 0, 687).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1040,7 +1104,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
 
     const call = (prisma.order.updateMany as jest.Mock).mock.calls[0][0];
     expect(call.where).toEqual({ id: 'ord-1' });
-    expect(prisma.indexedEvent.createMany).toHaveBeenCalledWith({ data: [{ id: 'ev-687' }], skipDuplicates: true });
+    expect(prisma.indexedEvent.createMany).toHaveBeenCalledWith({ data: [{ id: eventAt(100, 0, 687).id }], skipDuplicates: true });
   });
 
   it('records a post-settlement verdict even when the dispute before it was never indexed', async () => {
@@ -1055,7 +1119,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     const value = nativeToScVal({ released: false, post_settle: true });
     await svc.applyEvent({
-      id: 'ev-708',
+      id: eventAt(100, 0, 708).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1071,7 +1135,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     const { svc, prisma } = make('CANCELLED');
     const value = nativeToScVal({ released: false, post_settle: false });
     await svc.applyEvent({
-      id: 'ev-723',
+      id: eventAt(100, 0, 723).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1084,7 +1148,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     const { svc, prisma, notifications, stellar } = make('DISPUTED');
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-735',
+      id: eventAt(100, 0, 735).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1104,7 +1168,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     const { svc, prisma, stellar } = make('DISPUTED');
     const value = nativeToScVal({ released: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-754',
+      id: eventAt(100, 0, 754).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1121,7 +1185,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     const { svc, prisma, notifications, stellar } = make('RELEASED', { updateManyCount: 0 });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-770',
+      id: eventAt(100, 0, 770).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1141,7 +1205,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
 
     const value = nativeToScVal({ released: false, post_settle: true });
     const advanced = await svc.applyEvent({
-      id: 'ev-789',
+      id: eventAt(100, 0, 789).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -1155,7 +1219,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
       where: { id: 'ord-1' },
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: expect.any(Date), resolution: 'refunded' },
     });
-    expect(prisma.indexedEvent.createMany).toHaveBeenCalledWith({ data: [{ id: 'ev-789' }], skipDuplicates: true });
+    expect(prisma.indexedEvent.createMany).toHaveBeenCalledWith({ data: [{ id: eventAt(100, 0, 789).id }], skipDuplicates: true });
     expect(prisma.order.update).not.toHaveBeenCalled();
     expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'RELEASED');
   });
@@ -1168,7 +1232,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     const value = nativeToScVal({ released: false, post_settle: true });
     const advanced = await svc.applyEvent({
-      id: 'ev-814',
+      id: eventAt(100, 0, 814).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -1185,7 +1249,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     const value = nativeToScVal({ released: true, post_settle: true });
     await expect(
       svc.applyEvent({
-        id: 'ev-830',
+        id: eventAt(100, 0, 830).id,
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
         value,
         contractId: 'CEVENTCONTRACT',
@@ -1204,7 +1268,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
       });
       const value = nativeToScVal({ released: true, post_settle: true });
       const advanced = await svc.applyEvent({
-        id: 'ev-848',
+        id: eventAt(100, 0, 848).id,
         topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
         value,
         contractId: 'CEVENTCONTRACT',
@@ -1315,7 +1379,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
     });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-958',
+      id: eventAt(100, 0, 958).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1335,7 +1399,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
     });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-977',
+      id: eventAt(100, 0, 977).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1358,7 +1422,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     const { svc, notifications, userReputation } = make('DISPUTED', { flow: 'TOP_UP' });
     const value = nativeToScVal({ released: false, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-999',
+      id: eventAt(100, 0, 999).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1373,7 +1437,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     const { svc, userReputation } = make('DISPUTED', { flow: 'WITHDRAW' });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-1013',
+      id: eventAt(100, 0, 1013).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1387,7 +1451,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     const { svc, userReputation } = make('DISPUTED', { flow: 'WITHDRAW' });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-1026',
+      id: eventAt(100, 0, 1026).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1401,7 +1465,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     const { svc, userReputation } = make('DISPUTED', { flow: 'TOP_UP' });
     const value = nativeToScVal({ released: true, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-1039',
+      id: eventAt(100, 0, 1039).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1414,7 +1478,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     const { svc, userReputation } = make('DISPUTED', { flow: 'WITHDRAW' });
     const value = nativeToScVal({ released: false, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-1051',
+      id: eventAt(100, 0, 1051).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1427,7 +1491,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     const { svc, userReputation } = make('DISPUTED', { flow: 'WITHDRAW' });
     const value = nativeToScVal({ released: false, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-1063',
+      id: eventAt(100, 0, 1063).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1440,7 +1504,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     const { svc, userReputation } = make('REFUNDED', { flow: 'TOP_UP', updateManyCount: 0 });
     const value = nativeToScVal({ released: false, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-1075',
+      id: eventAt(100, 0, 1075).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1458,7 +1522,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     });
     const value = nativeToScVal({ released: true, post_settle: true });
     const advanced = await svc.applyEvent({
-      id: 'ev-1092',
+      id: eventAt(100, 0, 1092).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -1476,7 +1540,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     });
     const value = nativeToScVal({ released: false, post_settle: true });
     const advanced = await svc.applyEvent({
-      id: 'ev-1109',
+      id: eventAt(100, 0, 1109).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -1494,7 +1558,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     });
     const value = nativeToScVal({ released: true, post_settle: true });
     await svc.applyEvent({
-      id: 'ev-1126',
+      id: eventAt(100, 0, 1126).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -1511,7 +1575,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     });
     const value = nativeToScVal({ released: true, post_settle: true });
     const advanced = await svc.applyEvent({
-      id: 'ev-1142',
+      id: eventAt(100, 0, 1142).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -1527,7 +1591,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
       orderContractId: 'CEVENTCONTRACT',
     });
     await svc.applyEvent({
-      id: 'ev-1157',
+      id: eventAt(100, 0, 1157).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: true }),
       contractId: 'CEVENTCONTRACT',
@@ -1536,7 +1600,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
       where: { id: 'ord-1' },
       data: { status: 'REFUNDED', settledStatus: 'REFUNDED', settledAt: expect.any(Date), resolution: 'released' },
     });
-    expect(prisma.indexedEvent.createMany).toHaveBeenCalledWith({ data: [{ id: 'ev-1157' }], skipDuplicates: true });
+    expect(prisma.indexedEvent.createMany).toHaveBeenCalledWith({ data: [{ id: eventAt(100, 0, 1157).id }], skipDuplicates: true });
     expect(userReputation.recordDisputeLost).not.toHaveBeenCalled();
   });
 
@@ -1548,7 +1612,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     });
     const value = nativeToScVal({ released: true, post_settle: true });
     const advanced = await svc.applyEvent({
-      id: 'ev-1176',
+      id: eventAt(100, 0, 1176).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -1563,7 +1627,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     userReputation.recordDisputeLost.mockRejectedValue(new Error('db down'));
     const value = nativeToScVal({ released: false, post_settle: false });
     const advanced = await svc.applyEvent({
-      id: 'ev-1190',
+      id: eventAt(100, 0, 1190).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CXXX',
@@ -1890,7 +1954,7 @@ describe('IndexerService.applyEvent — disputed/resolved split-replay window (s
 
     const value = nativeToScVal({ released: true, post_settle: true });
     const advancedResolved = await svc.applyEvent({
-      id: 'ev-1657',
+      id: eventAt(100, 0, 1657).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value,
       contractId: 'CEVENTCONTRACT',
@@ -2192,7 +2256,7 @@ describe('IndexerService.applyEvent — a verdict closes the dispute round (ADR 
   }
 
   const verdict = (post_settle = false) => ({
-    id: 'ev-1951',
+    id: eventAt(100, 0, 1951).id,
     topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
     value: nativeToScVal({ released: true, post_settle }),
     contractId: 'CXXX',

@@ -24,6 +24,7 @@ export function interactiveScreen(input: {
   flow?: 'TOP_UP' | 'WITHDRAW';
   userClaimedPaidAt?: Date | null;
 }): InteractiveScreen {
+  if (input.orderStatus === 'FIAT_PAID' && input.flow === 'WITHDRAW') return 'sign_release';
   if (input.kycStatus === 'REJECTED') return 'refused';
   if (input.kycStatus === null || input.kycStatus === 'NEEDS_INFO') return 'identity';
   if (!input.screened) return 'waiting_on_identity';
@@ -40,7 +41,6 @@ export function interactiveScreen(input: {
   if (input.orderStatus === 'REFUNDED' && !withdrawing) {
     return input.userClaimedPaidAt ? 'refunded_claimed' : 'refunded_unclaimed';
   }
-  if (input.orderStatus === 'FIAT_PAID' && withdrawing) return 'sign_release';
   return 'settled';
 }
 
