@@ -1638,3 +1638,124 @@ fn a_cooldown_that_cannot_outlast_the_longest_remedy_the_escrow_can_produce_is_r
         (admin, usdc, resolver, escrow, 1_000_000_000i128, longest_remedy),
     );
 }
+
+mod the_holder_files_first {
+    use super::{id32, slash_setup, SlashEnv};
+    use crate::types::Error;
+    use lolipay_escrow::types::{Error as EscrowError, Flow, ResolveOutcome, Status};
+    use soroban_sdk::{
+        testutils::{Ledger as _, MockAuth, MockAuthInvoke},
+        Address, BytesN, IntoVal, Val, Vec,
+    };
+
+    const HOUR: u64 = 3600;
+    const FILING_WINDOW: u64 = 24 * HOUR;
+    const LAST_SLASHABLE: u64 = 96 * HOUR;
+    const TRADE: i128 = 1_000_000_000;
+    const STAKE: i128 = 2_345_678_901;
+
+    fn sign(s: &SlashEnv, signer: &Address, contract: &Address, fn_name: &str, args: Vec<Val>) {
+        s.env.mock_auths(&[MockAuth {
+            address: signer,
+            invoke: &MockAuthInvoke { contract, fn_name, args, sub_invokes: &[] },
+        }]);
+    }
+
+    fn settled_in_the_providers_favour(flow: Flow) -> (SlashEnv, BytesN<32>, Status) {
+        let s = slash_setup();
+        let mut cfg = s.escrow.get_config();
+        cfg.dispute_window = FILING_WINDOW;
+        s.escrow.set_config(&cfg);
+        s.usdc_admin.mint(&s.lp, &STAKE);
+        s.staking.stake(&s.lp, &STAKE);
+        let settled_as = if flow == Flow::TopUp {
+            let now = s.env.ledger().timestamp();
+            let id = s.make_topup_trade(60);
+            s.env.ledger().with_mut(|l| l.timestamp = now + 2001);
+            s.escrow.refund(&id);
+            Status::Refunded
+        } else {
+            s.make_settled_trade(60);
+            Status::Released
+        };
+        s.env.set_auths(&[]);
+        let id = id32(&s.env, 60);
+        let t = s.escrow.get_trade(&id);
+        assert_eq!(t.status, settled_as);
+        assert_eq!(t.settled_at, s.env.ledger().timestamp());
+        assert_eq!(t.post_settle_deadline, t.settled_at + FILING_WINDOW);
+        (s, id, settled_as)
+    }
+
+    fn verdict_against_the_provider(flow: Flow, after_settlement: u64, slash_result: Result<(), Error>) {
+        let (s, id, settled_as) = settled_in_the_providers_favour(flow);
+        let settled_at = s.escrow.get_trade(&id).settled_at;
+
+        sign(&s, &s.lp, &s.escrow.address, "raise_dispute", (&id, &s.lp).into_val(&s.env));
+        s.escrow.raise_dispute(&id, &s.lp);
+
+        sign(&s, &s.user, &s.escrow.address, "raise_dispute", (&id, &s.user).into_val(&s.env));
+        assert_eq!(s.escrow.try_raise_dispute(&id, &s.user), Err(Ok(EscrowError::InvalidState)));
+
+        s.env.ledger().with_mut(|l| l.timestamp = settled_at + after_settlement);
+        let against = if settled_as == Status::Released { ResolveOutcome::Refund } else { ResolveOutcome::Release };
+        sign(&s, &s.resolver, &s.escrow.address, "resolve", (&id, against, &s.resolver).into_val(&s.env));
+        s.escrow.resolve(&id, &against, &s.resolver);
+
+        let t = s.escrow.get_trade(&id);
+        assert_eq!(t.status, settled_as);
+        assert_eq!(t.disputed_by, Some(s.lp.clone()));
+        assert!(t.liability_established);
+        assert_eq!(t.provider_post_settle_used, t.usdc_provider == s.lp);
+        assert_eq!(t.recipient_post_settle_used, t.usdc_recipient == s.lp);
+
+        let user_before = s.usdc.balance(&s.user);
+        let provider_before = s.usdc.balance(&s.lp);
+        assert_eq!(s.usdc.balance(&s.staking.address), STAKE);
+
+        sign(&s, &s.resolver, &s.staking.address, "slash", (&s.lp, &id, TRADE, &s.resolver).into_val(&s.env));
+        let slashed = s.staking.try_slash(&s.lp, &id, &TRADE, &s.resolver);
+        assert_eq!(slashed.map(|ok| ok.unwrap()).map_err(|err| err.unwrap()), slash_result);
+
+        let paid = if slash_result.is_ok() { TRADE } else { 0 };
+        assert_eq!(s.usdc.balance(&s.user), user_before + paid);
+        assert_eq!(s.usdc.balance(&s.lp), provider_before);
+        assert_eq!(s.usdc.balance(&s.staking.address), STAKE - paid);
+        assert_eq!(s.staking.get_stake(&s.lp).staked, STAKE - paid);
+        assert_eq!(s.staking.slashed(&id), paid);
+    }
+
+    #[test]
+    fn a_refunded_deposit_still_pays_the_user_when_the_verdict_comes_inside_the_filing_window() {
+        verdict_against_the_provider(Flow::TopUp, HOUR, Ok(()));
+        verdict_against_the_provider(Flow::TopUp, FILING_WINDOW, Ok(()));
+    }
+
+    #[test]
+    fn a_refunded_deposit_still_pays_the_user_when_the_verdict_comes_after_the_filing_window() {
+        verdict_against_the_provider(Flow::TopUp, FILING_WINDOW + 1, Ok(()));
+        verdict_against_the_provider(Flow::TopUp, LAST_SLASHABLE, Ok(()));
+    }
+
+    #[test]
+    fn a_refunded_deposit_pays_nothing_when_the_verdict_comes_later_than_96_hours() {
+        verdict_against_the_provider(Flow::TopUp, LAST_SLASHABLE + 1, Err(Error::SlashWindowPassed));
+    }
+
+    #[test]
+    fn a_released_withdrawal_still_pays_the_user_when_the_verdict_comes_inside_the_filing_window() {
+        verdict_against_the_provider(Flow::Withdraw, HOUR, Ok(()));
+        verdict_against_the_provider(Flow::Withdraw, FILING_WINDOW, Ok(()));
+    }
+
+    #[test]
+    fn a_released_withdrawal_still_pays_the_user_when_the_verdict_comes_after_the_filing_window() {
+        verdict_against_the_provider(Flow::Withdraw, FILING_WINDOW + 1, Ok(()));
+        verdict_against_the_provider(Flow::Withdraw, LAST_SLASHABLE, Ok(()));
+    }
+
+    #[test]
+    fn a_released_withdrawal_pays_nothing_when_the_verdict_comes_later_than_96_hours() {
+        verdict_against_the_provider(Flow::Withdraw, LAST_SLASHABLE + 1, Err(Error::SlashWindowPassed));
+    }
+}
