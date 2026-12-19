@@ -1,6 +1,6 @@
 import { HEARTBEAT_STALE_MS, providerIdentity } from '../matching/matching.service';
 import { MonitoringService, MONITORING_ALERT_SCOPE } from './monitoring.service';
-import { DiditRefusalsService } from './didit-refusals.service';
+import { DiditRefusalsService, OUT_OF_SESSION_CAP } from './didit-refusals.service';
 import { byUrgencyFirst } from './alerts.service';
 import { ALERT_SAMPLE_LIMIT } from './monitoring.conditions';
 import { readFileSync } from 'fs';
@@ -336,6 +336,17 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(alert).toBeDefined();
     expect(alert.urgency).toBe(urgency);
     expect(alert.fingerprint).toBe(fingerprint);
+  });
+
+  it('raises the dropped-deliveries alert with the full number when more came in than the list holds', async () => {
+    const { svc, raised, refusals } = quiet();
+    const total = OUT_OF_SESSION_CAP * 3;
+    for (let i = 0; i < total; i++) refusals.droppedOutOfSession('forged', true, `s${i}`);
+    await svc.checkAndAlert();
+    const alert = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(alert).toBeDefined();
+    expect(alert.text).toContain(`${total} deliveries in the last 24 hours were dropped, including ${total} refusals`);
+    expect(alert.fingerprint).toBe(`1000+/s${total - 1}`);
   });
 
   it('reports deliveries dropped for naming a session the row is not following on their own routine key, never as the urgent refusal that says no trade can be opened', async () => {
