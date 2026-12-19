@@ -679,6 +679,7 @@ describe('forgetting a customer reaches every refusal that person carries, and n
     const updates: any[] = [];
     const tx: any = {
       $executeRaw: jest.fn(async () => 0),
+      $queryRaw: jest.fn(async () => []),
       person: { update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 0 })) },
       order: { findFirst: jest.fn(async () => null) },
       kycVerification: {
