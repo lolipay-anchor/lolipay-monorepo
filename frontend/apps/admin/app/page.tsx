@@ -300,11 +300,13 @@ function LpList() {
   const { data: lps, isLoading, error } = useQuery({
     queryKey: ['lps', filter],
     queryFn: () => getLps(client, statusParam),
+    refetchInterval: 60_000,
   })
 
   const { data: allLps } = useQuery({
     queryKey: ['lps-all'],
     queryFn: () => getLps(client),
+    refetchInterval: 60_000,
   })
 
   const mutation = useMutation({

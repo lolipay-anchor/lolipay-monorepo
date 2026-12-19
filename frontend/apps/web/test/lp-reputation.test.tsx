@@ -28,6 +28,15 @@ describe('LpReputationCard', () => {
     expect(screen.queryByText('No recent check-in')).toBeNull()
   })
 
+  it('colours the dot from the check-in alone: green when here, muted when not, whatever the switch says', () => {
+    const { rerender } = render(<LpReputationCard rep={rep({ here_now: true, online: false })} />)
+    expect(screen.getByRole('img').className).toContain('bg-lp-green')
+    expect(screen.getByRole('img').className).not.toContain('bg-lp-muted')
+    rerender(<LpReputationCard rep={rep({ here_now: false, online: true })} />)
+    expect(screen.getByRole('img').className).toContain('bg-lp-muted')
+    expect(screen.getByRole('img').className).not.toContain('bg-lp-green')
+  })
+
   it('says No recent check-in and that the order can still go on, whatever the provider switch says', () => {
     render(<LpReputationCard rep={rep({ here_now: false, online: true })} />)
     expect(screen.getByText('No recent check-in')).toBeTruthy()
