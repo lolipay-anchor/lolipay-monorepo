@@ -319,6 +319,56 @@ describe('a provider that cannot be reached is a refusal the operator hears abou
     await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
   });
 
+  const unreadable2xx = () => ({ ok: true, status: 201, json: async () => { throw new SyntaxError('x'); } });
+  const noSession2xx = () => ({ ok: true, status: 201, json: async () => ({}) });
+
+  it.each([
+    ['a refused connection', () => refused(), true],
+    ['a timeout', () => timeout(), true],
+    ['a connection reset after the request left', () => failed('ECONNRESET'), true],
+    ['a 2xx answer that cannot be read', unreadable2xx, false],
+    ['a 2xx answer that names no session', noSession2xx, false],
+  ])('does not count a start that failed toward the five for the account: %s', async (_n, make, rejects) => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) {
+      if (rejects) fetcher.mockRejectedValueOnce(make());
+      else fetcher.mockResolvedValueOnce(make());
+      await expect(p.start(`${REF}:${i}`, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    }
+    await expect(p.start(REF, fields)).resolves.toMatchObject({ status: 'PROCESSING' });
+  });
+
+  it('removes exactly the entry of the failed start, not the newest, when starts run together', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const HOUR = 3_600_000;
+    const t0 = Date.now();
+    const clock = jest.spyOn(Date, 'now');
+    const settle: Array<(v: any) => void> = [];
+    for (let i = 0; i < 5; i++) fetcher.mockImplementationOnce(() => new Promise((res, rej) => { settle[i] = i === 0 ? rej : res; }));
+    const offsets = [0, HOUR, HOUR, HOUR, 2 * HOUR];
+    const running = offsets.map((o, i) => {
+      clock.mockReturnValue(t0 + o);
+      return p.start(`${REF}:${i}`, fields).catch((e) => e);
+    });
+    settle[0](timeout());
+    for (let i = 1; i < 5; i++) settle[i]({ ok: true, status: 201, json: async () => created });
+    await Promise.all(running);
+    clock.mockReturnValue(t0 + 24 * HOUR + 1);
+    await expect(p.start(REF, fields)).resolves.toMatchObject({ status: 'PROCESSING' });
+    await expect(p.start(REF, fields)).rejects.toMatchObject({ status: 429 });
+    clock.mockRestore();
+  });
+
+  it('still counts the failed start against the whole anchor budget when the session may exist, so timeouts cannot buy unlimited vendor calls', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 3 });
+    for (let i = 0; i < 3; i++) {
+      fetcher.mockRejectedValueOnce(timeout());
+      await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    }
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
   it('logs the error name and code for the operator and never the message, which can carry the key', async () => {
     const { p, fetcher } = provider({ status: 201, body: created });
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);

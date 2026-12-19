@@ -42,6 +42,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
   ) {}
 
   private started: { at: number; account: string }[] = [];
+  private accountStarts: { at: number; account: string }[] = [];
   private workflowRetry: ReturnType<typeof setInterval> | null = null;
 
   private overBudget(): boolean {
@@ -139,7 +140,8 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
 
     const account = accountKey(customerRef);
     const cutoff = Date.now() - 86_400_000;
-    if (this.started.filter((s) => s.account === account && s.at > cutoff).length >= SESSIONS_PER_ACCOUNT_PER_DAY) {
+    this.accountStarts = this.accountStarts.filter((s) => s.at > cutoff);
+    if (this.accountStarts.filter((s) => s.account === account).length >= SESSIONS_PER_ACCOUNT_PER_DAY) {
       throw withInteractiveSentence(
         new HttpException(TOO_MANY_SESSIONS_SENTENCE, HttpStatus.TOO_MANY_REQUESTS),
         TOO_MANY_SESSIONS_SENTENCE,
@@ -155,10 +157,13 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
 
     const reserved = { at: Date.now(), account };
     this.started.push(reserved);
+    this.accountStarts.push(reserved);
     try {
       return await this.open(customerRef, fields);
     } catch (e) {
-      const held = this.started.lastIndexOf(reserved);
+      const own = this.accountStarts.indexOf(reserved);
+      if (own >= 0) this.accountStarts.splice(own, 1);
+      const held = this.started.indexOf(reserved);
       if (held >= 0 && !(e instanceof SlotHeld)) this.started.splice(held, 1);
       throw e;
     }
