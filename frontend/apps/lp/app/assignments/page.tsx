@@ -16,6 +16,7 @@ import {
 } from '@lolipay/api-client'
 import type { Assignment, LpMe, Order } from '@lolipay/api-client'
 import { getLpMe } from '@lolipay/api-client'
+import { useStickyFailure } from '@/hooks/useStickyFailure'
 import { useBeatHealth } from '@/components/HeartbeatKeeper'
 import { meIsFresh } from '@/lib/identity'
 import { submissionFailure, useWallet } from '@lolipay/wallet'
@@ -770,6 +771,8 @@ export default function AssignmentsPage() {
   const { now } = useBeatHealth()
   const emptyText = emptyAssignmentsSentence(me, meFailed, meIsFresh(meUpdatedAt, now))
 
+  const assignmentsFailed = useStickyFailure(isError, assignments !== undefined)
+
   function refetch() {
     qc.invalidateQueries({ queryKey: ['assignments'] })
   }
@@ -786,13 +789,13 @@ export default function AssignmentsPage() {
           <p className="py-8 text-center text-sm text-lp-muted">Loading assignments…</p>
         )}
 
-        {isError && (
+        {(isError || assignmentsFailed) && (
           <p className="py-8 text-center text-sm text-lp-danger" role="alert">
             Assignments could not be loaded. This page tries again by itself.
           </p>
         )}
 
-        {!isError && assignments && assignments.length === 0 && (
+        {!isError && !assignmentsFailed && assignments && assignments.length === 0 && (
           <p data-testid="assignments-empty" className="py-8 text-center text-sm text-lp-muted">
             {emptyText}
           </p>

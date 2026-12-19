@@ -107,3 +107,26 @@ describe('an old matchable true counts as could not check', () => {
     expect(empty()).toBe(C)
   })
 })
+
+describe('the load-failure message does not blink while a retry is in flight', () => {
+  beforeEach(() => {
+    queryClient.clear()
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(provider({ matchable: true }))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('D stays on screen when the first read failed and the next one is still pending', async () => {
+    vi.mocked(apiClient.getAssignments).mockRejectedValueOnce(new Error('down'))
+    vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise(() => {}))
+    mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByRole('alert').textContent).toBe(D)
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_500) })
+    expect(vi.mocked(apiClient.getAssignments)).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert').textContent).toBe(D)
+  })
+})

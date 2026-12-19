@@ -12,6 +12,8 @@ vi.mock('@/lib/client', () => ({ client: { request: mockRequest } }))
 
 const { IdentityRow } = await import('@/components/IdentityRow')
 
+const LOAD_FAILED =
+  'The status of your identity check could not be loaded. This page tries again by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
 const reads = () => mockRequest.mock.calls.filter((c) => c[0] === 'GET').length
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -88,5 +90,35 @@ describe('the identity row follows the check without a reload', () => {
     await advance(10_500)
     expect(screen.getByTestId('identity-form')).toBeTruthy()
     expect(badge()).toBe('To do')
+  })
+
+  it('keeps the load-failure message on screen while a retry is in flight, and clears it once a load succeeds', async () => {
+    let calls = 0
+    mockRequest.mockImplementation(() => {
+      calls += 1
+      if (calls === 1) return Promise.reject(new Error('network down'))
+      if (calls === 2) return new Promise(() => {})
+      return Promise.resolve(NOT_STARTED)
+    })
+    mount()
+    await settle()
+    expect(screen.getByRole('alert').textContent).toBe(LOAD_FAILED)
+    await advance(10_500)
+    expect(calls).toBe(2)
+    expect(screen.getByRole('alert').textContent).toBe(LOAD_FAILED)
+  })
+
+  it('clears the load-failure message once a retry succeeds', async () => {
+    let calls = 0
+    mockRequest.mockImplementation(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('network down')
+      return NOT_STARTED
+    })
+    mount()
+    await settle()
+    expect(screen.getByRole('alert')).toBeTruthy()
+    await advance(10_500)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

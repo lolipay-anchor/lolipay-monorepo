@@ -4,6 +4,7 @@ import type { CustomerRecord, KycFieldDescriptor, LpMe } from '@lolipay/api-clie
 import { splitProviderLink } from '@lolipay/api-client'
 import { StatusPill } from '@lolipay/ui'
 import { useCustomer, useSubmitCustomer } from '@/hooks/useCustomer'
+import { useStickyFailure } from '@/hooks/useStickyFailure'
 import { useQueryClient } from '@tanstack/react-query'
 import { acceptedAwaitingServer, explainIdentityRefusal, identityBadge } from '@/lib/identity'
 import { networkPassphrase } from '@/lib/trustline'
@@ -14,7 +15,7 @@ const TESTNET_NOTE =
   "On testnet this check runs in Didit's test mode, which returns a test result and does not confirm a real document. Do not upload your own identity document. Use only a sample document that Didit offers you."
 const ELSEWHERE =
   'If you already passed a check somewhere else and this still says To do, that check does not count for this provider wallet. Do the check again from this app.'
-const LOAD_FAILED = 'The status of your identity check could not be loaded. Reload this page to try again.'
+const LOAD_FAILED = 'The status of your identity check could not be loaded. This page tries again by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
 const ACCEPTED_WAIT =
   'Your identity check has passed. This page is waiting for the server to confirm that it counts for this provider wallet, and updates by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
 
@@ -91,6 +92,7 @@ function IdentityForm({
 export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAccepted'>; as?: 'li' | 'div' }) {
   const qc = useQueryClient()
   const { data: customer, isError } = useCustomer()
+  const loadFailed = useStickyFailure(isError, customer !== undefined)
   const badge = identityBadge(me, customer)
   const done = badge === 'Done'
   const waiting = acceptedAwaitingServer(me, customer)
@@ -129,7 +131,7 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
         </StatusPill>
       </div>
 
-      {isError && !customer && !done && (
+      {loadFailed && !done && (
         <p role="alert" className="text-xs text-lp-danger">
           {LOAD_FAILED}
         </p>
