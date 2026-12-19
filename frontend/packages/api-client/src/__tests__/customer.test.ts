@@ -86,6 +86,19 @@ describe('a 429 reads the connection sentence unless our server wrote its own', 
     await expect(getCustomer(client)).rejects.toMatchObject({ status: 429, message: SENTENCE })
   })
 
+  it.each([
+    ['text that starts with ThrottlerException', { message: 'ThrottlerException: Slow down' }],
+    ['a message that is an object', { message: { reason: 'x' } }],
+    ['a message that is a number', { message: 429 }],
+    ['a list of things that are not text', { message: [{ a: 1 }, 2] }],
+  ])('reads the friendly sentence for %s, as an ApiError', async (_n, body) => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 429, json: async () => body })
+    const refused = await getCustomer(client).catch((e) => e)
+    expect(refused).toBeInstanceOf(ApiError)
+    expect(refused).toMatchObject({ status: 429, message: SENTENCE })
+  })
+
   it('keeps a sentence our server wrote on a 429', async () => {
     const own = 'Five identity checks were started for this wallet account in the last 24 hours, which is the limit. Wait 24 hours, then try again.'
     const { client, fetchMock } = makeClient()

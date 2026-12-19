@@ -4,7 +4,7 @@ export const SESSION_EXPIRED = 'Your session expired. Reconnect your wallet to c
 export const TOO_MANY_ATTEMPTS =
   'Too many attempts. Wait a minute, then try again.'
 
-export const THROTTLER_MESSAGE = 'ThrottlerException: Too Many Requests'
+export const isFrameworkTooManyText = (text: string) => text.trim() === '' || /^ThrottlerException/.test(text.trim())
 
 export class ApiError extends Error { constructor(public status: number, msg: string){ super(msg) } }
 export class ApiClient {
@@ -45,8 +45,9 @@ export class ApiClient {
   private async refuse(res: Response, token: string | null, method: string, path: string): Promise<never> {
     let detail = ''
     try {
-      const b = (await res.json()) as { message?: string | string[] }
-      detail = Array.isArray(b?.message) ? b.message.join(', ') : b?.message ?? ''
+      const m: unknown = ((await res.json()) as { message?: unknown } | null)?.message
+      if (typeof m === 'string') detail = m
+      else if (Array.isArray(m) && m.every((x) => typeof x === 'string')) detail = m.join(', ')
     } catch {
     }
     if (res.status === 401 && token) {
@@ -56,7 +57,7 @@ export class ApiClient {
       }
       throw new ApiError(401, SESSION_EXPIRED)
     }
-    if (res.status === 429 && (detail.trim() === '' || detail === THROTTLER_MESSAGE)) detail = TOO_MANY_ATTEMPTS
+    if (res.status === 429 && isFrameworkTooManyText(detail)) detail = TOO_MANY_ATTEMPTS
     throw new ApiError(res.status, detail || `${method} ${path} → ${res.status}`)
   }
 }

@@ -1,4 +1,4 @@
-import { ApiError, THROTTLER_MESSAGE, TOO_MANY_ATTEMPTS } from './http'
+import { ApiError, isFrameworkTooManyText, TOO_MANY_ATTEMPTS } from './http'
 
 const PROVIDER_HOST = 'verify.didit.me'
 
@@ -36,7 +36,7 @@ const PLAIN_REFUSAL = 'Could not start the check. Try again.'
 export function explainIdentityRefusal(error: unknown): string {
   if (!(error instanceof ApiError)) return PLAIN_REFUSAL
   if (isTooManyAttempts(error)) {
-    const own = error.message.trim() !== '' && error.message !== THROTTLER_MESSAGE && !/→ \d{3}$/.test(error.message)
+    const own = !isFrameworkTooManyText(error.message) && !/→ \d{3}$/.test(error.message)
     return own ? error.message : TOO_MANY_ATTEMPTS
   }
   const ours = error.status < 500 ? error.status !== 401 : error.status === 503
