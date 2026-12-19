@@ -1,3 +1,5 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
+import { AccountSignersService } from '../sep10/account-signers.service';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
@@ -28,6 +30,8 @@ describe('Auth', () => {
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ThrottlerStorage)
       .useValue(noopStorage)
+      .overrideProvider(AccountSignersService)
+      .useValue(unfundedSignerRead())
       .compile();
     app = mod.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));

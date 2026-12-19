@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { BadGatewayException, BadRequestException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { ConfigCache } from '../config/config-cache';
@@ -79,7 +80,7 @@ describe('AdminService.register', () => {
   it('creates a PENDING LP when the registration says nothing about approval, so approval is never reached by omission', async () => {
     const prisma = makePrisma();
     prisma.lp.findUnique.mockResolvedValue(null);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const lp = await svc.register({ stellarAddress: ADDR, contact: 'tg:@lp' } as any, 'GADMINTEST');
 
@@ -94,7 +95,7 @@ describe('AdminService.register', () => {
   it('creates a PENDING LP with no approvedAt when approve=false', async () => {
     const prisma = makePrisma();
     prisma.lp.findUnique.mockResolvedValue(null);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const lp = await svc.register({
       stellarAddress: ADDR,
@@ -111,7 +112,7 @@ describe('AdminService.register', () => {
   it('rejects a duplicate wallet address with 409', async () => {
     const prisma = makePrisma();
     prisma.lp.findUnique.mockResolvedValue({ id: 'existing', stellarAddress: ADDR });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.register({ stellarAddress: ADDR, contact: 'tg:@lp' } as any, 'GADMINTEST'),
@@ -121,7 +122,7 @@ describe('AdminService.register', () => {
 
   it('rejects an address with an invalid checksum (regex passes but StrKey fails)', async () => {
     const prisma = makePrisma();
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.register({ stellarAddress: 'G' + 'A'.repeat(55), contact: 'tg:@lp' } as any, 'GADMINTEST'),
@@ -133,7 +134,7 @@ describe('AdminService.register', () => {
   it('rejects a wallet with no USDC trustline (would trap payouts)', async () => {
     const prisma = makePrisma();
     prisma.lp.findUnique.mockResolvedValue(null);
-    const svc = new AdminService(prisma, makeStellar(false), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(false), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.register({ stellarAddress: ADDR, contact: 'tg:@lp' } as any, 'GADMINTEST'),
@@ -144,7 +145,7 @@ describe('AdminService.register', () => {
   it('registers a provider with no proven wallet as an Lp with no personId, rather than throwing', async () => {
     const prisma = makePrisma();
     prisma.lp.findUnique.mockResolvedValue(null);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const lp = await svc.register({ stellarAddress: ADDR, contact: 'tg:@lp' } as any, 'GADMINTEST');
 
@@ -155,7 +156,7 @@ describe('AdminService.register', () => {
     const prisma = makePrisma();
     prisma.lp.findUnique.mockResolvedValue(null);
     prisma.walletLink.findUnique.mockResolvedValue({ stellarAddress: ADDR, personId: 'person-1', status: 'ACTIVE' });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const lp = await svc.register({ stellarAddress: ADDR, contact: 'tg:@lp' } as any, 'GADMINTEST');
 
@@ -177,7 +178,7 @@ describe('a window change cannot outgrow the collateral it depends on', () => {
       confirmWindowSecs: 1800,
       disputeWindowSecs: 7200,
     }));
-    const svc = new AdminService(prisma, chainFee(40, makeStellar(true, 349_201)), makeCfg(), {} as any, {} as any, {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, chainFee(40, makeStellar(true, 349_201)), makeCfg(), {} as any, {} as any, {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.updateConfigTransactional({ payWindowSecs: 86_400 } as any, ADDR),
@@ -205,7 +206,8 @@ describe('a window change cannot outgrow the collateral it depends on', () => {
       {} as any,
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     await expect(
       svc.updateConfigTransactional({ payWindowSecs: 3600 } as any, ADDR),
@@ -235,7 +237,8 @@ describe('a change that cannot move the floor is not held hostage to the chain',
       {} as any,
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     await expect(
       svc.updateConfigTransactional({ platformFeeBps: 40 } as any, ADDR),
@@ -308,7 +311,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('invalidates the cached platform config once the patch has committed', async () => {
     const { prisma } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     const cachePrisma = makeCachePrisma();
     const cache = new ConfigCache();
 
@@ -321,7 +324,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('leaves the cached platform config alone when the patch is rejected', async () => {
     const { prisma } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     const cachePrisma = makeCachePrisma();
     const cache = new ConfigCache();
 
@@ -336,7 +339,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('rejects a platformFeeBps patch above the spread, because on a withdrawal the platform fee comes out of the spread and the record declares no fee', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await expect(
       svc.updateConfigTransactional({ platformFeeBps: CURRENT.spreadBps + 1 } as any, 'GADMINTEST'),
     ).rejects.toThrow('PLATFORM_FEE_EXCEEDS_SPREAD');
@@ -345,7 +348,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('rejects a spreadBps patch that drops below the stored platformFeeBps, using the CURRENT row for the omitted side', async () => {
     const { prisma, configApi } = makeConfigPrisma({ ...CURRENT, platformFeeBps: 140 });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await expect(
       svc.updateConfigTransactional({ spreadBps: 130 } as any, 'GADMINTEST'),
     ).rejects.toThrow('PLATFORM_FEE_EXCEEDS_SPREAD');
@@ -355,7 +358,7 @@ describe('AdminService.updateConfigTransactional', () => {
   it('accepts a platformFeeBps patch that leaves a basis point after the deviation band, and refuses one that does not', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
     const room = CURRENT.spreadBps - makeCfg().priceDeviationMaxBps - 1;
-    const svc = new AdminService(prisma, chainFee(room, makeStellar()), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, chainFee(room, makeStellar()), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await svc.updateConfigTransactional({ platformFeeBps: room } as any, 'GADMINTEST');
     expect(configApi.update).toHaveBeenCalledWith({ where: { id: 1, updatedAt: CURRENT.updatedAt }, data: { platformFeeBps: room } });
     await expect(
@@ -366,7 +369,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('refuses a spreadBps patch that the old at-most rule would have taken but that leaves nothing after the deviation band', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await expect(
       svc.updateConfigTransactional({ spreadBps: CURRENT.platformFeeBps + makeCfg().priceDeviationMaxBps } as any, 'GADMINTEST'),
     ).rejects.toThrow('PLATFORM_FEE_EXCEEDS_SPREAD');
@@ -376,7 +379,7 @@ describe('AdminService.updateConfigTransactional', () => {
   it('refuses a platformWallet patch that differs from the escrow contract default, which the contract will not let anyone change, so every funding would revert', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
     const stellar = makeStellar();
-    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await expect(
       svc.updateConfigTransactional({ platformWallet: 'GCMUR7GXQPMY4XSMHEQO4EHPGXQ72RQTLYSMJ2VQ7NPCBHKRJ7NTTUSD' } as any, 'GADMINTEST'),
     ).rejects.toThrow('PLATFORM_WALLET_DIVERGES_FROM_CHAIN');
@@ -386,7 +389,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('accepts a platformWallet patch equal to the escrow contract default', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await svc.updateConfigTransactional({ platformWallet: ADDR } as any, 'GADMINTEST');
     expect(configApi.update).toHaveBeenCalledWith({ where: { id: 1, updatedAt: CURRENT.updatedAt }, data: { platformWallet: ADDR } });
   });
@@ -394,7 +397,7 @@ describe('AdminService.updateConfigTransactional', () => {
   it('reads the fee default from the escrow contract the coordinator is configured with', async () => {
     const { prisma } = makeConfigPrisma(CURRENT);
     const stellar = makeStellar();
-    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await svc.updateConfigTransactional({ platformFeeBps: 30 } as any, 'GADMINTEST');
     expect(stellar.readEscrowPlatformDefaults).toHaveBeenCalledWith('CDEFAULT');
   });
@@ -403,7 +406,7 @@ describe('AdminService.updateConfigTransactional', () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
     const stellar = makeStellar();
     stellar.readEscrowPlatformDefaults = jest.fn(async () => ({ platformFeeBps: CURRENT.platformFeeBps, platformWallet: ADDR }));
-    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await expect(
       svc.updateConfigTransactional({ platformFeeBps: CURRENT.platformFeeBps + 10 } as any, 'GADMINTEST'),
     ).rejects.toThrow('PLATFORM_FEE_DIVERGES_FROM_CHAIN');
@@ -414,7 +417,7 @@ describe('AdminService.updateConfigTransactional', () => {
     const { prisma, configApi } = makeConfigPrisma({ ...CURRENT, platformFeeBps: 20 });
     const stellar = makeStellar();
     stellar.readEscrowPlatformDefaults = jest.fn(async () => ({ platformFeeBps: 30, platformWallet: ADDR }));
-    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await svc.updateConfigTransactional({ platformFeeBps: 30 } as any, 'GADMINTEST');
     expect(configApi.update).toHaveBeenCalledWith({ where: { id: 1, updatedAt: CURRENT.updatedAt }, data: { platformFeeBps: 30 } });
   });
@@ -423,7 +426,7 @@ describe('AdminService.updateConfigTransactional', () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
     const stellar = makeStellar();
     stellar.readEscrowPlatformDefaults = jest.fn(async () => { throw new Error('rpc down'); });
-    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await expect(
       svc.updateConfigTransactional({ platformFeeBps: CURRENT.platformFeeBps } as any, 'GADMINTEST'),
     ).rejects.toThrow(/ESCROW_CONFIG_UNREADABLE: .*rpc down/);
@@ -433,7 +436,7 @@ describe('AdminService.updateConfigTransactional', () => {
   it('reads the chain once for a patch naming both the fee and the wallet, so the two are compared against the same ledger', async () => {
     const { prisma, configApi } = makeConfigPrisma({ ...CURRENT, platformFeeBps: 20 });
     const stellar = makeStellar();
-    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, stellar, makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     await svc.updateConfigTransactional({ platformFeeBps: 30, platformWallet: ADDR } as any, 'GADMINTEST');
     expect(stellar.readEscrowPlatformDefaults).toHaveBeenCalledTimes(1);
     expect(configApi.update).toHaveBeenCalledWith({ where: { id: 1, updatedAt: CURRENT.updatedAt }, data: { platformFeeBps: 30, platformWallet: ADDR } });
@@ -441,7 +444,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('rejects a spreadBps patch that no longer covers the price-deviation allowance', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.updateConfigTransactional({ spreadBps: 100 } as any, 'GADMINTEST'),
@@ -451,7 +454,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('accepts a spreadBps patch that keeps a cushion above the deviation allowance and the stored platform fee', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ spreadBps: 131 } as any, 'GADMINTEST');
     expect(configApi.update).toHaveBeenCalledWith({ where: { id: 1, updatedAt: CURRENT.updatedAt }, data: { spreadBps: 131 } });
@@ -459,7 +462,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('does not block an unrelated config change when the stored spread already violates INV-30.1', async () => {
     const { prisma, configApi } = makeConfigPrisma({ ...CURRENT, spreadBps: 50 });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ paused: true } as any, 'GADMINTEST');
     expect(configApi.update).toHaveBeenCalledWith({ where: { id: 1, updatedAt: CURRENT.updatedAt }, data: { paused: true } });
@@ -467,7 +470,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('rejects when platformFeeBps + lpFeeBps >= 10000, using the CURRENT row for the omitted side', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.updateConfigTransactional({ platformFeeBps: 9970 } as any, 'GADMINTEST'),
@@ -477,7 +480,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('accepts a bps patch that stays under the 10000 sum', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, chainFee(40, makeStellar()), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, chainFee(40, makeStellar()), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ platformFeeBps: 40 } as any, 'GADMINTEST');
     expect(configApi.update).toHaveBeenCalledWith({
@@ -488,7 +491,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('rejects minOrder >= maxOrder when only minOrder is patched (compares against CURRENT maxOrder)', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.updateConfigTransactional({ minOrder: '20000000000' } as any, 'GADMINTEST'),
@@ -498,7 +501,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('rejects minOrder >= maxOrder when only maxOrder is patched (compares against CURRENT minOrder)', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.updateConfigTransactional({ maxOrder: '1000000' } as any, 'GADMINTEST'),
@@ -508,7 +511,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('rejects minOrder === maxOrder (strict less-than, not less-or-equal)', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(
       svc.updateConfigTransactional({ minOrder: '10000000000', maxOrder: '10000000000' } as any, 'GADMINTEST'),
@@ -518,7 +521,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('accepts minOrder < maxOrder and writes both as BigInt', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({
       minOrder: '10000000',
@@ -535,7 +538,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('refuses a tier limit below the stored minOrder, because nobody on that tier could ever clear both floors', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const refusal = await svc
       .updateConfigTransactional({ dailyLimitByTier: { ...LIMITS, BRONZE: 4 } } as any, 'GADMINTEST')
@@ -548,7 +551,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('refuses a tier limit below a minOrder raised in the SAME patch, not below the stored one', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const refusal = await svc
       .updateConfigTransactional(
@@ -564,7 +567,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('accepts a tier limit under the stored minOrder when the SAME patch lowers minOrder beneath it', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional(
       { minOrder: '30000000', dailyLimitByTier: { ...LIMITS, BRONZE: 4 } } as any,
@@ -579,7 +582,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('accepts a tier limit exactly equal to minOrder, the smallest limit that still lets one order through', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ dailyLimitByTier: { ...LIMITS, BRONZE: 5 } } as any, 'GADMINTEST');
 
@@ -591,7 +594,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('writes a null dailyLimitByTier through only because the code defaults it falls back to all clear minOrder', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ dailyLimitByTier: null } as any, 'GADMINTEST');
 
@@ -607,7 +610,7 @@ describe('AdminService.updateConfigTransactional', () => {
       minOrder: 2_000_000_000n,
       dailyLimitByTier: { BRONZE: 500, SILVER: 500, TRUSTED: 600, GOLD: 2222 },
     });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const refusal = await svc
       .updateConfigTransactional({ dailyLimitByTier: null } as any, 'GADMINTEST')
@@ -620,7 +623,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('refuses a minOrder that leaves no room under the code defaults, on a patch that says nothing about tier limits', async () => {
     const { prisma, configApi } = makeConfigPrisma({ ...CURRENT, dailyLimitByTier: null });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const refusal = await svc
       .updateConfigTransactional({ minOrder: '1000000001' } as any, 'GADMINTEST')
@@ -636,7 +639,7 @@ describe('AdminService.updateConfigTransactional', () => {
       ...CURRENT,
       dailyLimitByTier: { BRONZE: 50, SILVER: 333, TRUSTED: 666, GOLD: 2222 },
     });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const refusal = await svc
       .updateConfigTransactional({ minOrder: '600000000' } as any, 'GADMINTEST')
@@ -649,7 +652,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('accepts a minOrder that every tier still clears, so the floor check is not a blanket refusal', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ minOrder: '1000000000' } as any, 'GADMINTEST');
 
@@ -664,7 +667,7 @@ describe('AdminService.updateConfigTransactional', () => {
       ...CURRENT,
       dailyLimitByTier: { BRONZE: 1, SILVER: 1, TRUSTED: 1, GOLD: 1 },
     });
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ paused: true } as any, 'GADMINTEST');
 
@@ -673,7 +676,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('names every tier below the floor, so raising the first one does not earn a second refusal', async () => {
     const { prisma } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const refusal = await svc
       .updateConfigTransactional({ dailyLimitByTier: { ...LIMITS, BRONZE: 4, SILVER: 3 } } as any, 'GADMINTEST')
@@ -691,7 +694,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('names the offending tier rather than the first one, so an operator is told which limit to raise', async () => {
     const { prisma } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const refusal = await svc
       .updateConfigTransactional({ dailyLimitByTier: { ...LIMITS, GOLD: 1 } } as any, 'GADMINTEST')
@@ -703,7 +706,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('leaves non-order fields untouched in the write payload (no stray minOrder/maxOrder when unpatched)', async () => {
     const { prisma, configApi } = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await svc.updateConfigTransactional({ paused: true } as any, 'GADMINTEST');
 
@@ -712,7 +715,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('refuses the patch whose read is older than the row, so two administrators cannot each clear the tier floor against a row the other has already moved', async () => {
     const store = makeConfigPrisma({ ...CURRENT, dailyLimitByTier: LIMITS });
-    const svc = new AdminService(store.prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(store.prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     store.interleaveBeforeNextWrite(() =>
       svc.updateConfigTransactional({ dailyLimitByTier: { ...LIMITS, BRONZE: 50 } } as any, 'GSECOND'),
     );
@@ -737,7 +740,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('leaves the kill switch reachable after two overlapping bound patches, because the loser never lands and the row is never left with minOrder above maxOrder', async () => {
     const store = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(store.prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(store.prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     store.interleaveBeforeNextWrite(() =>
       svc.updateConfigTransactional({ maxOrder: '800000000' } as any, 'GSECOND'),
     );
@@ -756,7 +759,7 @@ describe('AdminService.updateConfigTransactional', () => {
 
   it('writes no audit row for a patch that lost the race, so the trail carries only decisions that landed', async () => {
     const store = makeConfigPrisma(CURRENT);
-    const svc = new AdminService(store.prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(store.prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
     store.interleaveBeforeNextWrite(() =>
       svc.updateConfigTransactional({ spreadBps: 160 } as any, 'GSECOND'),
     );
@@ -774,7 +777,7 @@ describe('AdminService.listMarkets', () => {
   it('delegates straight to MarketsService.list()', async () => {
     const rows = [{ code: 'IDR' }];
     const markets = makeMarkets({ list: jest.fn().mockResolvedValue(rows) });
-    const svc = new AdminService(makePrisma(), makeStellar(), makeCfg(), markets, makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(makePrisma(), makeStellar(), makeCfg(), markets, makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(svc.listMarkets()).resolves.toBe(rows);
     expect(markets.list).toHaveBeenCalledTimes(1);
@@ -785,7 +788,7 @@ describe('AdminService.updateMarket', () => {
   it('delegates straight to MarketsService.update with the same code and patch', async () => {
     const updated = { code: 'IDR', enabled: false };
     const markets = makeMarkets({ update: jest.fn().mockResolvedValue(updated) });
-    const svc = new AdminService(makePrisma(), makeStellar(), makeCfg(), markets, makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(makePrisma(), makeStellar(), makeCfg(), markets, makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const result = await svc.updateMarket('IDR', { enabled: false } as any, 'GADMINTEST');
 
@@ -797,7 +800,7 @@ describe('AdminService.updateMarket', () => {
     const markets = makeMarkets({
       update: jest.fn().mockRejectedValue(new BadRequestException('unknown market: ZZZ')),
     });
-    const svc = new AdminService(makePrisma(), makeStellar(), makeCfg(), markets, makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(makePrisma(), makeStellar(), makeCfg(), markets, makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     await expect(svc.updateMarket('ZZZ', { enabled: true } as any, 'GADMINTEST')).rejects.toBeInstanceOf(
       BadRequestException,
@@ -849,7 +852,8 @@ describe('AdminService.getOrderRisk', () => {
       makeUserReputation(),
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     await expect(svc.getOrderRisk('missing')).rejects.toBeInstanceOf(NotFoundException);
   });
@@ -864,7 +868,8 @@ describe('AdminService.getOrderRisk', () => {
       makeUserReputation(),
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     const risk = await svc.getOrderRisk('order-1');
 
@@ -882,7 +887,8 @@ describe('AdminService.getOrderRisk', () => {
       makeUserReputation(),
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     const risk = await svc.getOrderRisk('order-1');
 
@@ -900,7 +906,8 @@ describe('AdminService.getOrderRisk', () => {
       makeUserReputation(),
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     const risk = await svc.getOrderRisk('order-1');
 
@@ -920,7 +927,8 @@ describe('AdminService.getOrderRisk', () => {
       makeUserReputation(),
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     const risk = await svc.getOrderRisk('order-1');
 
@@ -938,7 +946,8 @@ describe('AdminService.getOrderRisk', () => {
       makeUserReputation(),
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     const risk = await svc.getOrderRisk('order-1');
 
@@ -961,7 +970,8 @@ describe('AdminService.getOrderRisk', () => {
       makeUserReputation(),
       {} as any,
       { notifyOrderStatus: jest.fn() } as any,
-    );
+    unfundedSignerRead(),
+  );
 
     const risk = await svc.getOrderRisk('order-1');
 
@@ -985,7 +995,7 @@ describe('AdminService.getOrderRisk', () => {
       }),
       dailyLimitBaseUnits: jest.fn().mockReturnValue(300_0000000n),
     });
-    const svc = new AdminService(prisma, makeStellarWithAge(null), makeCfg(), makeMarkets(), userReputation, {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellarWithAge(null), makeCfg(), makeMarkets(), userReputation, {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const risk = await svc.getOrderRisk('order-1');
 
@@ -1030,7 +1040,7 @@ describe('AdminService.getMetricsOverview', () => {
   }
 
   function makeSvc(prisma: any) {
-    return new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    return new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
   }
 
   afterEach(() => jest.useRealTimers());
@@ -1272,7 +1282,7 @@ describe('AdminService.attestFiatPaid — the row follows the chain, and one att
       return attestResult;
     });
     const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), { attest } as any, notifications);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), { attest } as any, notifications, unfundedSignerRead());
     return { svc, prisma, attest, release, notifications };
   }
 
@@ -1377,7 +1387,7 @@ describe('AdminService.list — ADR 0054: the alert address is never served back
         ]),
       },
     } as any;
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const rows = await svc.list();
 
@@ -1393,7 +1403,7 @@ describe('AdminService.list — ADR 0054: the alert address is never served back
         ]),
       },
     } as any;
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const rows = await svc.list();
 
@@ -1414,7 +1424,7 @@ describe('AdminService.list — ADR 0054: the alert address is never served back
         ]),
       },
     } as any;
-    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any);
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
 
     const rows = await svc.list();
 

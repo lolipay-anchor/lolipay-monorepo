@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from './horizon.fake';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
@@ -19,7 +20,7 @@ describe('SEP-10 over HTTP', () => {
       .overrideProvider(ThrottlerStorage)
       .useValue(noopStorage)
       .overrideProvider(AccountSignersService)
-      .useValue({ load: async () => null })
+      .useValue(unfundedSignerRead())
       .compile();
     app = mod.createNestApplication();
     app.use(require('express').json({ limit: '100kb' }));

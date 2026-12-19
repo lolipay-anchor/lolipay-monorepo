@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { INestApplication, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -34,7 +35,7 @@ describe('the one door through which a deposit is declared paid', () => {
       .overrideProvider(ThrottlerStorage)
       .useValue(noopStorage)
       .overrideProvider(AccountSignersService)
-      .useValue({ load: jest.fn().mockResolvedValue(null) })
+      .useValue(unfundedSignerRead())
       .overrideProvider(KYC_PROVIDER)
       .useValue(new StubKycProvider())
       .overrideProvider(AttestorService)

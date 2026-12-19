@@ -1,5 +1,14 @@
-import { ForbiddenException, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
-import { Keypair } from '@stellar/stellar-sdk';
+import { unfundedSignerRead } from '../sep10/horizon.fake';
+import {
+  ForbiddenException,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { Keypair, Networks } from '@stellar/stellar-sdk';
+import { ACCOUNT_NOT_READABLE, AccountSignersService, KEY_CANNOT_SIGN_ALONE } from '../sep10/account-signers.service';
+import { ed25519, fakeHorizon, FakeAccount } from '../sep10/horizon.fake';
 import { AdminService } from './admin.service';
 import { PROVIDER_SERVER_ERROR, providerReceiptMessage } from './provider-receipt-message';
 import { sep53Signature } from '../scripts/sep24-fixtures';
@@ -54,6 +63,7 @@ function stage() {
     {} as any,
     attestor as any,
     { notifyOrderStatus: jest.fn() } as any,
+    unfundedSignerRead(),
   );
   Object.assign(svc, { consumed });
   return { svc, prisma, stellar, attestor, consumed };
@@ -173,5 +183,84 @@ describe('what a provider reads when the route meets something it did not antici
     expect(refused.getStatus()).toBe(500);
     expect(refused.message).toBe(PROVIDER_SERVER_ERROR);
     expect(JSON.stringify(refused.getResponse())).not.toContain('operator-only');
+  });
+});
+
+describe('a provider whose key no longer controls its account cannot confirm a payment', () => {
+  function withChain(account: FakeAccount) {
+    const s = stage();
+    fakeHorizon(account);
+    const cfg = { horizonUrl: 'https://horizon.example', networkPassphrase: Networks.TESTNET } as any;
+    (s.svc as any).accounts = new AccountSignersService(cfg);
+    return s;
+  }
+
+  it('refuses a weight-0 key with 403, no attestation and the statement unspent', async () => {
+    const s = withChain({ signers: [ed25519(CALLER, 0), ed25519(Keypair.random().publicKey(), 1)], med: 0 });
+
+    const refused = await refusal(s.svc.confirmReceiptAsProvider(ORDER_ID, CALLER, freshProof()));
+
+    expect(refused).toBeInstanceOf(ForbiddenException);
+    expect(refused.message).toBe(KEY_CANNOT_SIGN_ALONE);
+    expect(s.attestor.attest).not.toHaveBeenCalled();
+    expect(s.consumed.consume).not.toHaveBeenCalled();
+  });
+
+  it('admits an unfunded account and a live signer alike', async () => {
+    for (const account of ['absent', { signers: [ed25519(CALLER, 1)], med: 0 }] as FakeAccount[]) {
+      const s = withChain(account);
+
+      await expect(s.svc.confirmReceiptAsProvider(ORDER_ID, CALLER, freshProof())).resolves.toBeDefined();
+      expect(s.attestor.attest).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('answers 503 and attests nothing when the chain cannot be read', async () => {
+    const s = withChain('down');
+
+    const refused = await refusal(s.svc.confirmReceiptAsProvider(ORDER_ID, CALLER, freshProof()));
+
+    expect(refused).toBeInstanceOf(ServiceUnavailableException);
+    expect(s.attestor.attest).not.toHaveBeenCalled();
+  });
+
+  it('refuses a live signer below the medium threshold with 403 and no attestation', async () => {
+    const s = withChain({ signers: [ed25519(CALLER, 1)], med: 2 });
+
+    const refused = await refusal(s.svc.confirmReceiptAsProvider(ORDER_ID, CALLER, freshProof()));
+
+    expect(refused).toBeInstanceOf(ForbiddenException);
+    expect(refused.message).toBe(KEY_CANNOT_SIGN_ALONE);
+    expect(s.attestor.attest).not.toHaveBeenCalled();
+  });
+
+  it('never reads the network when the signature is bad', async () => {
+    const s = withChain({ signers: [ed25519(CALLER, 1)], med: 0 });
+    const proof = { at: freshProof().at, signature: sep53Signature(Keypair.random(), 'something else') };
+
+    const refused = await refusal(s.svc.confirmReceiptAsProvider(ORDER_ID, CALLER, proof));
+
+    expect(refused).toBeInstanceOf(ForbiddenException);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(s.attestor.attest).not.toHaveBeenCalled();
+  });
+
+  it('still lets a suspended provider confirm a payment it was paid, because refusing would let a paid trade be refunded', async () => {
+    const s = withChain({ signers: [ed25519(CALLER, 1)], med: 0 });
+    s.prisma.order.findUnique.mockResolvedValue({
+      ...orderRow(),
+      lp: { stellarAddress: CALLER, status: 'SUSPENDED' },
+    });
+
+    await expect(s.svc.confirmReceiptAsProvider(ORDER_ID, CALLER, freshProof())).resolves.toBeDefined();
+    expect(s.attestor.attest).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the unreadable-account sentence at 503 when the chain cannot be read', async () => {
+    const s = withChain('down');
+
+    const refused = await refusal(s.svc.confirmReceiptAsProvider(ORDER_ID, CALLER, freshProof()));
+
+    expect(refused.message).toBe(ACCOUNT_NOT_READABLE);
   });
 });

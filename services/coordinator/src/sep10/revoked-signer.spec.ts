@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Keypair, Networks, Transaction } from '@stellar/stellar-sdk';
 import { AccountSignersService } from './account-signers.service';
 import { Sep10Service } from './sep10.service';
+import { fakeHorizon } from './horizon.fake';
 
 const SERVER = Keypair.random();
 const HOME_DOMAIN = 'lolipay.app';
@@ -9,19 +10,7 @@ const WEB_AUTH_DOMAIN = 'api.lolipay.app';
 
 type Signer = { key: string; weight: number; type: string };
 
-function horizon(signers: Signer[], med: number) {
-  global.fetch = jest.fn(async (url: any) => {
-    const path = new URL(String(url)).pathname;
-    if (path === '/') {
-      return { status: 200, ok: true, json: async () => ({ network_passphrase: Networks.TESTNET }) } as any;
-    }
-    return {
-      status: 200,
-      ok: true,
-      json: async () => ({ signers, thresholds: { low_threshold: 0, med_threshold: med, high_threshold: 0 } }),
-    } as any;
-  }) as any;
-}
+const horizon = (signers: Signer[], med: number) => fakeHorizon({ signers, med });
 
 function build() {
   const cfg = {
@@ -43,11 +32,11 @@ function build() {
   return new Sep10Service(cfg, new AccountSignersService(cfg), people as any, jwt as any, consumed as any);
 }
 
-async function login(account: Keypair, signedWith: Keypair) {
+async function login(account: Keypair, ...signedWith: Keypair[]) {
   const svc = build();
   const xdr = svc.buildChallenge(account.publicKey(), {}).transaction;
   const tx = new Transaction(xdr, Networks.TESTNET);
-  tx.sign(signedWith);
+  signedWith.forEach((k) => tx.sign(k));
   return svc.issueToken(tx.toXdr());
 }
 
@@ -62,7 +51,7 @@ describe('a revoked key never logs in, whatever the thresholds', () => {
     await expect(login(old, old)).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('refuses a weight-0 key on an account where every signer has weight 0, with the normal refusal', async () => {
+  it('refuses a weight-0 key on an account where every signer has weight 0, as a bad challenge, not a server error', async () => {
     const old = Keypair.random();
     horizon([ed(old, 0)], 0);
 
@@ -83,5 +72,25 @@ describe('a revoked key never logs in, whatever the thresholds', () => {
     horizon([ed(old, 0), ed(live, 1)], 0);
 
     await expect(login(live, live)).resolves.toBe('a-token');
+  });
+
+  it('refuses a challenge that also carries a weight-0 key, even when the live signers clear a threshold above 0', async () => {
+    const account = Keypair.random();
+    const old = Keypair.random();
+    const b = Keypair.random();
+    const c = Keypair.random();
+    horizon([ed(old, 0), ed(b, 1), ed(c, 1)], 2);
+
+    await expect(login(account, old, b, c)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('admits the same account when only its live signers sign', async () => {
+    const account = Keypair.random();
+    const old = Keypair.random();
+    const b = Keypair.random();
+    const c = Keypair.random();
+    horizon([ed(old, 0), ed(b, 1), ed(c, 1)], 2);
+
+    await expect(login(account, b, c)).resolves.toBe('a-token');
   });
 });

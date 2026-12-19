@@ -1,4 +1,4 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { verifySep53 } from './sep53';
@@ -8,6 +8,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonService } from '../person/person.service';
 import { ConsumedChallengeService } from './consumed-challenge.service';
+import { AccountSignersService, KEY_CANNOT_SIGN_ALONE } from '../sep10/account-signers.service';
 
 const PREFIX = 'lolipay-auth';
 
@@ -21,6 +22,7 @@ export class AuthService {
     private prisma: PrismaService,
     private people: PersonService,
     private consumed: ConsumedChallengeService,
+    private accounts: AccountSignersService,
   ) {}
 
   private reject(address: string, reason: string): never {
@@ -56,6 +58,13 @@ export class AuthService {
 
     if (!verifySep53(address, challenge, signature)) {
       this.reject(address, 'bad signature');
+    }
+
+    try {
+      await this.accounts.assertControlsAccount(address);
+    } catch (err) {
+      if (err instanceof ForbiddenException) this.reject(address, KEY_CANNOT_SIGN_ALONE);
+      throw err;
     }
 
     const spent = await this.consumed.consume(nonce, new Date(exp));

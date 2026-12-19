@@ -1,3 +1,5 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
+import { AccountSignersService } from '../sep10/account-signers.service';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
@@ -59,6 +61,8 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
     process.env.ADMIN_ADDRESSES = adminKp.publicKey();
 
     const mod = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(AccountSignersService)
+      .useValue(unfundedSignerRead())
       .overrideProvider(PRICE_ADAPTER)
       .useValue(fakeAdapter)
       .overrideProvider(StellarReadService)

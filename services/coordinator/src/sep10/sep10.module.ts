@@ -17,6 +17,6 @@ import { AppConfigService } from '../config/app-config.service';
   ],
   controllers: [Sep10Controller],
   providers: [Sep10Service, AccountSignersService, ConsumedChallengeService],
-  exports: [Sep10Service],
+  exports: [Sep10Service, AccountSignersService],
 })
 export class Sep10Module {}

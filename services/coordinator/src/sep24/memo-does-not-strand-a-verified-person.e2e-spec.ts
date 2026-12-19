@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ServiceUnavailableException } from '@nestjs/common';
 import request from 'supertest';
@@ -34,7 +35,7 @@ describe('a memo in the SEP-10 subject does not strand a person the anchor has v
 
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AccountSignersService)
-      .useValue({ load: jest.fn().mockResolvedValue(null) })
+      .useValue(unfundedSignerRead())
       .overrideProvider(PRICE_ADAPTER)
       .useValue({ name: 'fake', fetchPrices: jest.fn().mockResolvedValue({ IDR: '16000' }) })
       .overrideProvider(StellarReadService)

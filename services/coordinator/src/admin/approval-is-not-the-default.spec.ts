@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { AdminService } from './admin.service';
 
 const ADDR = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
@@ -19,7 +20,7 @@ function build(lps: any[] = []) {
   const userReputation = { personIdFor: jest.fn().mockResolvedValue('person-1') } as any;
   const svc = new AdminService(client, stellar, cfg, {} as any, userReputation, {} as any, {
     notifyOrderStatus: jest.fn(),
-  } as any);
+  } as any, unfundedSignerRead());
   return { svc, client };
 }
 

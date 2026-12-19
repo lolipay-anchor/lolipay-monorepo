@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { Keypair } from '@stellar/stellar-sdk';
@@ -137,6 +138,7 @@ describe('PersonService wallet linking demands a fresh, single-use proof', () =>
       { lp: { findUnique: jest.fn() } } as any,
       { proveWallet: jest.fn().mockResolvedValue({ id: 'person-test' }) } as any,
       { consume: jest.fn().mockResolvedValue(true) } as any,
+      unfundedSignerRead(),
     );
     const login = auth.issueChallenge(kp.publicKey());
 

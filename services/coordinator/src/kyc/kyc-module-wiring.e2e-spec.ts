@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { Test } from '@nestjs/testing';
 import { INestApplication, Logger } from '@nestjs/common';
 import { AppModule } from '../app.module';
@@ -16,7 +17,7 @@ async function boot(): Promise<INestApplication> {
     .overrideProvider(ThrottlerStorage)
     .useValue(noopStorage)
     .overrideProvider(AccountSignersService)
-    .useValue({ load: jest.fn().mockResolvedValue(null) })
+    .useValue(unfundedSignerRead())
     .compile();
   const app = mod.createNestApplication();
   await app.init();

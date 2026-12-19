@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -41,7 +42,7 @@ describe('a deposit cannot be opened by an identity the anchor has not verified'
 
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AccountSignersService)
-      .useValue({ load: jest.fn().mockResolvedValue(null) })
+      .useValue(unfundedSignerRead())
       .overrideProvider(PRICE_ADAPTER)
       .useValue({ name: 'fake', fetchPrices: jest.fn().mockResolvedValue({ IDR: '16000' }) })
       .overrideProvider(StellarReadService)

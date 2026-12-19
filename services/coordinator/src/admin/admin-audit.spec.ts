@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { ConflictException } from '@nestjs/common';
 import { LpService } from '../lp/lp.service';
 import { AdminService } from './admin.service';
@@ -138,7 +139,7 @@ describe('AdminService — every mutation leaves a trail naming the actor', () =
     const markets = { get: jest.fn(), update: jest.fn(), list: jest.fn() } as any;
     const userReputation = { getReputation: jest.fn() } as any;
     return {
-      service: new AdminService(prisma, stellar, cfg, markets, userReputation, {} as any, { notifyOrderStatus: jest.fn() } as any),
+      service: new AdminService(prisma, stellar, cfg, markets, userReputation, {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead()),
       prisma,
       tx,
       audits,

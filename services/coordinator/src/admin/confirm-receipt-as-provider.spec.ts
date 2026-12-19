@@ -1,3 +1,5 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
+import { AccountSignersService } from '../sep10/account-signers.service';
 import { Test } from '@nestjs/testing';
 import {
   ConflictException,
@@ -325,6 +327,7 @@ async function boot() {
       { provide: AttestorService, useValue: attestor },
       { provide: NotificationService, useValue: notifications },
       { provide: ConsumedChallengeService, useValue: consumed },
+      { provide: AccountSignersService, useValue: unfundedSignerRead() },
     ],
   })
     .overrideGuard(AuthGuard('jwt'))
@@ -1143,6 +1146,7 @@ describe('S7 — the login verifier cannot be fed a receipt signature', () => {
       {} as never,
       people as never,
       consumed as never,
+      unfundedSignerRead(),
     );
     const message = providerReceiptMessage(orderRow(), NOW);
 

@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -23,7 +24,7 @@ export async function bootAuthApp(
       .overrideProvider(ThrottlerStorage)
       .useValue(noopStorage)
       .overrideProvider(AccountSignersService)
-      .useValue({ load: jest.fn().mockResolvedValue(null) })
+      .useValue(unfundedSignerRead())
       .overrideProvider(KYC_PROVIDER)
       .useValue(new StubKycProvider())
       .overrideProvider(PRICE_ADAPTER)

@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -28,7 +29,7 @@ describe('with AML optional, only a verification the provider delivered opens th
     process.env.KYC_REQUIRE_AML = 'false';
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AccountSignersService)
-      .useValue({ load: jest.fn().mockResolvedValue(null) })
+      .useValue(unfundedSignerRead())
       .overrideProvider(PRICE_ADAPTER)
       .useValue({ name: 'fake', fetchPrices: jest.fn().mockResolvedValue({ IDR: '16000' }) })
       .overrideProvider(StellarReadService)

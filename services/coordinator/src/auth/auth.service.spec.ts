@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { Keypair } from '@stellar/stellar-sdk';
@@ -38,6 +39,7 @@ function makeService(cfgOverrides: Record<string, any> = {}) {
       prisma,
       { proveWallet: jest.fn().mockResolvedValue({ id: 'person-test' }) } as any,
       consumed,
+      unfundedSignerRead(),
     ),
     jwt,
     cfg,

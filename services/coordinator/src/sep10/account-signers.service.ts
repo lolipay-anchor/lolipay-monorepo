@@ -1,8 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { MuxedAccount } from '@stellar/stellar-sdk';
 import { AppConfigService } from '../config/app-config.service';
 
 export const HORIZON_TIMEOUT_MS = 8000;
+
+export const KEY_CANNOT_SIGN_ALONE =
+  "On the Stellar network, your wallet's key cannot send funds from this account on its own, so lolipay did not accept its signature and this attempt recorded nothing. lolipay can accept it only once the account's signing settings let that key send funds on its own.";
+
+export const ACCOUNT_NOT_READABLE =
+  'lolipay could not check this account on the Stellar network, so this attempt did not go through and recorded nothing. Try again in a moment.';
 
 export interface AccountSigner {
   key: string;
@@ -47,6 +53,19 @@ export class AccountSignersService {
     }
     const signers = (body.signers ?? []).filter((s) => s.weight > 0);
     return { signers, medThreshold: medThreshold as number };
+  }
+
+  async assertControlsAccount(address: string): Promise<void> {
+    let account: AccountSigners | null;
+    try {
+      account = await this.load(address);
+    } catch {
+      throw new ServiceUnavailableException(ACCOUNT_NOT_READABLE);
+    }
+    if (account === null) return;
+    if (!account.signers.some((s) => s.key === address && s.weight >= account.medThreshold)) {
+      throw new ForbiddenException(KEY_CANNOT_SIGN_ALONE);
+    }
   }
 
   private async assertSameNetwork(): Promise<void> {

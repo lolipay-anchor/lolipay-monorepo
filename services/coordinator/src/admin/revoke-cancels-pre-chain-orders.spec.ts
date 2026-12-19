@@ -1,3 +1,4 @@
+import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { ConflictException, Logger } from '@nestjs/common';
 import { AdminService } from './admin.service';
 
@@ -77,6 +78,7 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
     {} as any,
     {} as any,
     notifications,
+    unfundedSignerRead(),
   );
   return { svc, client, rows, atTransactionClose, notifications };
 }

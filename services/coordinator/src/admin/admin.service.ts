@@ -39,6 +39,7 @@ import { ConsumedChallengeService } from '../auth/consumed-challenge.service';
 import { verifySep53 } from '../auth/sep53';
 import { ConfirmReceiptDto } from './dto/confirm-receipt.dto';
 import { PROVIDER_SERVER_ERROR, providerReceiptMessage, ReceiptFields, SignedReceipt } from './provider-receipt-message';
+import { AccountSignersService } from '../sep10/account-signers.service';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -121,6 +122,7 @@ export class AdminService {
     private userReputation: UserReputationService,
     private attestor: AttestorService,
     private notifications: NotificationService,
+    private accounts: AccountSignersService,
   ) {}
 
   async list(status?: LpStatus) {
@@ -753,6 +755,7 @@ export class AdminService {
           `This signed statement could not be verified as signed by ${caller.slice(0, 4)}…${caller.slice(-4)}, the account you are logged in with, so nothing was recorded. Make sure your wallet is using that account, then try again.`,
         );
       }
+      await this.accounts.assertControlsAccount(caller);
       const receipt: SignedReceipt = { message, signature: proof.signature, receivedAt: new Date() };
       const unspent = await this.consumed.consume(
         `confirm-receipt:${order.id}:${proof.at}`,
