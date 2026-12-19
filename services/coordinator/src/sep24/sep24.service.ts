@@ -555,7 +555,7 @@ export class Sep24Service {
     state?: { screenedElsewhere?: unknown; refusedAnywhere?: unknown },
   ) {
     if (state?.refusedAnywhere) {
-      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: null });
+      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: (row.order?.status as any) ?? null, flow: row.flow });
     }
     const screened = Boolean(state?.screenedElsewhere);
     return interactiveScreen({
