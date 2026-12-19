@@ -43,6 +43,7 @@ function matches(r: any, where: any): boolean {
   return Object.entries(where).every(([k, v]: [string, any]) => {
     if (k === 'OR') return v.some((w: any) => matches(r, w));
     if (k === 'order') return matches(r.order, v);
+    if (v && typeof v === 'object' && 'not' in v) return r[k] !== v.not;
     return r[k] === v;
   });
 }
@@ -79,6 +80,11 @@ describe('finding a transaction by stellar_transaction_id', () => {
     const refunded = row('TOP_UP', { status: 'REFUNDED' });
     expect((await service([refunded]).one(OWNER, { id: 'TOP_UP-1' } as any)).transaction.stellar_transaction_id).toBeNull();
     await expect(find([refunded], SETTLE)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('still finds a deposit disputed after its release by the settlement hash it always served the lookup', async () => {
+    const out = await find([row('TOP_UP', { status: 'DISPUTED' })], SETTLE);
+    expect(out.transaction.id).toBe('TOP_UP-1');
   });
 
   it('never finds another account\'s transaction, whichever hash is named', async () => {

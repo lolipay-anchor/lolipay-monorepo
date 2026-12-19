@@ -1026,6 +1026,16 @@ describe('the driver checks the release of a withdrawal against what the anchor 
   });
 });
 
+describe('the withdrawal leg reads the recorded release hash back', () => {
+  it('calls assertReleaseRecorded with the order read from the anchor and the release it submitted, after the lock check', () => {
+    const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+    const leg = src.slice(src.indexOf('async function withdrawToCompleted'), src.indexOf('async function depositToFunded'));
+    expect(leg.indexOf('is not the lock transaction')).toBeGreaterThan(-1);
+    expect(leg.indexOf('assertReleaseRecorded(settled.settlement_tx_hash, released)')).toBeGreaterThan(leg.indexOf('is not the lock transaction'));
+    expect(leg).toContain('`${API}/orders/${order.id}`');
+  });
+});
+
 describe('the provider the driver trades with is matchable before the first order is opened', () => {
   const me = { status: 'APPROVED', online: true, identityAccepted: true, paymentMethods: [{ rail: 'BANK', currency: 'IDR', active: true }] };
   const eligible = { eligible: true, staked: '1000000000' };
