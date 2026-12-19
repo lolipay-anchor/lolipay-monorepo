@@ -26,7 +26,7 @@ describe('the screen that asks a wallet to sign', () => {
   const http = () => request(app.getHttpServer());
 
   async function atStatus(
-    status: 'CREATED' | 'MATCHED' | 'FUNDED' | 'FIAT_PAID' | 'DISPUTED' | 'RELEASED',
+    status: 'CREATED' | 'MATCHED' | 'FUNDED' | 'FIAT_PAID' | 'RELEASED',
     flow: 'TOP_UP' | 'WITHDRAW',
   ) {
     const kp = Keypair.random();
@@ -67,6 +67,7 @@ describe('the screen that asks a wallet to sign', () => {
         lpPaymentDetails: 'BCA 999888777 THE PROVIDER',
         userPaymentDetails: 'BNI 111222333 THE USER',
         status,
+        ...(status === 'RELEASED' ? { settledStatus: 'RELEASED' as const } : {}),
         payDeadline: 9_999_999_999n,
         confirmDeadline: 9_999_999_999n,
         disputeDeadline: 9_999_999_999n,
@@ -78,7 +79,7 @@ describe('the screen that asks a wallet to sign', () => {
     const first = await http().get(`/sep24/interactive/${id}?token=${token}`);
     const cookie = (first.headers['set-cookie'] as unknown as string[]) ?? [];
     const page = await http().get(`/sep24/interactive/${id}`).set('Cookie', cookie);
-    return { id, cookie, page };
+    return { id, cookie, page, jwt };
   }
 
   it('never auto-refreshes the signing screen, because the wallet round trip outlasts any refresh', async () => {
@@ -120,8 +121,10 @@ describe('the screen that asks a wallet to sign', () => {
   it.each(['CREATED', 'MATCHED', 'FUNDED', 'FIAT_PAID'] as const)(
     'returns a withdrawal with a live session to the interactive page from its more-info url at %s',
     async (status) => {
-      const { id, cookie } = await atStatus(status, 'WITHDRAW');
-      const res = await http().get(`/sep24/interactive/${id}/more-info`).set('Cookie', cookie);
+      const { id, cookie, jwt } = await atStatus(status, 'WITHDRAW');
+      const served = await http().get(`/sep24/transaction?id=${id}`).set('Authorization', `Bearer ${jwt}`).expect(200);
+      const moreInfo = new URL(served.body.transaction.more_info_url as string);
+      const res = await http().get(moreInfo.pathname).set('Cookie', cookie);
       expect(res.status).toBe(302);
       expect(res.headers.location).toBe(`/sep24/interactive/${id}`);
       expect(res.headers['cross-origin-opener-policy']).toBe('unsafe-none');
@@ -134,13 +137,12 @@ describe('the screen that asks a wallet to sign', () => {
   );
 
   it('serves the public page, with no control on it, at the same url without a session or after the order is released', async () => {
-    const { id, cookie } = await atStatus('FIAT_PAID', 'WITHDRAW');
+    const { id } = await atStatus('FIAT_PAID', 'WITHDRAW');
     const cold = await http().get(`/sep24/interactive/${id}/more-info`).expect(200);
     expect(cold.headers['cross-origin-opener-policy']).toBe('unsafe-none');
     for (const control of ['id="go"', 'fund.js', 'release.js', '<form']) expect(cold.text).not.toContain(control);
     const done = await atStatus('RELEASED', 'WITHDRAW');
     await http().get(`/sep24/interactive/${done.id}/more-info`).set('Cookie', done.cookie).expect(200);
-    void cookie;
   });
 
   it('answers 404 on the withdrawal more-info url for a deposit, even with a session at MATCHED', async () => {

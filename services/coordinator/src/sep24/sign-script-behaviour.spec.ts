@@ -1,6 +1,7 @@
 import vm from 'node:vm';
 import { renderSignScript } from './sign-script';
 
+const KIND_LIST: Array<'fund' | 'release'> = ['fund', 'release'];
 const RPC = 'https://rpc.example.test';
 
 type Reply = { status?: string; error?: any; reject?: boolean };
@@ -19,6 +20,12 @@ type Wallet = {
   built?: string;
   noAccountAttr?: boolean;
   buildStatus?: number;
+  hold?: boolean;
+  late?: boolean;
+  signReply?: 'rejected' | 'silent' | 'noaddr';
+  forgeFirst?: boolean;
+  sendThrows?: boolean;
+  connected?: boolean;
 };
 
 function run(
@@ -31,9 +38,17 @@ function run(
   const said: string[] = [];
   let reloads = 0;
   let clicked: any = null;
-  const out = { set textContent(v: string) { said.push(v); }, get textContent() { return said[said.length - 1] ?? ''; } };
+  const attrs: Record<string, string> = {};
+  const focused: string[] = [];
+  const out = {
+    set textContent(v: string) { said.push(v); },
+    get textContent() { return said[said.length - 1] ?? ''; },
+    setAttribute: (n: string, v: string) => { attrs[n] = v; },
+    focus: () => { focused.push('out'); },
+  };
   const go = {
     disabled: false,
+    focus: () => { focused.push('go'); },
     getAttribute: (n: string) => (n === 'data-account' && !wallet.noAccountAttr ? ACCOUNT : null),
     addEventListener: (_: string, fn: any) => { clicked = fn; },
   };
@@ -41,11 +56,12 @@ function run(
   let fetches = 0;
 
   const listeners: any[] = [];
+  let pending: any = null;
   let clock = 0;
   const sandbox: any = {
     document: { getElementById: (id: string) => (id === 'out' ? out : go) },
     setTimeout: (fn: any, ms: number) => {
-      if (ms === 2000 || ms === 5000 || ms === 10000 || (!walletAnswers && ms === 4000)) {
+      if (ms === 2000 || ms === 5000 || ms === 10000 || (!walletAnswers && ms === 4000) || (wallet.late && ms === 4000) || (wallet.signReply === 'silent' && ms === 180000)) {
         clock += ms;
         Promise.resolve().then(fn);
       }
@@ -78,6 +94,7 @@ function run(
       void url;
       const body = JSON.parse(init.body);
       if (body.method === 'sendTransaction') {
+        if (wallet.sendThrows) return Promise.reject(new Error('Failed to fetch'));
         return Promise.resolve({ json: () => Promise.resolve({ result: { status: wallet.sendStatus ?? 'PENDING', hash: 'HASH' } }) });
       }
       const reply = getTransactionReplies[Math.min(polls, getTransactionReplies.length - 1)];
@@ -92,20 +109,29 @@ function run(
     postMessage: (msg: any) => {
       sent.push(msg);
       if (!walletAnswers) return;
+      if (msg.type === 'REQUEST_CONNECTION_STATUS' && (wallet.hold || wallet.late)) { pending = msg; return; }
       if (msg.type === 'REQUEST_NETWORK_DETAILS' && wallet.netSilent) return;
+      if (msg.type === 'SUBMIT_TRANSACTION' && wallet.signReply === 'silent') return;
+      if (msg.type === 'REQUEST_ACCESS' && wallet.forgeFirst) {
+        for (const fn of [...listeners]) {
+          fn({ source: sandbox.window, data: { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 12345, publicKey: 'GFORGED000000000000000000000000' } });
+        }
+      }
       const answer =
         msg.type === 'REQUEST_ACCESS'
-          ? { publicKey: wallet.publicKey ?? ACCOUNT }
+          ? wallet.signReply === 'noaddr' ? {} : { publicKey: wallet.publicKey ?? ACCOUNT }
           : msg.type === 'REQUEST_NETWORK_DETAILS'
             ? wallet.netError
               ? { error: 'internal' }
               : { networkDetails: { networkPassphrase: wallet.network === undefined ? PASSPHRASE : wallet.network } }
+            : msg.type === 'SUBMIT_TRANSACTION' && wallet.signReply === 'rejected'
+              ? { apiError: 'User declined access' }
             : msg.type === 'SUBMIT_TRANSACTION'
               ? {
                   signedTransaction: 'SIGNED',
                   ...(wallet.signerAddress === null ? {} : { signerAddress: wallet.signerAddress ?? ACCOUNT }),
                 }
-              : { isConnected: true };
+              : { isConnected: wallet.connected ?? true };
       for (const fn of [...listeners]) {
         fn({ source: sandbox.window, data: { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: msg.messageId, ...answer } });
       }
@@ -115,7 +141,12 @@ function run(
 
   vm.createContext(sandbox);
   vm.runInContext(renderSignScript('tx-1', kind, RPC), sandbox);
-  return { said, sent, fetched: () => fetches, click: () => clicked(), reloads: () => reloads, go, polls: () => polls };
+  const deliverConnection = () => {
+    for (const fn of [...listeners]) {
+      fn({ source: sandbox.window, data: { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: pending.messageId, isConnected: true } });
+    }
+  };
+  return { said, sent, attrs, focused, deliverConnection, fetched: () => fetches, click: () => clicked(), reloads: () => reloads, go, polls: () => polls };
 }
 
 const settle = async (h: ReturnType<typeof run>) => {
@@ -139,7 +170,7 @@ describe('running the signing script, rather than reading it', () => {
     const h = run([{ status: 'FAILED' }]);
     await settle(h);
     const all = h.said.join(' | ');
-    expect(all).toMatch(/it failed — nothing moved/i);
+    expect(all).toContain('The Stellar network ran this transaction and it failed, so it moved no USDC. Reload this page to see where this withdrawal stands.');
     expect(all).not.toMatch(/the escrow has been released/i);
   });
 
@@ -170,7 +201,7 @@ describe('running the signing script, rather than reading it', () => {
     const h = run([{ status: 'FAILED' }]);
     await settle(h);
     expect(h.reloads()).toBe(0);
-    expect(h.go.disabled).toBe(false);
+    expect(h.go.disabled).toBe(true);
   });
 
   it('says the USDC is in escrow on the funding half, and never the release wording', async () => {
@@ -188,23 +219,70 @@ describe('running the signing script, rather than reading it', () => {
     expect(h.go.disabled).toBe(true);
   });
 
-  it('says which account to add when no wallet answers on the lock, in the short form', async () => {
+  it('gives the lock screen the could-not-reach sentence, with the account in the short form', async () => {
     const h = run([{ status: 'SUCCESS' }], 'fund', false);
     for (let i = 0; i < 50; i += 1) await Promise.resolve();
-    expect(h.said.join(' | ')).toContain(
-      `Varial, formerly called Freighter, did not answer this page. Install the Varial browser extension in this browser, add the account ${short(ACCOUNT)} to it, then reload this page.`,
+    expect(h.said[h.said.length - 1]).toBe(
+      `This page could not reach Varial, formerly called Freighter. If it is installed in this browser, turn it on and reload this page. If it is not, install the Varial browser extension, add the account ${short(ACCOUNT)} to it, then reload this page.`,
     );
   });
 
-  it('tells a user at the release that nothing was released and the USDC stays in escrow, without asking them to add an account', async () => {
+  it('gives the release screen the sentence that does not claim nothing was signed', async () => {
     const h = run([{ status: 'SUCCESS' }], 'release', false);
     for (let i = 0; i < 50; i += 1) await Promise.resolve();
     const last = h.said[h.said.length - 1];
     expect(last).toBe(
-      'Varial, formerly called Freighter, did not answer this page. Nothing was signed, so this page released nothing. If Varial is installed in this browser, turn it on and reload this page. Your USDC stays in escrow until you release it or a dispute is decided.',
+      'Varial, formerly called Freighter, did not answer this page. If you already signed the release, wait five minutes, then reload this page to see whether it went through. If you did not, and Varial is installed in this browser, turn it on and reload this page. Your USDC stays in escrow until you release it or a dispute is decided.',
     );
     expect(last).not.toContain(short(ACCOUNT));
+    expect(last).not.toMatch(/Nothing was signed/);
     expect(h.go.disabled).toBe(true);
+  });
+
+  it.each(KIND_LIST)('keeps the %s button off, and says it is checking, until the wallet answers', async (kind) => {
+    const h = run([{ status: 'SUCCESS' }], kind, true, { hold: true });
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    expect(h.go.disabled).toBe(true);
+    expect(h.said[h.said.length - 1]).toBe('Checking for Varial in this browser. The button turns on when it answers.');
+    h.deliverConnection();
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    expect(h.go.disabled).toBe(false);
+    expect(h.said[h.said.length - 1]).toBe(
+      kind === 'fund'
+        ? 'A wallet is ready. Press the button when you are.'
+        : 'Varial is ready. Press the button only after the rupiah is in your bank account.',
+    );
+  });
+
+  it('does not turn the button on when the wallet answers after the page gave up waiting', async () => {
+    const h = run([{ status: 'SUCCESS' }], 'fund', true, { late: true });
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    expect(h.go.disabled).toBe(true);
+    h.deliverConnection();
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    expect(h.go.disabled).toBe(true);
+    expect(h.said[h.said.length - 1]).toMatch(/could not reach Varial/);
+  });
+
+  it('keeps the button off when the wallet says it is not connected', async () => {
+    const h = run([{ status: 'SUCCESS' }], 'fund', true, { connected: false });
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    expect(h.go.disabled).toBe(true);
+  });
+
+  it('marks a refusal that leaves the button off as an alert and moves focus to it', async () => {
+    const h = run([{ status: 'SUCCESS' }], 'fund', false);
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    expect(h.attrs.role).toBe('alert');
+    expect(h.attrs.tabindex).toBe('-1');
+    expect(h.focused).toContain('out');
+  });
+
+  it('keeps a refusal that leaves the button usable as a status and returns focus to the button', async () => {
+    const h = run([{ status: 'SUCCESS' }], 'fund', true, { publicKey: 'GOTHERWALLET0000000000000000000000' });
+    await settle(h);
+    expect(h.attrs.role).toBe('status');
+    expect(h.focused[h.focused.length - 1]).toBe('go');
   });
 });
 
@@ -321,6 +399,61 @@ describe.each(KINDS)('the %s signing script checks the wallet before it signs an
     expect(h.go.disabled).toBe(false);
   });
 
+  it('uses the fallback sentence when the withdrawal is on a network this page has no name for', async () => {
+    const h = run(ok, kind, true, { built: 'Standalone Network', network: PASSPHRASE });
+    await settle(h);
+    expect(h.said.join(' | ')).toContain(
+      'Varial is on a different Stellar network from this withdrawal. Nothing was signed. Switch Varial to the network this withdrawal uses, then press the button again.',
+    );
+    expect(types(h)).not.toContain('SUBMIT_TRANSACTION');
+  });
+
+  it('uses the fallback setting when the network is unknown and the wallet reports none', async () => {
+    const h = run(ok, kind, true, { built: 'Standalone Network', network: null });
+    await settle(h);
+    expect(h.said.join(' | ')).toContain("Check Varial's network setting, then press the button again.");
+  });
+
+  it('says plainly that nothing moved when the user rejects in the wallet, and lets them try again', async () => {
+    const h = run(ok, kind, true, { signReply: 'rejected' });
+    await settle(h);
+    expect(h.said[h.said.length - 1]).toBe('Varial returned no signature, so this attempt moved no USDC. If you meant to approve it, press the button again.');
+    expect(h.polls()).toBe(0);
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('says the wallet did not answer in time, and sends nothing, when the signing request is never answered', async () => {
+    const h = run(ok, kind, true, { signReply: 'silent' });
+    await settle(h);
+    expect(h.said[h.said.length - 1]).toBe('Varial did not answer in time, so this attempt moved no USDC. If Varial is still asking you to approve, close that request, then press the button again.');
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('ignores a reply that carries another message id, so a forged address cannot decide the outcome', async () => {
+    const h = run(ok, kind, true, { forgeFirst: true });
+    await settle(h);
+    expect(h.sent.find((m) => m.type === 'SUBMIT_TRANSACTION').accountToSign).toBe(ACCOUNT);
+    expect(h.said.join(' | ')).not.toContain('GFORG');
+  });
+
+  it('says the wallet gave no address, and fetches nothing, when it replies without one', async () => {
+    const h = run(ok, kind, true, { signReply: 'noaddr' });
+    await settle(h);
+    expect(h.said[h.said.length - 1]).toBe('Varial did not give this page an address. Nothing was signed. Open Varial, allow this page to connect, then press the button again.');
+    expect(h.fetched()).toBe(0);
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('does not claim nothing moved when the connection drops after the signature was sent', async () => {
+    const h = run(ok, kind, true, { sendThrows: true });
+    await settle(h);
+    expect(h.said[h.said.length - 1]).toBe(
+      'This page could not tell whether the Stellar network received this transaction, so your USDC may have moved. Wait five minutes, then reload this page to see where this withdrawal stands. If it still asks you to sign, you can press the button again. The same USDC cannot be moved twice.',
+    );
+    expect(h.go.disabled).toBe(true);
+    expect(h.reloads()).toBe(0);
+  });
+
   it('follows the transaction to confirmation when the network says it already has it', async () => {
     const h = run(ok, kind, true, { sendStatus: 'DUPLICATE' });
     await settle(h);
@@ -331,8 +464,8 @@ describe.each(KINDS)('the %s signing script checks the wallet before it signs an
 });
 
 describe.each([
-  ['fund', 'This page has expired, so it cannot finish this step. Nothing was signed. If your USDC was not locked by the time shown above, nothing left your wallet and this withdrawal expires. You can start a new one from your wallet.'],
-  ['release', 'This page has expired, so it cannot finish this step. Nothing was signed, so this page released nothing. Release it only if the rupiah is in your bank account. Your USDC stays in escrow until you release it or a dispute is decided.'],
+  ['fund', 'This page has expired, so it cannot finish this step. If you already signed the lock for this withdrawal, your USDC may be in escrow. Wait five minutes, then check the USDC balance in your wallet before you start a new withdrawal. If you did not sign it, nothing left your wallet and this withdrawal expires.'],
+  ['release', 'This page has expired, so it cannot finish this step. If you already signed the release, your USDC may be with the provider. Wait five minutes, then check the status of this withdrawal in your wallet. If you did not sign it, release it only if the rupiah is in your bank account. Your USDC stays in escrow until you release it or a dispute is decided.'],
 ] as Array<['fund' | 'release', string]>)('the %s script when the session behind the page has ended', (kind, sentence) => {
   it('says the page expired, in the decided words, rather than offering a press that cannot work', async () => {
     const h = run([{ status: 'SUCCESS' }], kind, true, { buildStatus: 401 });
@@ -351,7 +484,8 @@ describe.each([
   it('treats any other build failure as before, with the button back on', async () => {
     const h = run([{ status: 'SUCCESS' }], kind, true, { buildStatus: 500 });
     await settle(h);
-    expect(h.said[h.said.length - 1]).toMatch(/That did not go through/);
+    expect(h.said[h.said.length - 1]).toBe('This page could not finish this step and sent nothing to the network this time. Reload this page to see where this withdrawal stands. If it still asks you to sign, press the button again. If that fails too, try again later.');
+    expect(h.said.join(' | ')).not.toMatch(/did not go through|session this anchor/);
     expect(h.go.disabled).toBe(false);
   });
 });

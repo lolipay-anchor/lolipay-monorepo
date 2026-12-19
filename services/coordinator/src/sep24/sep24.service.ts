@@ -29,7 +29,7 @@ import {
   mintInteractiveToken,
   readInteractiveToken,
 } from './interactive-token';
-import { effectiveIdrPerUsdc, escapeHtml, formatFiat, formatUsdc, interactiveScreen, page, settledRefreshSecs, identityField, timeTag } from './interactive-page';
+import { type InteractiveScreen, effectiveIdrPerUsdc, escapeHtml, formatFiat, formatUsdc, interactiveScreen, page, settledRefreshSecs, identityField, timeTag } from './interactive-page';
 import { explorerTxUrl } from './explorer-url';
 import { CLAIM_HAS_NO_PROVIDER_TO_NOTIFY_SENTENCE, withInteractiveSentence, withOwnSentence } from './interactive-sentence';
 import { REQUIRED_KYC_FIELDS } from '../kyc/kyc-provider';
@@ -72,7 +72,7 @@ const RAIL_WORDS: Record<Rail, string> = {
   QRIS: 'QRIS code',
 };
 
-const SIGNING_SCREENS: string[] = ['waiting_on_escrow', 'sign_funding', 'waiting_on_fiat', 'sign_release'];
+const SIGNING_SCREENS: InteractiveScreen[] = ['waiting_on_escrow', 'sign_funding', 'waiting_on_fiat', 'sign_release'];
 
 function shortAccount(a: string): string {
   return `${a.slice(0, 5)}…${a.slice(-5)}`;
@@ -337,7 +337,7 @@ export class Sep24Service {
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>`);
+      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && ['FUNDED', 'FIAT_PAID', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
@@ -371,7 +371,7 @@ export class Sep24Service {
         : '';
       return page(
         withdrawing ? 'How much would you like to withdraw?' : 'How much would you like to deposit?',
-        `${credits}${withdrawing ? '<p>You will sign this withdrawal twice in the Varial browser extension, formerly called Freighter, with the account above. This page signs only with Varial for now, so add that account to Varial in this browser before you continue.</p>' : ''}${indicative}<form method="post" action="${escapeHtml(post('/amount'))}"><p><label>Amount in IDR<br><input name="fiat_amount" inputmode="numeric" required></label></p>${bank}<button type="submit">Continue</button></form>`,
+        `${credits}${withdrawing ? '<p>You will sign in the Varial browser extension, formerly called Freighter, with the account above. This page signs only with Varial for now, so add that account to Varial in this browser before you continue.</p><p>Your first signature locks your USDC in escrow. Your second signature releases your USDC to the provider and cannot be undone. Give it only after you have seen the rupiah in your own bank account, even if this page says the provider has sent it.</p>' : ''}${indicative}<form method="post" action="${escapeHtml(post('/amount'))}"><p><label>Amount in IDR<br><input name="fiat_amount" inputmode="numeric" required></label></p>${bank}<button type="submit">Continue</button></form>`,
       );
     }
     if (screen === 'waiting_on_escrow') {
@@ -390,7 +390,7 @@ export class Sep24Service {
         'Your USDC is in escrow',
         [
           `<p>The provider says they are sending <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account. This page refreshes itself.</p>`,
-          '<p>When they mark it sent, a button appears here. <strong>That is their claim, not proof.</strong> Check your own bank account before you press it — pressing it releases your USDC to them.</p>',
+          '<p>When they mark it sent, a button appears here. <strong>That is their claim, not proof.</strong> Check your own bank account before you press it. It asks for your second signature, which releases your USDC to them.</p>',
           '<p>Keep this window open and your device awake. If it closes, the order carries on without it.</p>',
           until
             ? `<p>If they never mark it sent, your USDC can be refunded out of the escrow after <strong>${until}</strong> — that route is open to anyone, including you. Once they do mark it sent, it closes, and only your confirmation or a dispute can settle the trade.</p>`
@@ -416,23 +416,27 @@ export class Sep24Service {
       return page(
         funding ? 'Sign to lock your USDC' : 'Confirm your rupiah arrived',
         [
+          '<div id="out" role="status" aria-live="polite"><p>Checking for Varial in this browser. The button turns on when it answers.</p></div>',
           `<p>Sign with the Varial browser extension, formerly called Freighter, using the account <code>${escapeHtml(shortAccount(signer))}</code>.</p>`,
-          funding
+          ...(funding
             ? [
                 `<p>Your wallet will ask you to approve moving <strong>${escapeHtml(formatUsdc(o.usdcAmount))}</strong> USDC into escrow. The provider then pays <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account, and the escrow releases to them when you confirm it arrived. Nothing leaves your wallet until you approve it.</p>`,
+                `<p>Sign before <strong>${timeTag(signBy!.getTime() / 1000)}</strong>. After that the escrow refuses the signature and this withdrawal expires.</p>`,
+              ]
+            : [
+                `<p>The provider says they sent <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to:</p>`,
+                `<pre>${escapeHtml(o.userPaymentDetails ?? 'the account you gave this anchor')}</pre>`,
+                '<p><strong>Only press this if that money is actually in that account.</strong> Pressing it asks for your second signature, which releases your USDC to the provider and cannot be undone. If it has not arrived, do not press it — the escrow still holds your USDC, and you can raise a dispute.</p>',
+              ]),
+          `<p><button id="go" data-account="${escapeHtml(signer)}" disabled>${funding ? 'Sign in my wallet' : 'I received the rupiah — confirm'}</button></p>`,
+          ...(funding
+            ? [
                 idrPerUsdc > 0n
                   ? `<p>Rate: 1 USDC ≈ <strong>${escapeHtml(formatFiat(idrPerUsdc))}</strong> ${escapeHtml(o.fiatCurrency)}, fixed for this order.</p>`
                   : '<p>Both amounts above are fixed for this order.</p>',
                 `<p>If the provider never marks the rupiah sent, anyone, including you, can take the USDC back out of the escrow after <strong>${timeTag(refundOpensAt(o))}</strong>${anchorRefunds ? ', and this anchor\'s refund service does it for you' : '; this anchor will not do it for you, so the route is open on chain to anyone, including you'}. Once they do mark it sent, only your confirmation or a dispute can move it, decided by the resolver, or by the platform if the resolver does not act within ${RESOLVER_WINDOW_SECS / 3600} hours.</p>`,
-                `<p>Sign before <strong>${timeTag(signBy!.getTime() / 1000)}</strong>. After that the escrow refuses the signature and this withdrawal expires.</p>`,
-              ].join('')
-            : [
-                `<p>The provider says they sent <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to:</p>`,
-                `<pre>${escapeHtml(o.userPaymentDetails ?? 'the account you gave this anchor')}</pre>`,
-                '<p><strong>Only press this if that money is actually in that account.</strong> Pressing it releases your USDC to the provider and cannot be undone. If it has not arrived, do not press it — the escrow still holds your USDC, and you can raise a dispute.</p>',
-              ].join(''),
-          `<div id="out"><p>Preparing…</p></div>`,
-          `<p><button id="go" data-account="${escapeHtml(signer)}">${funding ? 'Sign in my wallet' : 'I received the rupiah — confirm'}</button></p>`,
+              ]
+            : []),
           `<script src="${escapeHtml(this.formAction(id, funding ? '/fund.js' : '/release.js'))}"></script>`,
         ].join(''),
       );

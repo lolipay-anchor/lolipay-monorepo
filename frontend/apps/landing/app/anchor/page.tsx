@@ -430,7 +430,7 @@ export default async function AnchorPage() {
             {
               term: 'pending_user',
               detail:
-                'The person has something to sign or confirm in the interactive page. message says which of the two signatures is being asked for, and user_action_required_by carries the deadline where there is one. A withdrawal's more_info_url also returns the person to the interactive page while they hold its session and the page is waiting on them, including on pending_anchor while the order is being prepared or the provider is paying, so open it as you would any status change.',
+                'The person has something to sign or confirm in the interactive page. message says which of the two signatures is being asked for, and user_action_required_by carries the deadline where there is one. To send the person back, open more_info_url in the browser they started in. While their session there lasts and their identity check still stands, it returns them to the interactive page on pending_user, and on pending_anchor while the order is being prepared or the provider is paying. Otherwise it shows a public status page with nothing to sign.',
             },
             {
               term: 'completed',

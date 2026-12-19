@@ -7,11 +7,14 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
     ? 'Your USDC is in escrow. Taking you to the next step…'
     : 'Confirmed. The escrow has been released and this withdrawal is finished.';
   const expired = kind === 'fund'
-    ? 'This page has expired, so it cannot finish this step. Nothing was signed. If your USDC was not locked by the time shown above, nothing left your wallet and this withdrawal expires. You can start a new one from your wallet.'
-    : 'This page has expired, so it cannot finish this step. Nothing was signed, so this page released nothing. Release it only if the rupiah is in your bank account. Your USDC stays in escrow until you release it or a dispute is decided.';
+    ? 'This page has expired, so it cannot finish this step. If you already signed the lock for this withdrawal, your USDC may be in escrow. Wait five minutes, then check the USDC balance in your wallet before you start a new withdrawal. If you did not sign it, nothing left your wallet and this withdrawal expires.'
+    : 'This page has expired, so it cannot finish this step. If you already signed the release, your USDC may be with the provider. Wait five minutes, then check the status of this withdrawal in your wallet. If you did not sign it, release it only if the rupiah is in your bank account. Your USDC stays in escrow until you release it or a dispute is decided.';
   const silent = kind === 'fund'
     ? null
-    : 'Varial, formerly called Freighter, did not answer this page. Nothing was signed, so this page released nothing. If Varial is installed in this browser, turn it on and reload this page. Your USDC stays in escrow until you release it or a dispute is decided.';
+    : 'Varial, formerly called Freighter, did not answer this page. If you already signed the release, wait five minutes, then reload this page to see whether it went through. If you did not, and Varial is installed in this browser, turn it on and reload this page. Your USDC stays in escrow until you release it or a dispute is decided.';
+  const ready = kind === 'fund'
+    ? 'A wallet is ready. Press the button when you are.'
+    : 'Varial is ready. Press the button only after the rupiah is in your bank account.';
   return `(function () {
   var out = document.getElementById('out');
   var go = document.getElementById('go');
@@ -21,6 +24,13 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   function say(t) { out.textContent = t; }
   function short(a) { return a.slice(0, 5) + '\u2026' + a.slice(-5); }
   function refuse(t, final) { return { refusal: t, final: Boolean(final) }; }
+  var started = false;
+  function show(t, buttonOff) {
+    out.textContent = t;
+    out.setAttribute('role', buttonOff ? 'alert' : 'status');
+    go.disabled = buttonOff;
+    if (buttonOff) { out.setAttribute('tabindex', '-1'); out.focus(); } else { go.focus(); }
+  }
   function networkName(p) {
     if (p === 'Test SDF Network ; September 2015') return 'Test Net';
     if (p === 'Public Global Stellar Network ; September 2015') return 'Main Net';
@@ -55,14 +65,15 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
     });
   }
 
-  say('Checking for a wallet in this browser…');
+  go.disabled = true;
+  say('Checking for Varial in this browser. The button turns on when it answers.');
   ask('REQUEST_CONNECTION_STATUS', {}, 4000).then(function (reply) {
     if (!reply || !reply.isConnected) {
-      say(${JSON.stringify(silent)} || 'Varial, formerly called Freighter, did not answer this page. Install the Varial browser extension in this browser, add the account ' + short(expected) + ' to it, then reload this page.');
-      go.disabled = true;
+      show(${JSON.stringify(silent)} || 'This page could not reach Varial, formerly called Freighter. If it is installed in this browser, turn it on and reload this page. If it is not, install the Varial browser extension, add the account ' + short(expected) + ' to it, then reload this page.', true);
       return;
     }
-    say('A wallet is ready. Press the button when you are.');
+    say(${JSON.stringify(ready)});
+    go.disabled = false;
   });
 
   function rpc(method, params) {
@@ -81,7 +92,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
           var status = j && j.result && j.result.status;
           if (status === 'SUCCESS') return true;
           if (status === 'FAILED') {
-            throw new Error('the network applied it and it failed — nothing moved');
+            throw refuse('The Stellar network ran this transaction and it failed, so it moved no USDC. Reload this page to see where this withdrawal stands.', true);
           }
           return again();
         },
@@ -100,7 +111,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
     say('Asking your wallet for its address…');
     ask('REQUEST_ACCESS', {}, 120000)
       .then(function (access) {
-        if (!access || !access.publicKey) throw new Error('the wallet did not give an address');
+        if (!access || !access.publicKey) throw refuse('Varial did not give this page an address. Nothing was signed. Open Varial, allow this page to connect, then press the button again.');
         if (!expected) {
           throw refuse('This page does not know which account this withdrawal belongs to. Nothing was signed. Reload this page, then press the button again.');
         }
@@ -111,7 +122,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
         return fetch(base + '/${txPath}', { credentials: 'same-origin' }).then(function (r) {
           if (r.status === 401) throw refuse(${JSON.stringify(expired)}, true);
           return r.json().then(function (j) {
-            if (!r.ok || !j.xdr) throw new Error(j.message || 'this anchor could not build it');
+            if (!r.ok || !j.xdr) throw new Error('build');
             return j;
           });
         });
@@ -139,8 +150,8 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
           networkPassphrase: built.networkPassphrase,
           accountToSign: expected,
         }, 180000).then(function (signed) {
-          if (!signed) throw new Error('the wallet never answered');
-          if (signed.apiError || !signed.signedTransaction) throw new Error('the wallet refused');
+          if (!signed) throw refuse('Varial did not answer in time, so this attempt moved no USDC. If Varial is still asking you to approve, close that request, then press the button again.');
+          if (signed.apiError || !signed.signedTransaction) throw refuse('Varial returned no signature, so this attempt moved no USDC. If you meant to approve it, press the button again.');
           if (signed.signerAddress && signed.signerAddress !== expected) {
             throw refuse('Varial signed with ' + short(signed.signerAddress) + ', but this withdrawal belongs to ' + short(expected) + '. This page did not send that signature, so it moved no USDC. Switch Varial to ' + short(expected) + ', then press the button again.');
           }
@@ -149,6 +160,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
       })
       .then(function (r) {
         say('Sending it to the network…');
+        started = true;
         return rpc('sendTransaction', { transaction: r.signed }).then(function (j) {
           var status = j && j.result && j.result.status;
           if (j && j.error) throw new Error(j.error.message || 'the network refused it');
@@ -175,13 +187,12 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
         setTimeout(function () { window.location.reload(); }, 5000);
       })
       .catch(function (e) {
-        if (e && e.refusal) {
-          say(e.refusal);
-          go.disabled = !!e.final;
+        if (e && e.refusal) { show(e.refusal, e.final); return; }
+        if (started) {
+          show('This page could not tell whether the Stellar network received this transaction, so your USDC may have moved. Wait five minutes, then reload this page to see where this withdrawal stands. If it still asks you to sign, you can press the button again. The same USDC cannot be moved twice.', true);
           return;
         }
-        say('That did not go through: ' + (e && e.message ? e.message : String(e)) + ' — you can press the button again.');
-        go.disabled = false;
+        show('This page could not finish this step and sent nothing to the network this time. Reload this page to see where this withdrawal stands. If it still asks you to sign, press the button again. If that fails too, try again later.', false);
       });
   });
 })();`;

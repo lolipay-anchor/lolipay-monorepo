@@ -286,7 +286,6 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       expect(out.message).toMatch(
         /^If you have not locked your USDC yet, finish in the withdrawal window before \d+ \w+ \d{4} at \d\d:\d\d WIB\. If it is not locked in time, nothing leaves your wallet and this withdrawal expires\.$/,
       );
-      expect(out.message).not.toMatch(/open the withdrawal page|app\.lolipay\.app/i);
     });
 
     it('tells a withdrawing user at FIAT_PAID to check the bank account before confirming, and never mentions a deadline', () => {

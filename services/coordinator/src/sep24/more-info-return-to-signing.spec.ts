@@ -3,7 +3,8 @@ import { Sep24Controller } from './sep24.controller';
 import { Sep24Service } from './sep24.service';
 import { InteractiveErrorFilter } from './interactive-error.filter';
 import { mintInteractiveToken } from './interactive-token';
-import { sessionCookieName } from './interactive-session';
+import { sessionCookieName, sessionCookieOptions } from './interactive-session';
+import { serializeSep24 } from './sep24-transaction';
 
 const cfg = {
   anchorBaseUrl: 'https://api.lolipay.app',
@@ -40,7 +41,6 @@ function build(flow: 'TOP_UP' | 'WITHDRAW', status: string | null, opts: { known
     rail: 'BANK',
     settlementTxHash: opts.settlementTxHash ?? null,
     settledAt: null,
-    personId_: 'person-1',
   };
   const row = { id: ID, orderId: order ? 'order-1' : null, stellarAccount: OWNER, personId: 'person-1', flow, startedAt: new Date('2026-12-18T00:00:00Z'), kycVerified: true, order };
   const accepted = { customerRef: OWNER, personId: 'person-1', status: 'ACCEPTED', screenedAt: new Date(), deliveredAt: new Date() };
@@ -58,7 +58,7 @@ function build(flow: 'TOP_UP' | 'WITHDRAW', status: string | null, opts: { known
   const people: any = { lookupPerson: async () => (opts.known === false ? null : { id: 'person-1' }) };
   const service = new Sep24Service(prisma, cfg, {} as any, {} as any, {} as any, people, {} as any, orderStatusService, { isConfigured: false } as any);
   const controller = new Sep24Controller(service, people, cfg);
-  return { controller };
+  return { controller, row };
 }
 
 const cookieFor = (account: string, forId = ID, name = ID) =>
@@ -174,5 +174,30 @@ describe('the public more-info page reads the settlement hash from the order', (
     const { controller } = build('WITHDRAW', 'FIAT_PAID', { settlementTxHash: HASH });
     const out = await controller.returnToSigning(reqWith(), ID, resMock());
     expect(out).not.toContain(HASH);
+  });
+});
+
+describe('the url the anchor serves is the url that returns the person', () => {
+  it.each(['CREATED', 'MATCHED', 'FUNDED', 'FIAT_PAID'])(
+    'redirects when the more_info_url served at %s is followed with the session cookie, and that url lies inside the cookie path',
+    async (status) => {
+      const { controller, row } = build('WITHDRAW', status);
+      const served = serializeSep24(row as any, { baseUrl: cfg.anchorBaseUrl, usdcIssuer: 'GISSUER' });
+      const url = new URL(served.more_info_url);
+      const route = `/sep24/${Reflect.getMetadata('path', Sep24Controller.prototype.returnToSigning)}`.replace(':id', ID);
+      expect(url.pathname).toBe(route);
+      expect(url.pathname.startsWith(sessionCookieOptions(ID).path)).toBe(true);
+      const res = resMock();
+      await controller.returnToSigning(reqWith(cookieFor(OWNER)), url.pathname.split('/')[3], res);
+      expect(res.redirect).toHaveBeenCalledWith(302, '/sep24/interactive/tx-1');
+    },
+  );
+});
+
+describe('the deposit more-info path is untouched', () => {
+  it('still serves a deposit its public status page', async () => {
+    const { controller } = build('TOP_UP', 'MATCHED');
+    const out = await controller.moreInfo(ID, resMock());
+    expect(out).toContain('lolipay deposit');
   });
 });

@@ -416,11 +416,7 @@ that lost its race cannot emit a phantom event.
   takes no credential and shows the provider's payment details, the amount and
   the reference to anyone who opens it, while the deposit is funded, inside its
   pay window and not yet reported paid. Its identifier is a random UUID, so the
-  link itself is the credential. A withdrawal's `more_info_url`,
-  `GET /sep24/interactive/:id/more-info`, shows no payment details at all and
-  answers 404 for a deposit; it redirects to the interactive page only for the
-  session cookie of the withdrawal's own account, and otherwise serves the same
-  public status page.
+  link itself is the credential. A withdrawal's `more_info_url`, `GET /sep24/interactive/:id/more-info`, shows no payment details. Anyone with the link sees its status, its start time, what the user is being asked to do and, once settled, the settlement transaction. Only a browser holding the session cookie for the withdrawal's own account can be redirected to the interactive page, which can show the user's own bank details. It answers 404 for a deposit.
 - **A provider's payment methods can be rewritten by whoever holds that
   provider's session token.** `POST`, `PATCH` and `DELETE /lp/payment-methods`
   need a session token with the provider role and no wallet signature, and the
