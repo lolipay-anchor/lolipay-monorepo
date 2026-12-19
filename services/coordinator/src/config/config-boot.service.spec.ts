@@ -283,6 +283,17 @@ describe('a provider whose environment cannot be told is refused on every networ
     expect(String((err as Error).message)).toMatch(/refusing to start: DIDIT_ENVIRONMENT must be live or sandbox/);
   });
 
+  it('reads the variable as written, so an unset value refuses even when the getter would say live', async () => {
+    delete process.env.DIDIT_ENVIRONMENT;
+    const err = await boot({ diditEnvironment: 'live' }).catch((e: unknown) => e as Error);
+    expect(String((err as Error).message)).toMatch(/DIDIT_ENVIRONMENT must be live or sandbox/);
+  });
+
+  it('asks for nothing when only the key is set, because no provider runs without a workflow', async () => {
+    delete process.env.DIDIT_ENVIRONMENT;
+    await expect(boot({ diditWorkflowId: '' })).resolves.toBeUndefined();
+  });
+
   it.each(['live', 'sandbox'])('starts with %s', async (value) => {
     process.env.DIDIT_ENVIRONMENT = value;
     await expect(boot({ diditEnvironment: value })).resolves.toBeUndefined();
