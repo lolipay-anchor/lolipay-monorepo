@@ -24,7 +24,7 @@ const TODO_ELSEWHERE =
 const ACCEPTED_WAIT =
   'Your identity check has passed. This page is waiting for the server to confirm that it counts for this provider wallet, and updates by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
 const TESTNET_NOTE =
-  "On testnet this check runs in Didit's test mode, which returns a test result and does not confirm a real document."
+  "On testnet this check runs in Didit's test mode, which returns a test result and does not confirm a real document. Do not upload your own identity document. Use only a sample document that Didit offers you."
 
 function answering(get: unknown) {
   mockRequest.mockImplementation(async (method: string) => {

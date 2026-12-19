@@ -11,7 +11,7 @@ import { networkPassphrase } from '@/lib/trustline'
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015'
 
 const TESTNET_NOTE =
-  "On testnet this check runs in Didit's test mode, which returns a test result and does not confirm a real document."
+  "On testnet this check runs in Didit's test mode, which returns a test result and does not confirm a real document. Do not upload your own identity document. Use only a sample document that Didit offers you."
 const ELSEWHERE =
   'If you already passed a check somewhere else and this still says To do, that check does not count for this provider wallet. Do the check again from this app.'
 const LOAD_FAILED = 'The status of your identity check could not be loaded. Reload this page to try again.'
