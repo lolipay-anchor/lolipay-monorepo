@@ -322,7 +322,7 @@ export class IndexerService {
 
   private async applyDisputedEvent(
     ev: EscrowEvent,
-    order: { id: string; tradeId: string; status: string },
+    order: NoticeOrder & { tradeId: string; status: string },
     toScVal: (t: any) => any,
   ): Promise<number> {
     let disputedBy: string | undefined;
@@ -336,7 +336,7 @@ export class IndexerService {
     const pos = eventPosOf(ev);
     const raisedAt = disputeStampFor(ev);
     const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
-    return this.prisma.$transaction(async (tx) => {
+    const advanced = await this.prisma.$transaction(async (tx) => {
       const moved = await tx.order.updateMany({
         where: { id: order.id, eventPos: { lt: pos } },
         data: { eventPos: pos },
@@ -366,6 +366,8 @@ export class IndexerService {
       }
       return 1;
     });
+    if (advanced) this.notifications.emitOrderStatus(order, 'DISPUTED');
+    return advanced;
   }
 
   private async applyResolvedEvent(
@@ -392,7 +394,7 @@ export class IndexerService {
     const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
 
     const closedAt = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) : NaN;
-    const verdictAtSecs = Math.floor((Number.isNaN(closedAt) ? Date.now() : closedAt) / 1000);
+    const verdictAtSecs = Number.isNaN(closedAt) ? Number.POSITIVE_INFINITY : Math.floor(closedAt / 1000);
     const decided = (arm: 'pre' | 'post', released: boolean, settledStatus: string | null, chain: any, signer: any): DecidedInput => ({
       caseNo: caseOf(order.id),
       flow: order.flow,

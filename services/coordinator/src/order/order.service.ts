@@ -480,6 +480,7 @@ export class OrderService {
           throw new ConflictException('cannot cancel order at this stage');
         }
         const updated = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
+        this.notifications.emitOrderStatus(order as any, onChain.status);
         if (updated) currentStatus = updated.status;
       }
     }

@@ -206,7 +206,10 @@ export class NotificationService {
     tx: Prisma.TransactionClient,
     order: NoticeOrder,
     status: string,
-    opts: { lpPenalized?: boolean; disputedAt?: Date } = {},
+    opts: ({ lpPenalized?: boolean } & (
+      | { disputedAt: Date }
+      | { disputedAt?: undefined }
+    )) = {},
   ): Promise<void> {
     const key = status === 'DISPUTED' && opts.disputedAt ? `DISPUTED:${Math.floor(opts.disputedAt.getTime() / 1000)}` : status;
     const u = messageFor(order.flow, status, 'user', order.settledAt, order.payDeadline, opts.lpPenalized ?? false, order);
