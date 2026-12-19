@@ -166,6 +166,12 @@ describe('opening a verification a customer can actually complete', () => {
     expect(refusals.state().providerFailures).toBe(0);
   });
 
+  it('says the limit sentence word for word', () => {
+    expect(TOO_MANY_SESSIONS_SENTENCE).toBe(
+      'Five identity checks were started for this wallet account in the last 24 hours, which is the limit. Wait 24 hours, then try again.',
+    );
+  });
+
   it('carries the sentence for the popup, so the page does not blame the internet connection', async () => {
     const { p } = provider({ status: 201, body: created });
     for (let i = 0; i < 5; i++) await p.start(REF, fields);

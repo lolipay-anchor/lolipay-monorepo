@@ -13,7 +13,7 @@ export const DIDIT_BOOT_PROBE_MS = 5_000;
 export const DIDIT_WORKFLOW_RETRY_MS = 60_000;
 
 export const SESSIONS_PER_ACCOUNT_PER_DAY = 5;
-export const TOO_MANY_SESSIONS_SENTENCE = 'You have started identity checks too many times today. Try again tomorrow.';
+export const TOO_MANY_SESSIONS_SENTENCE = 'Five identity checks were started for this wallet account in the last 24 hours, which is the limit. Wait 24 hours, then try again.';
 
 function accountKey(customerRef: string): string {
   try {
