@@ -26,7 +26,7 @@ describe('finding a SEP-24 transaction by stellar_transaction_id, against the re
   const http = () => request(app.getHttpServer());
   const hash = () => randomBytes(32).toString('hex');
 
-  async function transaction(flow: 'TOP_UP' | 'WITHDRAW', withOrder: boolean) {
+  async function transaction(flow: 'TOP_UP' | 'WITHDRAW', withOrder: boolean, recordedBeforeLockHash = false) {
     const kp = Keypair.random();
     const jwt = await anchorToken(app, kp);
     const path = flow === 'WITHDRAW' ? 'withdraw' : 'deposit';
@@ -58,7 +58,7 @@ describe('finding a SEP-24 transaction by stellar_transaction_id, against the re
           status: 'RELEASED',
           settledStatus: 'RELEASED',
           settledAt: new Date(),
-          lockTxHash: lock,
+          lockTxHash: recordedBeforeLockHash ? null : lock,
           settlementTxHash: settlement,
           payDeadline: 9_999_999_999n,
           confirmDeadline: 9_999_999_999n,
@@ -96,6 +96,21 @@ describe('finding a SEP-24 transaction by stellar_transaction_id, against the re
     const t = await transaction('WITHDRAW', false);
     await t.get(`stellar_transaction_id=${hash()}`).expect(404);
     await t.get(`id=${t.id}`).expect(200);
+  });
+
+  it('does not find a withdrawal recorded before the lock hash was kept by its settlement hash, and serves null for it by id', async () => {
+    const t = await transaction('WITHDRAW', true, true);
+    await t.get(`stellar_transaction_id=${t.settlement}`).expect(404);
+    const res = await t.get(`id=${t.id}`).expect(200);
+    expect(res.body.transaction).toHaveProperty('stellar_transaction_id', null);
+  });
+
+  it('shows a stranger nothing when they name the transaction id together with a hash of their own', async () => {
+    const owner = await transaction('WITHDRAW', true);
+    const stranger = await transaction('WITHDRAW', true);
+    const own = await owner.get(`id=${owner.id}&stellar_transaction_id=${stranger.lock}`).expect(200);
+    expect(own.body.transaction.id).toBe(owner.id);
+    await stranger.get(`id=${owner.id}&stellar_transaction_id=${stranger.lock}`).expect(404);
   });
 
   it.each(['WITHDRAW', 'TOP_UP'] as const)('shows another account nothing, whichever hash it names, on a %s', async (flow) => {
