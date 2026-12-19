@@ -92,6 +92,13 @@ describe('what we serialise satisfies the acceptance suite own schemas, not our 
     expect(list.transactions[0].status).toBe('pending_user');
   });
 
+  it.each(['FUNDED', 'FIAT_PAID'] as const)('a withdrawal at %s that already carries its lock hash still satisfies the list schema the suite applies to it', (status) => {
+    const json = serializeSep24(record({ flow: 'WITHDRAW', order: { ...order, status, lockTxHash: 'c'.repeat(64) } }), ASSETS);
+    expect(json.stellar_transaction_id).toBe('c'.repeat(64));
+    const r = validate({ transactions: [json] }, transactionsSchema);
+    expect(r.errors.map((e) => e.stack)).toEqual([]);
+  });
+
   it('never fabricates a from on a deposit, where it is genuinely unknown', () => {
     expect(serializeSep24(record(), ASSETS).from).toBeUndefined();
     expect(serializeSep24(record({ order }), ASSETS).from).toBeUndefined();
