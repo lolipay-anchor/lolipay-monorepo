@@ -685,6 +685,22 @@ describe('IndexerService.applyEvent', () => {
       },
     );
 
+    it.each(['EXPIRED', 'CANCELLED'])(
+      'a raise on a %s row binds the trade once, as before, and still writes the status, the event time and its position',
+      async (status) => {
+        const { svc, prisma, stellar, eventPos } = make(status);
+        const eventTime = '2026-03-04T05:06:07.000Z';
+        expect(await svc.applyEvent(raised(at(900, 2, 0), { ledgerClosedAt: eventTime }))).toBe(1);
+        const pos = eventPosOf(at(900, 2, 0));
+        expect(stellar.getTradeStatusStrict).toHaveBeenCalledTimes(1);
+        expect(prisma.order.updateMany).toHaveBeenCalledWith({
+          where: { id: 'ord-1', eventPos: { lt: pos } },
+          data: { status: 'DISPUTED', disputeAt: new Date(eventTime), eventPos: pos },
+        });
+        expect(eventPos()).toBe(pos);
+      },
+    );
+
     it.each(['RELEASED', 'REFUNDED'])(
       'a raise after settlement (%s) is recorded although the chain cannot be read, so the later verdict has a round to close (RED 9)',
       async (status) => {

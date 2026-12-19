@@ -439,6 +439,37 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       expect(calls).toHaveLength(1);
     });
 
+    it('the order page records the dispute first, the indexer event arrives second: the signer and the event time land and each party has one notice', async () => {
+      const EVENT = '2026-12-19T09:00:00.000Z';
+      const order = await seedFiatPaid();
+      const page = await prisma.order.update({
+        where: { id: order.id },
+        data: { status: 'DISPUTED', disputeAt: new Date(EVENT) },
+        include: { lp: true },
+      });
+      const notifications = app.get(NotificationService);
+      await notifications.notifyOrderStatus(page, 'DISPUTED');
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).onChainDisputedBy).toBeNull();
+      const advanced = await indexer.applyEvent({
+        id: `page-first-${order.tradeId.slice(0, 12)}`,
+        ledgerClosedAt: EVENT,
+        ledger: 3100,
+        transactionIndex: 1,
+        operationIndex: 0,
+        topic: [nativeToScVal('disputed', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
+        value: nativeToScVal({ by: userKp.publicKey() }),
+        contractId: escrow,
+      });
+      expect(advanced).toBe(1);
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row.status).toBe('DISPUTED');
+      expect(row.onChainDisputedBy).toBe(userKp.publicKey());
+      expect(row.disputeAt?.toISOString()).toBe(EVENT);
+      expect(row.eventPos).toBe(eventPosOf({ ledger: 3100, transactionIndex: 1, operationIndex: 0 }));
+      const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: 'DISPUTED' } });
+      expect(notices.map((n) => n.address).sort()).toEqual([userKp.publicKey(), lpKp.publicKey()].sort());
+    });
+
     it('a user replacing a provider account that was already judged leaves the provider text in the audit log', async () => {
       const order = await seedFiatPaid();
       expect((await file(lpKp, order.id, 'provider judged words')).status).toBe(200);
