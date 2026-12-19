@@ -12,6 +12,10 @@ export const DIDIT_WORKFLOW_RETRY_MS = 60_000;
 
 type Fetcher = (url: string, init: any) => Promise<any>;
 
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+
+class SlotHeld extends ServiceUnavailableException {}
+
 const PARTNER_REFUSAL = 'lolipay could not start the check with Didit, our verification partner. Try again later.';
 const BUDGET_REFUSAL =
   'lolipay can start only a limited number of identity checks in any 24 hours, and that limit has been reached, so yours was not started. Try again later. It can take up to a day.';
@@ -33,9 +37,13 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     return this.started.length >= this.cfg.diditDailySessionBudget;
   }
 
-  private refuse(reason: string): never {
+  private refuse(reason: string, held = false): never {
     this.refusals.providerFailed(reason);
-    throw new ServiceUnavailableException(PARTNER_REFUSAL);
+    throw held ? new SlotHeld(PARTNER_REFUSAL) : new ServiceUnavailableException(PARTNER_REFUSAL);
+  }
+
+  private logCause(what: string, e: any): void {
+    new Logger('Kyc').warn(`${what}: ${String(e?.name)} ${String(e?.cause?.code ?? '')}`.trim());
   }
 
   async onModuleInit(): Promise<void> {
@@ -120,7 +128,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     if (this.overBudget()) {
       const reason = `this anchor has already opened ${this.started.length} verifications in the last day, which is its whole budget`;
       this.refusals.budgetExhausted(reason);
-      throw new ServiceUnavailableException(BUDGET_REFUSAL);
+      throw new ServiceUnavailableException(this.cfg.diditDailySessionBudget > 0 ? BUDGET_REFUSAL : PARTNER_REFUSAL);
     }
 
     const reserved = Date.now();
@@ -129,7 +137,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       return await this.open(customerRef, fields);
     } catch (e) {
       const held = this.started.lastIndexOf(reserved);
-      if (held >= 0) this.started.splice(held, 1);
+      if (held >= 0 && !(e instanceof SlotHeld)) this.started.splice(held, 1);
       throw e;
     }
   }
@@ -154,8 +162,9 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     let res: any;
     try {
       res = await this.fetcher(DIDIT_SESSION_URL, init);
-    } catch {
-      this.refuse('identity verification could not reach the provider');
+    } catch (e: any) {
+      this.logCause('the provider could not be reached', e);
+      this.refuse('identity verification could not reach the provider', !NEVER_CONNECTED.has(e?.cause?.code));
     }
 
     if (!res.ok) {
@@ -166,8 +175,9 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     let session: any;
     try {
       session = await res.json();
-    } catch {
-      this.refuse('identity verification could not read the provider answer');
+    } catch (e: any) {
+      this.logCause('the provider answer could not be read', e);
+      this.refuse('identity verification could not read the provider answer', true);
     }
     if (!session?.session_id || !session?.url) {
       this.refuse('identity verification returned no session');

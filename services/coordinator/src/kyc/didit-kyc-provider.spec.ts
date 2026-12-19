@@ -161,6 +161,12 @@ describe('opening a verification a customer can actually complete', () => {
     expect(refusals.state().providerFailures).toBe(0);
   });
 
+  it('says the plain partner sentence, not a wait of a day, when the budget is zero', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 0 });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('refuses a session the provider answered with an error status, however well formed the body', async () => {
     const { p } = provider({
       status: 403,
@@ -191,11 +197,15 @@ describe('opening a verification a customer can actually complete', () => {
 });
 
 describe('a provider that cannot be reached is a refusal the operator hears about', () => {
+  const failed = (code: string, name = 'TypeError', message = 'fetch failed') =>
+    Object.assign(new Error(message), { name, cause: { code } });
   const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+  const refused = () => failed('ECONNREFUSED');
+  const unresolved = () => failed('ENOTFOUND');
 
   it.each([
-    ['a refused connection', () => new Error('connect ECONNREFUSED 127.0.0.1:443')],
-    ['a name that does not resolve', () => new Error('getaddrinfo ENOTFOUND verification.didit.me')],
+    ['a refused connection', refused],
+    ['a name that does not resolve', unresolved],
     ['a timeout', timeout],
   ])('ends in the plain 503 and counts a provider failure for %s', async (_n, make) => {
     const { p, fetcher, refusals } = provider({ status: 201, body: created });
@@ -213,11 +223,56 @@ describe('a provider that cannot be reached is a refusal the operator hears abou
     expect(refusals.state().providerReason).toBe('identity verification could not read the provider answer');
   });
 
-  it('gives the budget slot back after an unreachable provider', async () => {
+  it.each([
+    ['a refused connection', refused],
+    ['a name that does not resolve', unresolved],
+  ])('gives the budget slot back when the connection was never made: %s', async (_n, make) => {
     const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
-    fetcher.mockRejectedValueOnce(timeout());
+    fetcher.mockRejectedValueOnce(make());
     await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
     await expect(p.start(REF, fields)).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['a timeout', timeout],
+    ['a connection reset after the request left', () => failed('ECONNRESET')],
+  ])('keeps the budget slot after %s, because the session may exist at the provider', async (_n, make) => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockRejectedValueOnce(make());
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+  });
+
+  it('keeps the budget slot after a 2xx answer that cannot be read', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => { throw new SyntaxError('x'); } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+  });
+
+  it('logs the error name and code for the operator and never the message, which can carry the key', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const err = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    fetcher.mockRejectedValueOnce(failed('ECONNREFUSED', 'TypeError', 'Invalid value for header x-api-key: dummy-key-12345'));
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    const logged = [...warn.mock.calls, ...err.mock.calls].map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('TypeError');
+    expect(logged).toContain('ECONNREFUSED');
+    expect(logged).not.toContain('dummy-key-12345');
+    warn.mockRestore();
+    err.mockRestore();
+  });
+
+  it('logs the name of an unreadable answer the same way', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => { throw new SyntaxError('secret-body-text'); } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('SyntaxError');
+    expect(logged).not.toContain('secret-body-text');
+    warn.mockRestore();
   });
 
   it('does not swallow a programming error made before the request leaves', async () => {
