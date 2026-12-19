@@ -1,5 +1,5 @@
 import { ApiClient } from './http'
-import { Quote, Order, OrderStatus, Rate, CreateOrderResponse, TxEnvelope,
+import { Quote, Order, AdminOrder, SlashState, OrderStatus, Rate, CreateOrderResponse, TxEnvelope,
   Lp, LpStatus, LpMe, PaymentMethod, AdminConfig, Assignment, Eligibility, Rail,
   NotificationsResponse, Market, PostDisputeResponse, DisputeReason,
   UserProfile, OrderRisk, MetricsOverview, MetricsRange, LpEarnings, UserTier, CustomerRecord } from './types'
@@ -98,7 +98,7 @@ export const patchAdminConfig = (c: ApiClient, patch: Partial<{
   c.request<AdminConfig>('PATCH', '/admin/config', patch)
 
 export const getAdminOrders = (c: ApiClient, status?: OrderStatus) =>
-  c.request<Order[]>('GET', status ? `/admin/orders?status=${encodeURIComponent(status)}` : '/admin/orders')
+  c.request<AdminOrder[]>('GET', status ? `/admin/orders?status=${encodeURIComponent(status)}` : '/admin/orders')
 
 export const getAdminOrderRisk = (c: ApiClient, id: string) =>
   c.request<OrderRisk>('GET', `/admin/orders/${id}/risk`)
@@ -182,16 +182,7 @@ export const getResolveTx = (c: ApiClient, orderId: string, outcome: 'release' |
   c.request<TxEnvelope>('GET', `/orders/${orderId}/tx/resolve?outcome=${outcome}`)
 
 export const getSlashState = (c: ApiClient, orderId: string) =>
-  c.request<{
-    trade_amount: string
-    recovered: string
-    remaining: string
-    slash_deadline: number | null
-    liability_established: boolean | null
-  }>(
-    'GET',
-    `/orders/${orderId}/slash-state`,
-  )
+  c.request<SlashState>('GET', `/orders/${orderId}/slash-state`)
 
 export const getSlashTx = (c: ApiClient, orderId: string, amount: string) =>
   c.request<TxEnvelope>('GET', `/orders/${orderId}/tx/slash?amount=${encodeURIComponent(amount)}`)

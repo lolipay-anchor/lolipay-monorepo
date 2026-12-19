@@ -384,7 +384,7 @@ describe('the claim reaches the provider IN THE APP, not only in their inbox —
       tx.outboxMessage.createMany.mock.calls[0][0].data[0].payload.subject,
     );
     expect(rows[0].body).toBe(
-      `Check your bank account for 4.000.000 IDR. That is their claim, not proof. If it is there, open Assignments and press Confirm receipt & release before ${REFUND_OPENS_ISO}. If it is not, do not press it.`,
+      `Check your bank account for 4.000.000 IDR. That is their claim, not proof. If it is there, open the order in the provider app and press Confirm receipt & release before ${REFUND_OPENS_ISO}. If it is not, do not press it.`,
     );
   });
 
@@ -398,7 +398,7 @@ describe('the claim reaches the provider IN THE APP, not only in their inbox —
     await service.claimPaid('tx-1', token);
     const body = tx.notification.createMany.mock.calls[0][0].data[0].body as string;
     expect(body).toBe(
-      `Check your e-wallet for 250.000 IDR. That is their claim, not proof. If it is there, open Assignments and press Confirm receipt & release before ${REFUND_OPENS_ISO}. If it is not, do not press it.`,
+      `Check your e-wallet for 250.000 IDR. That is their claim, not proof. If it is there, open the order in the provider app and press Confirm receipt & release before ${REFUND_OPENS_ISO}. If it is not, do not press it.`,
     );
     expect(tx.order.findUnique.mock.calls[0][0].select.rail).toBe(true);
   });

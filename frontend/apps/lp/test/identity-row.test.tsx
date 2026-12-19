@@ -175,17 +175,19 @@ describe('the provider app shows the identity check as a row with an honest badg
       return { id: 'GDCP' }
     })
     mount({ identityAccepted: false })
-    const first = (await screen.findByLabelText(/given name/)) as HTMLInputElement
+    const first = (await screen.findByLabelText(/First name/)) as HTMLInputElement
     expect(first.required).toBe(true)
     fireEvent.change(first, { target: { value: 'Budi' } })
-    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'Santoso' } })
-    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'b@example.com' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'Santoso' } })
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'b@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     await waitFor(() =>
       expect(mockRequest).toHaveBeenCalledWith('PUT', '/customer', {
         first_name: 'Budi',
         last_name: 'Santoso',
         email_address: 'b@example.com',
+        id_type: 'id_card',
+        id_country_code: 'IDN',
       }),
     )
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('identity-message')))
@@ -197,9 +199,9 @@ describe('the provider app shows the identity check as a row with an honest badg
       throw new ApiError(400, 'email_address is not valid')
     })
     mount({ identityAccepted: false })
-    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
-    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
-    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.change(await screen.findByLabelText(/First name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'x@y.id' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     const alert = await screen.findByTestId('identity-refusal')
     expect(alert.getAttribute('role')).toBe('alert')
@@ -268,9 +270,9 @@ describe('the provider app shows the identity check as a row with an honest badg
         <input data-testid="elsewhere" />
       </TestProviders>,
     )
-    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
-    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
-    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.change(await screen.findByLabelText(/First name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'x@y.id' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('identity-message')))
     const other = screen.getByTestId('elsewhere')
@@ -294,9 +296,9 @@ describe('the provider app shows the identity check as a row with an honest badg
         <input data-testid="elsewhere" />
       </TestProviders>,
     )
-    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
-    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
-    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.change(await screen.findByLabelText(/First name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'x@y.id' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('identity-message')))
     screen.getByTestId('elsewhere').focus()
@@ -310,12 +312,12 @@ describe('the provider app shows the identity check as a row with an honest badg
       throw new ApiError(429, 'ThrottlerException: Too Many Requests')
     })
     mount({ identityAccepted: false })
-    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
-    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
-    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.change(await screen.findByLabelText(/First name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'x@y.id' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe(
-      'Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.',
+      'Too many attempts. Wait a minute, then try again.',
     )
   })
 
@@ -325,9 +327,9 @@ describe('the provider app shows the identity check as a row with an honest badg
       throw new Error('PUT /customer → 500')
     })
     mount({ identityAccepted: false })
-    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
-    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
-    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.change(await screen.findByLabelText(/First name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'x@y.id' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe('Could not start the check. Try again.')
   })
@@ -365,10 +367,139 @@ describe('a raw server answer never reaches the provider', () => {
       throw new ApiError(status, message)
     })
     mount({ identityAccepted: false })
-    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
-    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
-    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.change(await screen.findByLabelText(/First name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/Last name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'x@y.id' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe('Could not start the check. Try again.')
+  })
+})
+
+describe('the identity form says what to type and sends what it shows', () => {
+  beforeEach(() => {
+    queryClient.clear()
+    vi.clearAllMocks()
+    network.passphrase = 'Test SDF Network ; September 2015'
+  })
+
+  const fill = async () => {
+    fireEvent.change(await screen.findByLabelText('First name'), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Santoso' } })
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'b@example.com' } })
+  }
+
+  it('uses the shared labels, the hints and the limits', async () => {
+    mockRequest.mockImplementation(async () => NOT_STARTED)
+    mount({ identityAccepted: false })
+    await fill()
+    expect(screen.getByLabelText('Identity document').tagName).toBe('SELECT')
+    expect((screen.getByLabelText('Country that issued it (3-letter code)') as HTMLInputElement).value).toBe('IDN')
+    for (const [label, text] of [
+      ['Last name', 'If your document shows only one name, write it in both boxes.'],
+      ['Country that issued it (3-letter code)', 'Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.'],
+    ]) {
+      const ref = screen.getByLabelText(label).getAttribute('aria-describedby')
+      expect(ref).toBeTruthy()
+      expect(document.getElementById(ref as string)?.textContent).toBe(text)
+    }
+    expect(screen.getByLabelText('First name').hasAttribute('aria-describedby')).toBe(false)
+    expect(screen.getByText('If your document shows only one name, write it in both boxes.')).toBeTruthy()
+    expect(screen.getByText('Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.')).toBeTruthy()
+    for (const label of ['First name', 'Last name']) {
+      const input = screen.getByLabelText(label) as HTMLInputElement
+      expect(input.getAttribute('pattern')).toBe('.*\\S.*')
+      expect(input.getAttribute('title')).toBe('Fill in this box. Spaces alone do not count.')
+      expect(input.maxLength).toBe(255)
+    }
+    expect((screen.getByLabelText('Email address') as HTMLInputElement).maxLength).toBe(255)
+    expect(screen.getByLabelText('Country that issued it (3-letter code)').hasAttribute('maxlength')).toBe(false)
+    expect((screen.getByLabelText('Country that issued it (3-letter code)') as HTMLInputElement).getAttribute('title')).toBe(
+      'Use the 3-letter code, for example IDN for Indonesia.',
+    )
+  })
+
+  it('does not send a Last name that is only a space, and does not send a country of nine letters', async () => {
+    mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? { id: 'GDCP' } : NOT_STARTED))
+    mount({ identityAccepted: false })
+    await fill()
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: ' ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false)
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Santoso' } })
+    fireEvent.change(screen.getByLabelText('Country that issued it (3-letter code)'), { target: { value: 'Indonesia' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false)
+  })
+
+  it('sends the document type and the country it shows when the person never touches them', async () => {
+    mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? { id: 'GDCP' } : NOT_STARTED))
+    mount({ identityAccepted: false })
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() =>
+      expect(mockRequest).toHaveBeenCalledWith('PUT', '/customer', {
+        first_name: 'Budi',
+        last_name: 'Santoso',
+        email_address: 'b@example.com',
+        id_type: 'id_card',
+        id_country_code: 'IDN',
+      }),
+    )
+  })
+
+  it('says the check has not started when the read after the send still asks for details', async () => {
+    mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? { id: 'GDCP' } : NOT_STARTED))
+    mount({ identityAccepted: false })
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Your details were received, but the check has not started yet. Make sure every box is filled in, then press Start verification again.',
+      ),
+    )
+  })
+
+  it('keeps saying the check has not started when a later read fails, because the result was read', async () => {
+    let failing = false
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') return { id: 'GDCP' }
+      if (failing) throw new Error('network down')
+      return NOT_STARTED
+    })
+    mount({ identityAccepted: false })
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('the check has not started yet'))
+    const first = screen.getByRole('alert').textContent
+    failing = true
+    await act(async () => {
+      await queryClient.refetchQueries()
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(queryClient.getQueryState(['customer'])?.status).toBe('error')
+    expect(screen.getAllByRole('alert').map((n) => n.textContent)).toContain(first)
+    expect(screen.queryByText(/could not read the result/)).toBeNull()
+  })
+
+  it('says the page could not read the result when the read after the send fails', async () => {
+    let sent = false
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') {
+        sent = true
+        return { id: 'GDCP' }
+      }
+      if (sent) throw new Error('network down')
+      return NOT_STARTED
+    })
+    mount({ identityAccepted: false })
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Your details were sent, but this page could not read the result. Reload this page before you send them again.',
+      ),
+    )
   })
 })

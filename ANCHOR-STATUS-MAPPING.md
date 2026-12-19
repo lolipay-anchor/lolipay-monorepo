@@ -192,7 +192,9 @@ withdrawal here, although `/sep24/info` advertises the direction as enabled. Eve
 completed so far was signed on the user's side by lolipay's own account. On a withdrawal,
 `stellar_transaction_id` names that `create_trade` transaction, the one that locked the USDC, and not
 the release (changed in December 2026; it used to name the transaction that settled the escrow).
-`GET /sep24/transaction` finds a withdrawal by the lock's hash, not by the release's.
+`GET /sep24/transaction` finds a withdrawal by the lock's hash, not by the release's. It finds a deposit
+by the hash of the transaction that released it, also during a later dispute, and never by the hash of a
+return.
 
 ---
 
@@ -235,8 +237,15 @@ polling on it: the Stellar Demo Wallet's deposit poller
 Every other withdrawal state follows the deposit table.
 
 **Two things about the amounts, because the table above publishes the statuses they belong to.** On
-`refunded`, `amount_out` continues to report what the user would have received and **no `refunds`
-object is emitted**, so SEP-24's amount formula does not close for that status. And on a
+a `refunded` **withdrawal** whose return transaction this anchor has recorded, `refunds.payments` carries
+that transaction (`id_type` `stellar`), `amount_refunded` equals `amount_in`, both fees are zero and
+`amount_out` is `0`, so SEP-24's amount formula closes. If this anchor has no record of the return
+transaction, no `refunds` object is emitted and `amount_out` is still the rupiah amount. This
+reverses the earlier sentence that no `refunds` object is emitted (changed in December 2026). A
+`refunded` **deposit** carries no `refunds` object, because the escrow returns to the provider and
+not to the person, its `amount_out` and `fee_details` still show the agreed amounts, although the
+escrow sent no USDC to the person and took no fee, and its `stellar_transaction_id` is `null`,
+because no transfer completed the deposit. And on a
 **withdrawal** the record reports `fee_details.total` as **zero**, because that direction's charge is
 carried inside the rate rather than declared as a fee.
 
@@ -288,7 +297,9 @@ is no field meaning *this settled, and is now contested***. The practical conseq
 concrete: the transaction returns to `pending_anchor` **and loses its `completed_at`**, which is
 emitted only for `completed` and `refunded`. A deposit also loses its `stellar_transaction_id`. A
 withdrawal keeps it when this anchor has recorded the lock, because there the field names the
-transaction that locked the USDC (changed in December 2026; a withdrawal used to lose both).
+transaction that locked the USDC (changed in December 2026; a withdrawal used to lose both). A refunded withdrawal that is disputed also loses its `refunds` object and its
+`amount_out` returns from `0` to the rupiah amount until the verdict, because both are read from the
+current status; they come back with it.
 
 **What is accepted and not yet built, stated as such (2026-09-30).** The change accepted for this gap
 is to hold the settled wire status — `completed` or `refunded`, with its `stellar_transaction_id` and
@@ -297,11 +308,7 @@ it is built: the status function does not read the settled status, so the regres
 current behaviour. This paragraph will be replaced, not deleted, when that ships.
 
 **What this implementation does about it, stated as implementation rather than protocol.** SEP-24's
-`message` field exists precisely to carry a human explanation alongside a status, and this anchor
-emits it for a few states — a withdrawal waiting for the user's funding signature or the
-user's confirmation, and a deposit that is funded, with or without the user's claim, or refunded — and
-**for none of the four gaps above** (corrected 2026-09-30; this sentence used to give a count, which
-had already aged). Closing that is implementation work,
+`message` field exists precisely to carry a human explanation alongside a status, and this anchor emits it for a few states: a withdrawal waiting for the user's funding signature or the user's confirmation; a deposit that is funded, with or without the user's claim, or refunded; and a deposit or withdrawal that reports `expired`. For gap 2 the message tells the person what to do next, not which of the two causes closed the order. For gap 1, no message tells a deposit still looking for a provider from one that has found one. For gaps 3 and 4, a transaction in dispute carries no message (corrected 2026-12-19; this paragraph used to say that none of the four gaps had a message). Adding what is missing is implementation work,
 not a protocol limitation, and naming it here is more useful than claiming the protocol is at fault.
 `more_info_url` is served on every transaction and is where the full situation can be described.
 Neither `on_change_callback` nor the one-shot `callback`, both defined by SEP-24 for exactly this
@@ -341,7 +348,9 @@ Stated plainly, because a specification that only lists strengths is not one.
 - **Identity is bound to a verified person, not to a Stellar address**, and one verification
   authorises the accounts this anchor currently accepts for that person. Two carve-outs: an erasure
   request removes non-refused verifications but a **refused** one is redacted and retained, and
-  continues to refuse resubmission; and while SEP-12 records are keyed by the memo-inclusive customer
+  continues to refuse resubmission (the request itself is answered with a 409, and removes nothing,
+  while the person has an order in `FUNDED` whose confirm deadline has not passed; an order in any
+  other status does not stop it); and while SEP-12 records are keyed by the memo-inclusive customer
   reference, the **person who is authorised to trade** is resolved with the memo stripped — so a
   custodial wallet's per-user memos collapse to one authorising identity. That is a deliberate
   deviation from SEP-12's shared-account model and is stated here rather than discovered.

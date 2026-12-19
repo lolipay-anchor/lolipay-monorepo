@@ -10,6 +10,17 @@ function settingFor(key: string): string | undefined {
     .find((l) => l.startsWith(`${key}:`));
 }
 
+describe('the production deployment pins the mode its guards depend on', () => {
+  it('sets NODE_ENV to production itself, because the boot guard reads it and a settings file can omit it', () => {
+    expect(settingFor('NODE_ENV')).toBe('NODE_ENV: production');
+  });
+
+  it('keeps the development compose file on development, so the documented local run starts on the stub', () => {
+    const dev = readFileSync(join(__dirname, '../../docker-compose.yml'), 'utf8');
+    expect(dev).toMatch(/^\s+NODE_ENV: development$/m);
+  });
+});
+
 describe('the deployment must not decide what the environment decides', () => {
   it('reads the asset code from the environment rather than fixing it', () => {
     const line = settingFor('USDC_ASSET_CODE');

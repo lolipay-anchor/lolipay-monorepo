@@ -1,5 +1,7 @@
+import { providerStoodDown } from '../lp/lp-standing';
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ForbiddenException,
@@ -22,15 +24,29 @@ import {
 import { UploadProofDto } from './dto/upload-proof.dto';
 import { canDispute, evidenceKeyFor } from './dispute.util';
 import { serializeOrderBase } from './order.serialize';
+import { StellarReadService } from '../stellar/stellar-read.service';
+import { assertResolverMayRead } from '../auth/resolver-scope';
 
 @Injectable()
 export class OrderProofService {
+  private readonly log = new Logger('OrderProofService');
+
   constructor(
     private prisma: PrismaService,
     private cfg: AppConfigService,
     private storage: ObjectStorageService,
     private status: OrderStatusService,
+    private chain: StellarReadService,
   ) {}
+
+  private async admitResolver(
+    order: { id: string; disputeAt?: Date | null; contractId?: string | null },
+    callerAddress: string,
+    kind: string,
+  ): Promise<void> {
+    await assertResolverMayRead(this.chain, order, this.status.contractIdFor(order), callerAddress);
+    this.log.log(`resolver ${callerAddress} read the ${kind} of order ${order.id}`);
+  }
 
   async uploadProof(
     orderId: string,
@@ -41,15 +57,15 @@ export class OrderProofService {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
     if (!order) throw new NotFoundException('order not found');
 
+    const lp = requireLp(order);
+    if (callerAddress !== lp.stellarAddress) {
+      throw new ForbiddenException('only the assigned LP may upload payment proof for this order');
+    }
+
     if (order.flow === 'TOP_UP') {
       throw new BadRequestException(
         'payment proof upload does not apply to TOP_UP orders — the user pays fiat there, not the LP',
       );
-    }
-
-    const lp = requireLp(order);
-    if (callerAddress !== lp.stellarAddress) {
-      throw new ForbiddenException('only the assigned LP may upload payment proof for this order');
     }
 
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
@@ -127,6 +143,7 @@ export class OrderProofService {
   async getProofFile(
     orderId: string,
     callerAddress: string,
+    role?: string,
   ): Promise<{ key: string; contentType: string; ext: string }> {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
     if (!order) throw new NotFoundException('order not found');
@@ -134,7 +151,9 @@ export class OrderProofService {
     const isUser = order.userAddress === callerAddress;
     const isApprovedLp = order.lp?.stellarAddress === callerAddress && order.lp.status === 'APPROVED';
     const isAdmin = this.cfg.adminAddresses.includes(callerAddress);
-    if (!isUser && !isApprovedLp && !isAdmin) {
+    if (role === 'resolver') {
+      await this.admitResolver(order, callerAddress, 'payment proof');
+    } else if (!isUser && !isApprovedLp && !isAdmin) {
       throw new ForbiddenException('not authorized to view this order’s payment proof');
     }
 
@@ -148,6 +167,7 @@ export class OrderProofService {
   async getDisputeEvidenceFile(
     orderId: string,
     callerAddress: string,
+    role?: string,
   ): Promise<{ key: string; contentType: string; ext: string }> {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
     if (!order) throw new NotFoundException('order not found');
@@ -156,9 +176,11 @@ export class OrderProofService {
     const orderIsDisputed = order.disputeAt != null;
     const isPartyLp =
       order.lp?.stellarAddress === callerAddress &&
-      (order.lp.status === 'APPROVED' || orderIsDisputed);
+      (orderIsDisputed || !(await providerStoodDown(this.prisma, order.lp.id)));
     const isAdmin = this.cfg.adminAddresses.includes(callerAddress);
-    if (!isUser && !isPartyLp && !isAdmin) {
+    if (role === 'resolver') {
+      await this.admitResolver(order, callerAddress, 'dispute evidence');
+    } else if (!isUser && !isPartyLp && !isAdmin) {
       throw new ForbiddenException('not authorized to view this order’s dispute evidence');
     }
 

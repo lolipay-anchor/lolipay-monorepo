@@ -113,6 +113,7 @@ function windowFor(
       }
     case 'FUNDED':
       if (lpPaysFiat) {
+        if (!Number.isFinite(order.refund_opens_at)) return null
         return {
           deadline: order.refund_opens_at + 1,
           label: 'Merchant pays within',
