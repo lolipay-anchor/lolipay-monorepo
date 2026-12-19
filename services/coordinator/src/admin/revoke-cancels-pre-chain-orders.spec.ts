@@ -24,6 +24,8 @@ function matches(r: Row, where: any): boolean {
   return true;
 }
 
+const LP_ADDRESS = 'GLPADDRESSFEED';
+
 function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; to: string }) {
   const rows: Row[] = [
     row('created', 'CREATED'),
@@ -52,7 +54,7 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
         contact: 'tg:@lp',
       });
       }),
-      update: jest.fn(async ({ data }: any) => ({ id: LP_ID, ...data })),
+      update: jest.fn(async ({ data }: any) => ({ id: LP_ID, stellarAddress: LP_ADDRESS, ...data })),
     },
     order: {
       findMany: jest.fn(async ({ where }: any) => {
@@ -72,13 +74,15 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
     adminAudit: { create: jest.fn(async () => ({})) },
   };
   const atTransactionClose: Row[] = [];
+  const timeline: string[] = [];
   client.$transaction = jest.fn(async (cb: any) => {
     const out = await cb(client);
+    timeline.push('closed');
     atTransactionClose.push(...rows.map((r) => ({ ...r })));
     return out;
   });
-  const notifications = { notifyOrderStatus: jest.fn() } as any;
-  const realtime = { dropLpAssignments: jest.fn(async () => undefined) } as any;
+  const notifications = { notifyOrderStatus: jest.fn(async () => { timeline.push('notice'); }) } as any;
+  const realtime = { dropLpAssignments: jest.fn(async (_a: string) => { timeline.push('feed'); }) } as any;
   const svc = new AdminService(
     client,
     {} as any,
@@ -90,7 +94,7 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
     unfundedSignerRead(),
     realtime,
   );
-  return { svc, client, rows, atTransactionClose, notifications, order, realtime };
+  return { svc, client, rows, atTransactionClose, notifications, order, realtime, timeline };
 }
 
 const statusOf = (rows: Row[], id: string) => rows.find((r) => r.id === id)!.status;
@@ -239,7 +243,16 @@ describe('standing a provider down also closes its live assignment feed', () => 
     const { svc, realtime, atTransactionClose } = build();
     await svc.setStatus(LP_ID, status as any, 'stood down', 'GADMINTEST');
     expect(realtime.dropLpAssignments).toHaveBeenCalledTimes(1);
+    expect(realtime.dropLpAssignments).toHaveBeenCalledWith(LP_ADDRESS);
     expect(atTransactionClose).not.toHaveLength(0);
+  });
+
+  it('closes the feed after the transaction has closed and before the first notice goes out', async () => {
+    const { svc, timeline } = build();
+    await svc.setStatus(LP_ID, 'REVOKED', 'stood down', 'GADMINTEST');
+    expect(timeline.indexOf('closed')).toBeGreaterThanOrEqual(0);
+    expect(timeline.indexOf('feed')).toBeGreaterThan(timeline.indexOf('closed'));
+    expect(timeline.indexOf('notice')).toBeGreaterThan(timeline.indexOf('feed'));
   });
 
   it('does not touch the feed when the provider is approved', async () => {

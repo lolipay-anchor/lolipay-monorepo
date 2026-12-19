@@ -9,7 +9,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import { refundOpensAt } from '../order/dispute.util';
 import { PRE_CHAIN_STATUSES } from '../order/order-status.service';
@@ -34,7 +33,7 @@ import { MetricsRange } from './dto/metrics-overview-query.dto';
 import { dailyLimitBelowMinOrderMessage, CONFIG_WRITE_CONFLICT_SENTENCE } from './config-sentence';
 import { NotificationService } from '../notification/notification.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { lockProviderCapacity } from '../lp/lp-stand-down';
+import { announceCancelled, lockProviderCapacity } from '../lp/lp-stand-down';
 import { AttestorService } from '../stellar/attestor.service';
 import { TradeOnChain } from '../stellar/stellar-read.types';
 import { contractIdFor } from '../order/order.params';
@@ -126,7 +125,7 @@ export class AdminService {
     private attestor: AttestorService,
     private notifications: NotificationService,
     private accounts: AccountSignersService,
-    @Optional() private realtime?: RealtimeGateway,
+    private realtime?: RealtimeGateway,
   ) {}
 
   async list(status?: LpStatus) {
@@ -261,16 +260,6 @@ export class AdminService {
       return { updated, cancelled: reachable };
     });
 
-    for (const order of cancelled) {
-      try {
-        await this.notifications.notifyOrderStatus(order as any, 'CANCELLED');
-      } catch (err) {
-        this.log.warn(
-          `setStatus: notify failed for order ${order.id}: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    }
-
     if (standingDown) {
       try {
         await this.realtime?.dropLpAssignments(updated.stellarAddress);
@@ -280,6 +269,8 @@ export class AdminService {
         );
       }
     }
+
+    await announceCancelled(this.notifications, this.log, cancelled as any);
 
     return withReachable(updated);
   }
