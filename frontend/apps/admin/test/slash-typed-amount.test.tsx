@@ -12,6 +12,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => ({
 
 import * as api from '@lolipay/api-client'
 import { SlashAction } from '@/app/orders/page'
+import { formatUSDC } from '@/lib/money'
 import type { Order } from '@lolipay/api-client'
 
 type SlashState = Awaited<ReturnType<typeof api.getSlashState>>
@@ -102,6 +103,6 @@ it('warns and blocks Recover when the typed amount exceeds what remains after a 
   r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
   await settle()
   expect(amt()).toBe('30000000')
-  expect(screen.getByTestId('slash-over').textContent).toMatch(/10[.,]?0*\s*USDC|1\.0/)
+  expect(screen.getByTestId('slash-over').textContent).toContain(`more than the ${formatUSDC(BigInt('10000000'))} USDC that is left`)
   expect(submitBtn().disabled).toBe(true)
 })
