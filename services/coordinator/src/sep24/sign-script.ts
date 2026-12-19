@@ -27,7 +27,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   var started = false;
   function show(t, buttonOff) {
     out.textContent = t;
-    out.setAttribute('role', buttonOff ? 'alert' : 'status');
+    out.setAttribute('role', 'alert');
     go.disabled = buttonOff;
     if (buttonOff) { out.setAttribute('tabindex', '-1'); out.focus(); } else { go.focus(); }
   }
@@ -108,6 +108,8 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
 
   go.addEventListener('click', function () {
     go.disabled = true;
+    started = false;
+    out.setAttribute('role', 'status');
     say('Asking your wallet for its address…');
     ask('REQUEST_ACCESS', {}, 120000)
       .then(function (access) {

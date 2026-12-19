@@ -57,6 +57,7 @@ function run(
 
   const listeners: any[] = [];
   let pending: any = null;
+  let pendingSubmit: any = null;
   let clock = 0;
   const sandbox: any = {
     document: { getElementById: (id: string) => (id === 'out' ? out : go) },
@@ -111,7 +112,7 @@ function run(
       if (!walletAnswers) return;
       if (msg.type === 'REQUEST_CONNECTION_STATUS' && (wallet.hold || wallet.late)) { pending = msg; return; }
       if (msg.type === 'REQUEST_NETWORK_DETAILS' && wallet.netSilent) return;
-      if (msg.type === 'SUBMIT_TRANSACTION' && wallet.signReply === 'silent') return;
+      if (msg.type === 'SUBMIT_TRANSACTION' && wallet.signReply === 'silent') { pendingSubmit = msg; return; }
       if (msg.type === 'REQUEST_ACCESS' && wallet.forgeFirst) {
         for (const fn of [...listeners]) {
           fn({ source: sandbox.window, data: { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: 12345, publicKey: 'GFORGED000000000000000000000000' } });
@@ -146,7 +147,12 @@ function run(
       fn({ source: sandbox.window, data: { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: pending.messageId, isConnected: true } });
     }
   };
-  return { said, sent, attrs, focused, deliverConnection, fetched: () => fetches, click: () => clicked(), reloads: () => reloads, go, polls: () => polls };
+  const deliverSignature = () => {
+    for (const fn of [...listeners]) {
+      fn({ source: sandbox.window, data: { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: pendingSubmit.messageId, signedTransaction: 'LATE', signerAddress: ACCOUNT } });
+    }
+  };
+  return { said, sent, attrs, deliverSignature, wallet, focused, deliverConnection, fetched: () => fetches, click: () => clicked(), reloads: () => reloads, go, polls: () => polls };
 }
 
 const settle = async (h: ReturnType<typeof run>) => {
@@ -278,10 +284,10 @@ describe('running the signing script, rather than reading it', () => {
     expect(h.focused).toContain('out');
   });
 
-  it('keeps a refusal that leaves the button usable as a status and returns focus to the button', async () => {
+  it('announces a refusal that leaves the button usable as an alert and returns focus to the button', async () => {
     const h = run([{ status: 'SUCCESS' }], 'fund', true, { publicKey: 'GOTHERWALLET0000000000000000000000' });
     await settle(h);
-    expect(h.attrs.role).toBe('status');
+    expect(h.attrs.role).toBe('alert');
     expect(h.focused[h.focused.length - 1]).toBe('go');
   });
 });
@@ -427,6 +433,41 @@ describe.each(KINDS)('the %s signing script checks the wallet before it signs an
     await settle(h);
     expect(h.said[h.said.length - 1]).toBe('Varial did not answer in time, so this attempt moved no USDC. If Varial is still asking you to approve, close that request, then press the button again.');
     expect(h.go.disabled).toBe(false);
+  });
+
+  it('sends nothing to the network when the wallet signs after the page gave up waiting', async () => {
+    const h = run(ok, kind, true, { signReply: 'silent' });
+    await settle(h);
+    const before = h.fetched();
+    h.deliverSignature();
+    for (let i = 0; i < 200; i += 1) await Promise.resolve();
+    expect(h.fetched()).toBe(before);
+    expect(h.polls()).toBe(0);
+    expect(h.said[h.said.length - 1]).toMatch(/did not answer in time/);
+  });
+
+  it('does not say USDC may have moved on a press that sent nothing, after an earlier press that was turned away', async () => {
+    const wallet: Wallet = { sendStatus: 'TRY_AGAIN_LATER' };
+    const h = run(ok, kind, true, wallet);
+    await settle(h);
+    expect(h.go.disabled).toBe(false);
+    wallet.buildStatus = 500;
+    await settle(h);
+    expect(h.said[h.said.length - 1]).toMatch(/^This page could not finish this step and sent nothing/);
+    expect(h.said[h.said.length - 1]).not.toMatch(/may have moved/);
+    expect(h.go.disabled).toBe(false);
+  });
+
+  it('announces every refusal as an alert, and goes back to a status when the button is pressed again', async () => {
+    const wallet: Wallet = { publicKey: 'GOTHERWALLET0000000000000000000000' };
+    const h = run(ok, kind, true, wallet);
+    await settle(h);
+    expect(h.attrs.role).toBe('alert');
+    wallet.publicKey = undefined;
+    h.go.disabled = false;
+    const pressed = h.click();
+    expect(h.attrs.role).toBe('status');
+    await pressed;
   });
 
   it('ignores a reply that carries another message id, so a forged address cannot decide the outcome', async () => {
