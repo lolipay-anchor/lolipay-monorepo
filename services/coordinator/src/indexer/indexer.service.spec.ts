@@ -2371,21 +2371,20 @@ describe('IndexerService.applyEvent — a verdict closes the dispute round (ADR 
   });
 });
 
-describe('IndexerService.applyEvent — a dispute after a closed round gets a fresh time', () => {
+describe('IndexerService.applyEvent — a dispute after a closed round is stamped with its own event time', () => {
   const OLD = new Date('2026-09-01T00:00:00.000Z');
 
-  it('a chain dispute after a closed round stamps now, not the earlier round\'s time', async () => {
+  it('a chain dispute after a closed round stamps its own event time, not the earlier round\'s time', async () => {
     const { svc, prisma } = makeBase('RELEASED', {
       stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'DISPUTED' }) },
     });
     const seed = await prisma.order.findUnique();
     prisma.order.findUnique.mockResolvedValue({ ...seed, disputeAt: OLD, disputeBy: null, disputeClosedAt: new Date('2026-09-02T00:00:00.000Z') });
-    const before = Date.now();
+    const eventTime = '2026-09-20T01:02:03.000Z';
 
-    expect(await svc.applyEvent({ topic: [TOPIC_DISPUTED, tradeIdTopic(TRADE_ID_A)], value: nativeToScVal(null), contractId: 'CXXX' })).toBe(1);
+    expect(await svc.applyEvent({ topic: [TOPIC_DISPUTED, tradeIdTopic(TRADE_ID_A)], value: nativeToScVal(null), contractId: 'CXXX', ledgerClosedAt: eventTime })).toBe(1);
 
-    const stamped: Date = prisma.order.updateMany.mock.calls[0][0].data.disputeAt;
-    expect(stamped.getTime()).toBeGreaterThanOrEqual(before);
+    expect(prisma.order.updateMany.mock.calls[0][0].data.disputeAt).toEqual(new Date(eventTime));
   });
 
   it('a chain dispute while a filing is open stamps the event time, not the filing\'s', async () => {

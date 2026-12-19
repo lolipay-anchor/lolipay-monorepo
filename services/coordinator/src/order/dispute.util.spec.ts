@@ -129,7 +129,7 @@ describe('a latched zero is the pre-settlement sentinel, not a closed window', (
   });
 });
 
-describe('a filing closes the post-settlement window for everyone', () => {
+describe('an unsigned filing does not close the post-settlement window', () => {
   const config = { postSettleDisputeWindowSecs: 7200 };
   const settled = new Date(Date.now() - 60_000);
 

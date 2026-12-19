@@ -383,6 +383,53 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     });
   });
 
+  it('a refill race (two concurrent refill attempts) → only one wins, the loser gets 409 (write-time guard)', async () => {
+    const { svc } = makeSvc(
+      { status: 'FIAT_PAID', disputeBy: 'lp', disputeReason: null },
+      { updateManyCount: 0 },
+    );
+    await expect(
+      svc.postDispute('order-1', LP_ADDR, 'PAYMENT_NOT_RECEIVED', 'raced refill', undefined),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('the write uses the status the chain refresh produced, not the one the order had when it was loaded', async () => {
+    const { svc, prisma } = makeSvc(
+      { status: 'FUNDED' },
+      { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }) } },
+    );
+    const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'just paid', undefined);
+    const filing = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data && 'disputeBy' in c[0].data);
+    expect(filing[0].where.status).toBe('FIAT_PAID');
+    expect(result.order.dispute_note).toBe('just paid');
+  });
+
+  it('replacing a draft clears the old evidence pointer in the write itself', async () => {
+    const { svc, prisma } = makeSvc({
+      status: 'FIAT_PAID',
+      disputeBy: 'lp',
+      disputeReason: 'FAKE_PROOF',
+      disputeNote: 'p',
+      disputeEvidenceUrl: 'evidence/order-1-lp.jpg',
+    });
+    await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'mine', undefined);
+    expect(prisma.order.updateMany.mock.calls[0][0].data.disputeEvidenceUrl).toBeNull();
+  });
+
+  it('a user filing that lands between the provider read and the provider write is not overwritten', async () => {
+    const { svc, prisma } = makeSvc({ status: 'FIAT_PAID' });
+    prisma.$transaction.mockImplementationOnce(async (fn: any) => {
+      await prisma.order.update({ where: { id: 'order-1' }, data: { disputeBy: 'user', disputeNote: 'user text' } });
+      return fn(prisma);
+    });
+    await expect(
+      svc.postDispute('order-1', LP_ADDR, 'FAKE_PROOF', 'provider text', undefined),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const stored = await prisma.order.findUnique({ where: { id: 'order-1' } });
+    expect(stored.disputeNote).toBe('user text');
+    expect(stored.disputeBy).toBe('user');
+  });
+
   it('the row turns DISPUTED between the read and the write: 409 and the filing is untouched', async () => {
     const { svc, prisma } = makeSvc({ status: 'FIAT_PAID' });
     prisma.order.updateMany.mockImplementationOnce(({ where }: any) => {
