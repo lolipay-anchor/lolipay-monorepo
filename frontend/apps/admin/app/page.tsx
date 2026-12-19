@@ -403,11 +403,11 @@ function LpList() {
         </p>
       )}
 
-      {!isLoading && !error && lps && lps.length === 0 && (
+      {!isLoading && lps && lps.length === 0 && (
         <p className="text-lp-muted text-sm text-center py-8">No LPs found.</p>
       )}
 
-      {!isLoading && !error && lps && lps.length > 0 && (
+      {!isLoading && lps && lps.length > 0 && (
         <ul className="space-y-3">
           {lps.map((lp) => (
             <li key={lp.id}>
