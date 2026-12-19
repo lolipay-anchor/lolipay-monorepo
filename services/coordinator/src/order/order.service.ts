@@ -73,6 +73,7 @@ export function validatePaymentDestination(raw: unknown): string {
 }
 
 const FUNDED_OR_LATER = ['FUNDED', 'FIAT_PAID', 'RELEASED', 'REFUNDED', 'DISPUTED'];
+const OPEN_STATUSES = [...PRE_CHAIN_STATUSES, 'FUNDED', 'FIAT_PAID', 'DISPUTED'];
 
 export interface CreateTradeParams {
   trade_id: string;
@@ -384,7 +385,9 @@ export class OrderService {
     }
 
     if (currentOrder.lpId && currentOrder.lp) {
-      serialized.lp_reputation = await this.getLpReputation(currentOrder.lpId, currentOrder.lp);
+      const reputation = await this.getLpReputation(currentOrder.lpId, currentOrder.lp);
+      if (!OPEN_STATUSES.includes(currentOrder.status)) delete reputation.here_now;
+      serialized.lp_reputation = reputation;
     }
 
     return serialized;
