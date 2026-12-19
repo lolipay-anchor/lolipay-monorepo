@@ -33,6 +33,11 @@ const FILE_NOT_STORED = 'Your side was not saved, because your file could not be
 const EMPTY_TEXT = 'Your text is empty, so nothing was saved. Write your side, then press "Send my side" again.';
 const TOO_LONG = 'Your text is longer than 500 characters, so nothing was saved. Shorten it, then press "Send my side" again.';
 const HIDDEN_CHAR = 'Your text contains a hidden character that we cannot accept, so nothing was saved. Type your text again instead of pasting it, then press "Send my side" again.';
+const ANOTHER_ROUND =
+  'Your side was not saved, because the record of this dispute changed while you were sending it and there may be a new dispute now. Copy your text, reload the page, and if it still shows a form for your side, send the text again only if it still fits.';
+const ALREADY_SAVED = (id: string) =>
+  `Your side of this dispute is already saved and cannot be changed. If something is missing, write to support@lolipay.app and name case ${caseOf(id)}.`;
+const NO_LONGER = 'This order is no longer in dispute, so your text was not saved. Reload the page to see its status.';
 const HOLDER = (id: string) =>
   `You cannot open a dispute on this order, because it was settled with the USDC going to your wallet. A dispute would bring you nothing more. If the other side opens one, you get a notice and can add your side in writing. If something else is wrong, write to support@lolipay.app and name case ${caseOf(id)}.`;
 
@@ -276,7 +281,8 @@ describe('dispute statements on the real database (build paper, file B)', () => 
     });
   }
 
-  function failStatementWrites(): () => void {
+  function failStatementWrites(): { restore: () => void; hits: () => number } {
+    let hits = 0;
     const isStatement = (a: any) => !!a?.data && Object.keys(a.data).some((k) => /Statement/.test(k));
     const writes = ['update', 'updateMany', 'updateManyAndReturn'];
     const wrapOrder = (order: any) =>
@@ -286,7 +292,10 @@ describe('dispute statements on the real database (build paper, file B)', () => 
           if (typeof v !== 'function') return v;
           if (writes.includes(String(k))) {
             return (a: any) => {
-              if (isStatement(a)) throw new Error('db down');
+              if (isStatement(a)) {
+                hits += 1;
+                throw new Error('db down');
+              }
               return v.call(t, a);
             };
           }
@@ -316,7 +325,10 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         const orig = (prisma.order as any)[name].bind(prisma.order);
         spies.push(
           jest.spyOn(prisma.order as any, name).mockImplementation(((a: any) => {
-            if (isStatement(a)) throw new Error('db down');
+            if (isStatement(a)) {
+              hits += 1;
+              throw new Error('db down');
+            }
             return orig(a);
           }) as any),
         );
@@ -324,7 +336,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         continue;
       }
     }
-    return () => spies.forEach((s) => s.mockRestore());
+    return { restore: () => spies.forEach((s) => s.mockRestore()), hits: () => hits };
   }
 
   async function lateVerdictUntilDispute2(o: any) {
@@ -336,7 +348,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
     expect(await indexer.applyEvent(settledEv(o, 'released', 1, RELEASED_AT))).toBe(1);
     expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 2, T1))).toBe(1);
     stellar.getTradeStatusStrict.mockResolvedValue({ ...disputedChain(T2), liabilityEstablished: false, slashDeadline: 0n, postSettleDeadline: BigInt(sec(RELEASED_AT) + 3600) });
-    await indexer.applyEvent(verdictEv(o, true, true, 3, V1));
+    expect(await indexer.applyEvent(verdictEv(o, true, true, 3, V1))).toBe(1);
   }
 
   describe.each([['both', true, true], ['provider only', false, true], ['user only', true, false]] as const)(
@@ -408,6 +420,16 @@ describe('dispute statements on the real database (build paper, file B)', () => 
       if (code === 503) expect(res.body.message).toBe(UNCONFIRMED(o.id));
     });
 
+    it('a strict read that finds no trade is answered 503 with the exact text, like an unreadable chain', async () => {
+      const o = await seedDisputed();
+      stellar.getTradeStatus.mockResolvedValue(null);
+      stellar.getTradeStatusStrict.mockResolvedValue(null);
+      const res = await send(lpKp, o.id, 'provider words');
+      expect(res.status).toBe(503);
+      expect(res.body.message).toBe(UNCONFIRMED(o.id));
+      expect((await slots(o.id)).lp).toBeNull();
+    });
+
     it('a chain answer without its dispute time is refused with 503 and the exact text', async () => {
       const o = await seedDisputed();
       setChain({ status: 'DISPUTED', settledAt: 0 });
@@ -436,6 +458,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         spy.mockRestore();
       }
       expect(res.status).toBe(409);
+      expect(res.body.message).toBe(ANOTHER_ROUND);
       expect(await row(o.id)).toMatchObject({ status: 'DISPUTED' });
       expect((await row(o.id)).disputeAt?.toISOString()).toBe(T2);
       expect(await slots(o.id)).toEqual(EMPTY_SLOTS);
@@ -449,6 +472,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         stellar.getTradeStatusStrict.mockResolvedValue(disputedChain(T1));
         await status.refreshOrderStatus(o.id, await rowWithLp(o.id));
         expect(await row(o.id)).toMatchObject({ status: 'DISPUTED', disputeAt: null });
+        expect(await prisma.notification.count({ where: { orderId: o.id, event: { startsWith: 'DISPUTED:' } } })).toBe(0);
         return o;
       }
 
@@ -467,6 +491,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
           spy.mockRestore();
         }
         expect(res.status).toBe(409);
+        expect(res.body.message).toBe(ANOTHER_ROUND);
         expect((await row(o.id)).disputeAt?.toISOString()).toBe(T2);
         expect(await slots(o.id)).toEqual(EMPTY_SLOTS);
         expect(await keys()).toEqual(before);
@@ -476,6 +501,35 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         const o = await pageFirst();
         await send(lpKp, o.id, 'provider words', true).expect(200);
         expect((await slots(o.id)).lp).toBe('provider words');
+        const saved = await slots(o.id);
+        setChain(settledChain('RELEASED', V1));
+        expect(await indexer.applyEvent(verdictEv(o, true, false, 1, V1))).toBe(1);
+        expect(await slots(o.id)).toEqual(EMPTY_SLOTS);
+        const closed = await audits(o.id);
+        expect(closed).toHaveLength(1);
+        expect(closed[0].before).toMatchObject({ disputeLpStatement: 'provider words', disputeLpStatementFile: saved.lpFile });
+      });
+
+      it('the event of the same dispute fills the time in between: 409 with the new text, empty slot, file removed, and the next send works', async () => {
+        const o = await pageFirst();
+        setChain(disputedChain(T1));
+        const before = await keys();
+        const spy = injectAtStore(async () => {
+          await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 1, T1));
+        });
+        let res: any;
+        try {
+          res = await send(lpKp, o.id, 'provider words', true);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(res.status).toBe(409);
+        expect(res.body.message).toBe(ANOTHER_ROUND);
+        expect((await row(o.id)).disputeAt?.toISOString()).toBe(T1);
+        expect(await slots(o.id)).toEqual(EMPTY_SLOTS);
+        expect(await keys()).toEqual(before);
+        await send(lpKp, o.id, 'provider words again').expect(200);
+        expect((await slots(o.id)).lp).toBe('provider words again');
       });
     });
 
@@ -495,6 +549,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         spy.mockRestore();
       }
       expect(res.status).toBe(409);
+      expect(res.body.message).toBe(NO_LONGER);
       expect((await row(o.id)).status).toBe('RELEASED');
       expect(await slots(o.id)).toEqual(EMPTY_SLOTS);
       expect(await keys()).toEqual(before);
@@ -505,13 +560,14 @@ describe('dispute statements on the real database (build paper, file B)', () => 
     const o = await seedDisputed();
     setChain(disputedChain(T1));
     const before = await keys();
-    const restore = failStatementWrites();
+    const failing = failStatementWrites();
     let res: any;
     try {
       res = await send(lpKp, o.id, 'provider words', true);
     } finally {
-      restore();
+      failing.restore();
     }
+    expect(failing.hits()).toBeGreaterThan(0);
     expect(res.status).toBeGreaterThanOrEqual(500);
     expect(await slots(o.id)).toEqual(EMPTY_SLOTS);
     const after = await keys();
@@ -630,6 +686,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
 
     it.each([
       ['501 letters', 'a'.repeat(501), TOO_LONG],
+      ['an empty text', '', EMPTY_TEXT],
       ['only spaces', '   ', EMPTY_TEXT],
       ['a control character', 'bad\u0007text', HIDDEN_CHAR],
     ])('%s: 400 with exactly its one sentence, and a file sent with it is not stored', async (_l, text, sentence) => {
@@ -663,7 +720,9 @@ describe('dispute statements on the real database (build paper, file B)', () => 
     it('a chain that does not say DISPUTED gives 409; an unreadable chain gives 503 with the exact text', async () => {
       const o = await seedDisputed();
       setChain(settledChain('RELEASED', V1));
-      await send(lpKp, o.id, 'late').expect(409);
+      const stale = await send(lpKp, o.id, 'late');
+      expect(stale.status).toBe(409);
+      expect(stale.body.message).toBe(NO_LONGER);
       stellar.getTradeStatusStrict.mockRejectedValue(new Error('rpc down'));
       stellar.getTradeStatus.mockRejectedValue(new Error('rpc down'));
       const res = await send(lpKp, o.id, 'late');
@@ -686,12 +745,14 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         expect(calls).toBe(0);
       }
       expect(res.status).toBe(409);
+      expect(res.body.message).toBe(ALREADY_SAVED(o.id));
       expect((await slots(o.id)).lp).toBe('first');
     });
 
     it('two sends at once save exactly one', async () => {
       const o = await seedDisputed();
       setChain(disputedChain(T1));
+      const keysBefore = await keys();
       const orig = storage.putObject.bind(storage);
       let arrived = 0;
       let release: () => void = () => undefined;
@@ -715,6 +776,8 @@ describe('dispute statements on the real database (build paper, file B)', () => 
       const saved = await slots(o.id);
       expect(['first', 'second']).toContain(saved.lp);
       expect(saved.lpFile).not.toBeNull();
+      expect(results.find((r) => r.status === 409).body.message).toBe(ALREADY_SAVED(o.id));
+      expect((await keys()).filter((k) => !keysBefore.includes(k))).toEqual([saved.lpFile]);
     });
 
     it('the other party and the resolver read text and file; after the close the file gives 404', async () => {
@@ -735,6 +798,26 @@ describe('dispute statements on the real database (build paper, file B)', () => 
       await get(userKp, `/orders/${o.id}/dispute-evidence?statement=lp`).expect(404);
       await get(resolverKp, `/orders/${o.id}/dispute-evidence?statement=lp`).expect(404);
     });
+
+    it('the same the other way round: the provider and the resolver read the user\u2019s text and file, a stranger reads neither, and the close ends it', async () => {
+      const o = await seedDisputed();
+      setChain(disputedChain(T1));
+      await send(userKp, o.id, 'user words', true).expect(200);
+      const mine = await slots(o.id);
+      const asLp = await get(lpKp, `/orders/${o.id}`).expect(200);
+      expect(asLp.body.dispute_user_statement).toBe('user words');
+      expect(asLp.body.dispute_user_statement_file).toBe(mine.userFile);
+      expect((await resolverRow(o.id)).dispute_user_statement).toBe('user words');
+      await get(lpKp, `/orders/${o.id}/dispute-evidence?statement=user`).expect(200);
+      await get(resolverKp, `/orders/${o.id}/dispute-evidence?statement=user`).expect(200);
+      await get(strangerKp, `/orders/${o.id}/dispute-evidence?statement=user`).expect(403);
+      await get(strangerKp, `/orders/${o.id}/dispute-evidence?statement=lp`).expect(403);
+
+      setChain(settledChain('RELEASED', V1));
+      expect(await indexer.applyEvent(verdictEv(o, true, false, 1, V1))).toBe(1);
+      await get(lpKp, `/orders/${o.id}/dispute-evidence?statement=user`).expect(404);
+      await get(resolverKp, `/orders/${o.id}/dispute-evidence?statement=user`).expect(404);
+    });
   });
 
   describe('B11 the holder of the USDC cannot open a dispute, on both routes', () => {
@@ -748,7 +831,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
     it.each(cases)('%s', async (_l, flow, settled, holder) => {
       const holderKp = holder === 'user' ? userKp : lpKp;
       const otherKp = holder === 'user' ? lpKp : userKp;
-      const base = { flow, status: settled, settledStatus: settled, settledAt: new Date(iso(5)), resolution: null };
+      const base = { flow, status: settled, settledStatus: settled, settledAt: new Date(iso(5)), resolution: null, postSettleDeadline: BigInt(sec(iso(5)) + 3600) };
       const held = await seedOrder(holder === 'lp' ? { ...base, disputeBy: 'user', disputeReason: 'OTHER', disputeNote: 'user wrote first' } : base);
 
       const post = await request(app.getHttpServer()).post(`/orders/${held.id}/dispute`).set(as(holderKp)).send({ reason: 'OTHER', note: 'let me in' });
@@ -776,7 +859,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
     const onChain = sec(iso(-60));
     setChain(settledChain('RELEASED', iso(5), { slashDeadline: BigInt(onChain) }));
     const served = await get(userKp, `/orders/${o.id}`).expect(200);
-    expect(Number(served.body.slash_deadline)).toBe(onChain);
+    expect(served.body.slash_deadline).toBe(onChain);
     stellar.getTradeStatusStrict.mockRejectedValue(new Error('rpc down'));
     stellar.getTradeStatus.mockRejectedValue(new Error('rpc down'));
     const unreadable = await get(userKp, `/orders/${o.id}`).expect(200);
