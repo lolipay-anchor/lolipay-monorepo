@@ -9,6 +9,7 @@ const OPTED_IN: Array<[string, string, number, string]> = [
   ['order/order.service.ts', "new ServiceUnavailableException('the matched provider is no longer available')", 1, 'NO_PROVIDER_SENTENCE'],
   ['order/order.service.ts', 'new BadRequestException(sentence)', 1, 'sentence'],
   ['kyc/sep12.service.ts', "new ForbiddenException('this identity was refused and cannot be resubmitted here')", 2, 'IDENTITY_REFUSED_SENTENCE'],
+  ['kyc/didit-kyc-provider.ts', 'new HttpException(TOO_MANY_SESSIONS_SENTENCE, HttpStatus.TOO_MANY_REQUESTS)', 1, 'TOO_MANY_SESSIONS_SENTENCE'],
   ['sep24/sep24.service.ts', "new ServiceUnavailableException('this deposit has no provider on file to notify of the claim right now')", 1, 'CLAIM_HAS_NO_PROVIDER_TO_NOTIFY_SENTENCE'],
 ];
 

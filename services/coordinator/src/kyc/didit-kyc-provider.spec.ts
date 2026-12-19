@@ -1,4 +1,5 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { interactiveSentenceOf } from '../sep24/interactive-sentence';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { customerTag } from './didit-signature';
 import { DIDIT_SESSION_URL, DIDIT_WORKFLOWS_URL, DiditKycProvider, TOO_MANY_SESSIONS_SENTENCE } from './didit-kyc-provider';
@@ -163,6 +164,13 @@ describe('opening a verification a customer can actually complete', () => {
     expect(fetcher).toHaveBeenCalledTimes(6);
     expect(refusals.state().overBudget).toBe(0);
     expect(refusals.state().providerFailures).toBe(0);
+  });
+
+  it('carries the sentence for the popup, so the page does not blame the internet connection', async () => {
+    const { p } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) await p.start(REF, fields);
+    const refused = await p.start(REF, fields).catch((e) => e);
+    expect(interactiveSentenceOf(refused)).toBe(TOO_MANY_SESSIONS_SENTENCE);
   });
 
   it('does not count a session the provider failed to open toward the five', async () => {

@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
+import { withInteractiveSentence } from '../sep24/interactive-sentence';
 import { accountOf } from '../sep10/account-signers.service';
 import { customerTag, customerTagKey } from './didit-signature';
 import { KycDecision, KycProvider } from './kyc-provider';
@@ -127,7 +128,10 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     const account = accountKey(customerRef);
     const cutoff = Date.now() - 86_400_000;
     if (this.started.filter((s) => s.account === account && s.at > cutoff).length >= SESSIONS_PER_ACCOUNT_PER_DAY) {
-      throw new HttpException(TOO_MANY_SESSIONS_SENTENCE, HttpStatus.TOO_MANY_REQUESTS);
+      throw withInteractiveSentence(
+        new HttpException(TOO_MANY_SESSIONS_SENTENCE, HttpStatus.TOO_MANY_REQUESTS),
+        TOO_MANY_SESSIONS_SENTENCE,
+      );
     }
 
     if (!this.overBudget()) this.refusals.spendResumed();
