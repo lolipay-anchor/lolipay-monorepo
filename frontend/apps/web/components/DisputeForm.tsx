@@ -48,7 +48,9 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUncon
   const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn)
 
   const keepRef = React.useRef(false)
-  keepRef.current = isUnconfirmed
+  React.useEffect(() => {
+    keepRef.current = isUnconfirmed
+  }, [isUnconfirmed])
 
   React.useEffect(() => {
     if (open && !keepRef.current) {

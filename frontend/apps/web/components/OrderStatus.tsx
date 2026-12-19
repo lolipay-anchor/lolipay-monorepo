@@ -167,11 +167,6 @@ export function OrderStatus({ id, submitFn }: Props) {
     },
   })
 
-  const orderStatus = order?.status
-  React.useEffect(() => {
-    if (orderStatus === 'DISPUTED') setDisputeOpen(false)
-  }, [orderStatus])
-
   const cd = order ? activeCountdown(order) : null
   const payDeadlineMs = order ? order.pay_deadline * 1000 : null
   const refundOpensAtMs = order ? (order.refund_opens_at + 1) * 1000 : null
@@ -699,7 +694,7 @@ export function OrderStatus({ id, submitFn }: Props) {
       <DisputeForm
         orderId={order.id}
         flow={order.flow}
-        open={disputeOpen}
+        open={disputeOpen && order.status !== 'DISPUTED'}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
           setDisputeOpen(false)
