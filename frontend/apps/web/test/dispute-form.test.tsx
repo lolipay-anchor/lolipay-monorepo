@@ -26,7 +26,7 @@ const { DisputeForm } = await import('@/components/DisputeForm')
 
 describe('DisputeForm', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
     mockPostDispute.mockResolvedValue({
       order: { id: 'ord-d1', status: 'FIAT_PAID', dispute_by: 'user' },
       dispute_tx: { xdr: 'AAAADISPUTE==', networkPassphrase: 'Test SDF Network ; September 2015' },
@@ -221,5 +221,156 @@ describe('DisputeForm', () => {
 
     expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('')
     expect(screen.getByTestId('dispute-reason-OTHER')).toHaveAttribute('aria-pressed', 'false')
+  })
+  describe('evidence file', () => {
+    const LIMIT_TEXT =
+      'You have already sent a file 10 times for this dispute, which is the limit, so nothing was sent now. Remove the file and submit your text without it.'
+
+    function setup(submitFn: (xdr: string, pass: string) => Promise<unknown> = vi.fn(async () => ({ status: 'PENDING' }))) {
+      const onSubmitted = vi.fn()
+      render(
+        <TestProviders>
+          <DisputeForm
+            orderId="ord-d1"
+            flow="TOP_UP"
+            open
+            onClose={vi.fn()}
+            onSubmitted={onSubmitted}
+            submitFn={submitFn}
+          />
+        </TestProviders>,
+      )
+      fireEvent.click(screen.getByTestId('dispute-reason-USDC_NOT_RELEASED'))
+      fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'It never arrived' } })
+      return { onSubmitted }
+    }
+
+    function choose(file: File) {
+      fireEvent.change(screen.getByTestId('dispute-evidence'), { target: { files: [file] } })
+    }
+
+    const png = () => new File(['bytes'], 'proof.png', { type: 'image/png' })
+
+    it('shows Remove file only while a file is chosen', () => {
+      setup()
+      expect(screen.queryByRole('button', { name: /remove file/i })).toBeNull()
+      choose(png())
+      expect(screen.getByRole('button', { name: /remove file/i })).toBeTruthy()
+    })
+
+    it('Remove file clears only the file, keeps reason and text, focuses the file input, and is at least 44px high', () => {
+      setup()
+      choose(png())
+      const remove = screen.getByRole('button', { name: /remove file/i })
+      expect(remove.className).toMatch(/min-h-\[44px\]/)
+      fireEvent.click(remove)
+
+      expect(screen.queryByText('Attached: proof.png')).toBeNull()
+      expect(screen.queryByRole('button', { name: /remove file/i })).toBeNull()
+      expect(screen.getByTestId('dispute-reason-USDC_NOT_RELEASED')).toHaveAttribute('aria-pressed', 'true')
+      expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('It never arrived')
+      expect(document.activeElement).toBe(screen.getByTestId('dispute-evidence'))
+    })
+
+    it('the same file can be chosen again after removing it', () => {
+      setup()
+      const f = png()
+      choose(f)
+      fireEvent.click(screen.getByRole('button', { name: /remove file/i }))
+      choose(f)
+      expect(screen.getByText('Attached: proof.png')).toBeTruthy()
+    })
+
+    it('submitting after Remove file sends no evidence', async () => {
+      const { onSubmitted } = setup()
+      choose(png())
+      fireEvent.click(screen.getByRole('button', { name: /remove file/i }))
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+      expect(mockUploadDisputeEvidence).not.toHaveBeenCalled()
+      expect(mockPostDispute).toHaveBeenCalledWith(expect.anything(), 'ord-d1', expect.objectContaining({ evidenceUrl: undefined }))
+    })
+
+    it('Remove file is disabled while submitting', async () => {
+      mockUploadDisputeEvidence.mockReturnValue(new Promise(() => {}))
+      setup()
+      choose(png())
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.getByRole('button', { name: /remove file/i })).toBeDisabled())
+    })
+
+    it('a retry after a failed submit sends the already uploaded path instead of uploading again', async () => {
+      mockUploadDisputeEvidence.mockResolvedValue({ evidence_url: 'evidence/one.png' })
+      const submitFn = vi.fn().mockRejectedValueOnce(new Error('wallet cancelled')).mockResolvedValue({ status: 'PENDING' })
+      const { onSubmitted } = setup(submitFn)
+      choose(png())
+
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.getByText(/wallet cancelled/)).toBeTruthy())
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+
+      expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(1)
+      expect(mockPostDispute).toHaveBeenCalledTimes(2)
+      expect(mockPostDispute).toHaveBeenLastCalledWith(expect.anything(), 'ord-d1', expect.objectContaining({ evidenceUrl: 'evidence/one.png' }))
+    })
+
+    it('a newly chosen file with the same name is uploaded', async () => {
+      mockUploadDisputeEvidence
+        .mockResolvedValueOnce({ evidence_url: 'evidence/one.png' })
+        .mockResolvedValueOnce({ evidence_url: 'evidence/two.png' })
+      const submitFn = vi.fn().mockRejectedValueOnce(new Error('wallet cancelled')).mockResolvedValue({ status: 'PENDING' })
+      const { onSubmitted } = setup(submitFn)
+      choose(png())
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.getByText(/wallet cancelled/)).toBeTruthy())
+
+      choose(png())
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+
+      expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(2)
+      expect(mockPostDispute).toHaveBeenLastCalledWith(expect.anything(), 'ord-d1', expect.objectContaining({ evidenceUrl: 'evidence/two.png' }))
+    })
+
+    it('forgets a reused path the server refused, so the next try uploads', async () => {
+      mockUploadDisputeEvidence
+        .mockResolvedValueOnce({ evidence_url: 'evidence/one.png' })
+        .mockResolvedValueOnce({ evidence_url: 'evidence/two.png' })
+      mockPostDispute
+        .mockRejectedValueOnce(new Error('wallet step failed'))
+        .mockRejectedValueOnce(new Error('evidence not found'))
+        .mockResolvedValue({
+          order: { id: 'ord-d1', status: 'FIAT_PAID', dispute_by: 'user' },
+          dispute_tx: { xdr: 'AAAADISPUTE==', networkPassphrase: 'Test SDF Network ; September 2015' },
+        })
+      const { onSubmitted } = setup()
+      choose(png())
+
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.getByText(/wallet step failed/)).toBeTruthy())
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.getByText(/evidence not found/)).toBeTruthy())
+      expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(1)
+
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+      expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(2)
+      expect(mockPostDispute).toHaveBeenLastCalledWith(expect.anything(), 'ord-d1', expect.objectContaining({ evidenceUrl: 'evidence/two.png' }))
+    })
+
+    it('shows the 409 text as it is and keeps reason, text and file', async () => {
+      mockUploadDisputeEvidence.mockRejectedValue(new Error(LIMIT_TEXT))
+      const { onSubmitted } = setup()
+      choose(png())
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+
+      await waitFor(() => expect(screen.getByText(LIMIT_TEXT)).toBeTruthy())
+      expect(onSubmitted).not.toHaveBeenCalled()
+      expect(mockPostDispute).not.toHaveBeenCalled()
+      expect(screen.getByText('Attached: proof.png')).toBeTruthy()
+      expect(screen.getByTestId('dispute-reason-USDC_NOT_RELEASED')).toHaveAttribute('aria-pressed', 'true')
+      expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('It never arrived')
+    })
   })
 })

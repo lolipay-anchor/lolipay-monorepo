@@ -1,5 +1,6 @@
 'use client'
 
+import * as React from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { postDispute, uploadDisputeEvidence } from '@lolipay/api-client'
 import type { DisputeReason } from '@lolipay/api-client'
@@ -20,18 +21,39 @@ export interface DisputeInput {
 export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
   const wallet = useWallet()
 
-  const { mutateAsync, isPending, error, reset } = useMutation({
+  const uploaded = React.useRef<{ file: File; evidenceUrl: string } | null>(null)
+
+  const { mutateAsync, isPending, error, reset: resetMutation } = useMutation({
     mutationFn: async ({ orderId, reason, note, file }: DisputeInput) => {
       let evidenceUrl: string | undefined
+      let reused = false
       if (file) {
-        const { evidence_url } = await uploadDisputeEvidence(client, orderId, file)
-        evidenceUrl = evidence_url
+        if (uploaded.current?.file === file) {
+          evidenceUrl = uploaded.current.evidenceUrl
+          reused = true
+        } else {
+          const { evidence_url } = await uploadDisputeEvidence(client, orderId, file)
+          uploaded.current = { file, evidenceUrl: evidence_url }
+          evidenceUrl = evidence_url
+        }
       }
-      const { dispute_tx } = await postDispute(client, orderId, { reason, note, evidenceUrl })
+      let dispute
+      try {
+        dispute = await postDispute(client, orderId, { reason, note, evidenceUrl })
+      } catch (e) {
+        if (reused) uploaded.current = null
+        throw e
+      }
+      const { dispute_tx } = dispute
       const signedXdr = await wallet.signTransaction(dispute_tx.xdr, dispute_tx.networkPassphrase)
       return submitFn(signedXdr, dispute_tx.networkPassphrase)
     },
   })
+
+  const reset = React.useCallback(() => {
+    uploaded.current = null
+    resetMutation()
+  }, [resetMutation])
 
   return {
     submit: mutateAsync,
