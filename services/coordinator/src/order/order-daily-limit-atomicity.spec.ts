@@ -53,6 +53,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     providerStillMatchable?: boolean;
     kycRequireAml?: boolean;
     activeMethodIds?: string[];
+    methodNowReads?: { details: string; rail: string };
   } = {}) {
     const quote = makeQuote(opts.quoteOverrides);
     const limitBase = opts.limitBase ?? 1_000_000_000n;
@@ -79,6 +80,11 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
       count: jest.fn(async ({ where }: any) => {
         if (opts.providerStillMatchable === false) return 0;
         const wanted = where?.paymentMethods?.some?.id;
+        const some = where?.paymentMethods?.some;
+        if (opts.methodNowReads && some) {
+          const row: Record<string, unknown> = { id: 'pm1', active: true, ...opts.methodNowReads };
+          return Object.entries(some).every(([k, v]) => row[k] === v) ? 1 : 0;
+        }
         if (opts.activeMethodIds && wanted !== undefined) return opts.activeMethodIds.includes(wanted) ? 1 : 0;
         return 1;
       }),
@@ -185,9 +191,29 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
       'the matched provider is no longer available',
     );
     expect(txLp.count).toHaveBeenCalledWith({
-      where: expect.objectContaining({ id: 'lp1', paymentMethods: { some: { id: 'pm1', active: true } } }),
+      where: expect.objectContaining({
+        id: 'lp1',
+        paymentMethods: { some: { id: 'pm1', active: true, details: 'BCA 123', rail: 'BANK' } },
+      }),
     });
     expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the provider changed the account details of the picked method between the match and the write', async () => {
+    const { svc, txQuote, txOrder } = makeSvc({ methodNowReads: { details: 'BCA 999', rail: 'BANK' } });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
+    expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the picked method now sits on another rail', async () => {
+    const { svc, txOrder } = makeSvc({ methodNowReads: { details: 'BCA 123', rail: 'QRIS' } });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
     expect(txOrder.create).not.toHaveBeenCalled();
   });
 

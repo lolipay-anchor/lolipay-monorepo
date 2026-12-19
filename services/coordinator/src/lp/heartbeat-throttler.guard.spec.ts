@@ -1,8 +1,13 @@
 import 'reflect-metadata';
+import * as net from 'net';
+import { Controller, Post, HttpCode, Module, Global } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { configureHttp } from '../http-setup';
+import { Keypair } from '@stellar/stellar-sdk';
 import { Test } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { ThrottlerModule, ThrottlerStorageService } from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule, ThrottlerStorageService } from '@nestjs/throttler';
 import { AppConfigService } from '../config/app-config.service';
 import { ExecutionContext } from '@nestjs/common';
 import { RATE_LIMIT_POLICY } from '../app.module';
@@ -13,10 +18,10 @@ import { HeartbeatThrottlerGuard } from './heartbeat-throttler.guard';
 const LP = `G${'A'.repeat(55)}`;
 const OTHER = `G${'B'.repeat(55)}`;
 const IP = '203.0.113.9';
-const cfg = { jwtSecret: 's'.repeat(40), jwtIssuer: 'https://lolipay.app', jwtAudience: 'lolipay-app', jwtTtl: 600 } as any;
-const sign = (sub: string, secret = cfg.jwtSecret, audience = cfg.jwtAudience) =>
+const cfg = { jwtSecret: 's'.repeat(40), jwtIssuer: 'https://lolipay.app', jwtAudience: 'lolipay-app', jwtTtl: 600, corsOrigins: [] } as any;
+const sign = (sub: string, secret = cfg.jwtSecret, audience = cfg.jwtAudience, cls = 'session') =>
   new JwtService({ secret }).sign(
-    { sub, cls: 'session' },
+    { sub, cls },
     { ...jwtSignOptions(cfg), audience, algorithm: 'HS256' },
   );
 
@@ -27,13 +32,13 @@ async function makeGuard() {
   return guard;
 }
 
-function ctx(method: string, url: string, authorization?: string, handler = 'heartbeat'): ExecutionContext {
+function ctx(method: string, url: string, authorization?: string, handler = 'heartbeat', routePath?: string, ip = IP): ExecutionContext {
   const headers: Record<string, string> = authorization ? { authorization } : {};
   return {
     getHandler: () => (LpController.prototype as any)[handler],
     getClass: () => LpController,
     switchToHttp: () => ({
-      getRequest: () => ({ ip: IP, method, originalUrl: url, headers }),
+      getRequest: () => ({ ip, method, originalUrl: url, headers, route: { path: routePath ?? url.split(/[?#]/)[0] } }),
       getResponse: () => ({ header: () => undefined }),
     }),
   } as unknown as ExecutionContext;
@@ -55,6 +60,7 @@ describe('the heartbeat is counted by wallet when the token verifies, by address
     ['signed with another secret', `Bearer ${sign(LP, 'x'.repeat(40))}`],
     ['subject that is not an address', `Bearer ${sign('not-an-address')}`],
     ['expired', `Bearer ${new JwtService({ secret: cfg.jwtSecret }).sign({ sub: LP, cls: 'session' }, { issuer: jwtSignOptions(cfg).issuer, audience: cfg.jwtAudience, expiresIn: -10 })}`],
+    ['a SEP-10 token for the provider account', `Bearer ${sign(LP, cfg.jwtSecret, cfg.jwtAudience, 'sep10')}`],
     ['wrong audience', `Bearer ${sign(LP, cfg.jwtSecret, 'other')}`],
   ])('%s falls back to the address', async (_l, auth) => {
     const g = await makeGuard();
@@ -67,6 +73,26 @@ describe('the heartbeat is counted by wallet when the token verifies, by address
     expect(await trackerOf(g, ctx('POST', '/lp/availability', auth))).toBe(IP);
     expect(await trackerOf(g, ctx('GET', '/lp/heartbeat', auth))).toBe(IP);
     expect(await trackerOf(g, ctx('POST', '/orders', auth))).toBe(IP);
+  });
+
+  it('a request routed to another handler is counted by address even if its text mentions the heartbeat path', async () => {
+    const g = await makeGuard();
+    const auth = `Bearer ${sign(LP)}`;
+    expect(await trackerOf(g, ctx('POST', '/orders#/lp/heartbeat', auth, 'heartbeat', '/orders'))).toBe(IP);
+  });
+
+  it('counts addresses exactly as the stock guard does, so a change in its IPv6 grouping is followed', async () => {
+    const g = await makeGuard();
+    const stock: any = new ThrottlerGuard(RATE_LIMIT_POLICY as any, new ThrottlerStorageService(), new Reflector());
+    await stock.onModuleInit();
+    const v6 = '2001:db8:1:2::7';
+    for (const c of [ctx('POST', '/orders', undefined, 'heartbeat', '/orders', v6), beat(undefined)]) {
+      const req = c.switchToHttp().getRequest();
+      expect(await (g as any).getTracker({ ...req, ip: v6 })).toBe(await stock.getTracker({ ...req, ip: v6 }));
+    }
+    expect(await (g as any).getTracker({ ...beat().switchToHttp().getRequest(), ip: '2001:db8:1:2::9' })).toBe(
+      await (g as any).getTracker({ ...beat().switchToHttp().getRequest(), ip: '2001:db8:1:2::a' }),
+    );
   });
 
   it('junk tokens from the provider address are still limited, and the provider own beat still passes after them', async () => {
@@ -110,5 +136,83 @@ describe('the guard is wired through Nest the way the application registers it',
     const guard = mod.get(HeartbeatThrottlerGuard);
     expect(await trackerOf(guard, beat(`Bearer ${sign(LP)}`))).toBe(`wallet:${LP}`);
     await mod.close();
+  });
+});
+
+@Controller('lp')
+class HeartbeatStub {
+  @Post('heartbeat') @HttpCode(200) beat() { return 'beat'; }
+}
+@Controller('orders')
+class OrdersStub {
+  @Post() @HttpCode(200) create() { return 'order'; }
+}
+
+function rawPost(port: number, target: string, forwardedFor: string, auth?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(port, '127.0.0.1', () =>
+      s.write(`POST ${target} HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: ${forwardedFor}\r\n${auth ? `Authorization: ${auth}\r\n` : ''}Content-Length: 0\r\nConnection: close\r\n\r\n`),
+    );
+    let body = '';
+    s.on('data', (d) => (body += d));
+    s.on('end', () => resolve(body.split(' ')[1]));
+    s.on('error', reject);
+  });
+}
+
+describe('over real HTTP with one trusted proxy', () => {
+  async function boot() {
+    @Global()
+    @Module({ providers: [{ provide: AppConfigService, useValue: cfg }], exports: [AppConfigService] })
+    class ConfigStub {}
+    const mod = await Test.createTestingModule({
+      imports: [ConfigStub, ThrottlerModule.forRoot(RATE_LIMIT_POLICY)],
+      controllers: [HeartbeatStub, OrdersStub],
+      providers: [{ provide: APP_GUARD, useClass: HeartbeatThrottlerGuard }],
+    }).compile();
+    const app = mod.createNestApplication({ bodyParser: false });
+    configureHttp(app);
+    await app.listen(0, '127.0.0.1');
+    return { app, port: (app.getHttpServer().address() as any).port as number };
+  }
+
+  it('two addresses in one IPv6 /64 share one counter', async () => {
+    const { app, port } = await boot();
+    try {
+      let accepted = 0;
+      for (let i = 0; i < 100; i++) {
+        if ((await rawPost(port, '/orders', `2001:db8:1:2::${(i + 1).toString(16)}`)) === '200') accepted++;
+      }
+      expect(accepted).toBe(60);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a request line that only mentions the heartbeat path after a # is counted by address, not by wallet', async () => {
+    const { app, port } = await boot();
+    try {
+      let accepted = 0;
+      for (let w = 0; w < 4; w++) {
+        const auth = `Bearer ${sign(Keypair.random().publicKey())}`;
+        for (let i = 0; i < 61; i++) {
+          if ((await rawPost(port, '/orders#/lp/heartbeat', '198.51.100.7', auth)) === '200') accepted++;
+        }
+      }
+      expect(accepted).toBe(60);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('junk tokens from the provider address do not stop its own beat', async () => {
+    const { app, port } = await boot();
+    try {
+      for (let i = 0; i < 61; i++) await rawPost(port, '/lp/heartbeat', '198.51.100.9');
+      expect(await rawPost(port, '/lp/heartbeat', '198.51.100.9')).toBe('429');
+      expect(await rawPost(port, '/lp/heartbeat', '198.51.100.9', `Bearer ${sign(LP)}`)).toBe('200');
+    } finally {
+      await app.close();
+    }
   });
 });

@@ -13,16 +13,18 @@ export class HeartbeatThrottlerGuard extends ThrottlerGuard {
   @Inject(AppConfigService) private cfg!: AppConfigService;
 
   protected async getTracker(req: Record<string, any>): Promise<string> {
-    const path = String(req.originalUrl ?? req.url ?? '').split('?')[0];
-    if (req.method !== 'POST' || !path.endsWith(HEARTBEAT_PATH)) return req.ip;
+    const address = await super.getTracker(req);
+    if (req.method !== 'POST' || req.route?.path !== HEARTBEAT_PATH) return address;
     const header = String(req.headers?.authorization ?? '');
     const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-    if (!token) return req.ip;
+    if (!token) return address;
     try {
-      const payload = verifier.verify<{ sub?: unknown }>(token, jwtVerifyOptions(this.cfg));
-      return typeof payload.sub === 'string' && SUBJECT.test(payload.sub) ? `wallet:${payload.sub}` : req.ip;
+      const payload = verifier.verify<{ sub?: unknown; cls?: unknown }>(token, jwtVerifyOptions(this.cfg));
+      return payload.cls === 'session' && typeof payload.sub === 'string' && SUBJECT.test(payload.sub)
+        ? `wallet:${payload.sub}`
+        : address;
     } catch {
-      return req.ip;
+      return address;
     }
   }
 }
