@@ -144,11 +144,15 @@ export class OrderController {
     @Req() req: any,
     @Param('id') id: string,
     @Query('amount') amount: string,
+    @Query('expected_recovered') expectedRecovered: string,
   ) {
     if (!/^[0-9]+$/.test(amount ?? '')) {
       throw new BadRequestException('amount must be a whole number of USDC base units');
     }
-    return this.tx.buildSlashTx(id, req.user.address, BigInt(amount), req.user.role);
+    if (!/^[0-9]+$/.test(expectedRecovered ?? '')) {
+      throw new BadRequestException('expected_recovered must be the recovered figure you were shown, as a whole number of USDC base units');
+    }
+    return this.tx.buildSlashTx(id, req.user.address, BigInt(amount), req.user.role, BigInt(expectedRecovered));
   }
 
   @Post(':id/proof')

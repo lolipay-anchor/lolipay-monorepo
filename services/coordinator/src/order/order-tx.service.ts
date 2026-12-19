@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { signingCutoffSecs } from '../config/contract-limits';
 import { PrismaService } from '../prisma/prisma.service';
-import { StellarReadService } from '../stellar/stellar-read.service';
+import { RecoveredFigureMovedError, StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ConfigCache } from '../config/config-cache';
 import { OrderStatusService } from './order-status.service';
@@ -17,6 +17,9 @@ import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute } from './dispute.util';
 import { assertResolverMayRead } from '../auth/resolver-scope';
+
+export const RECOVERED_FIGURE_MOVED_SENTENCE =
+  'The recovered figure on the chain differs from the one on this page, so nothing was sent this time. Check the figure below again. Any amount you type now is paid on top of what was already recovered.';
 
 const CLOCK_SKEW_MARGIN_SECS = 900n;
 const ESCROW_INVALID_STATE_RE = /Error\(Contract,\s*#9\)/i;
@@ -284,6 +287,7 @@ export class OrderTxService {
     callerAddress: string,
     amount: bigint,
     role: string,
+    expectedRecovered: bigint,
   ): Promise<{ xdr: string; networkPassphrase: string }> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
@@ -355,6 +359,9 @@ export class OrderTxService {
     }
 
     const { recovered, remaining } = await this.slashState(current);
+    if (recovered !== expectedRecovered) {
+      throw new ConflictException(RECOVERED_FIGURE_MOVED_SENTENCE);
+    }
     if (remaining <= 0n) {
       throw new ConflictException(
         'this trade has already been recovered in full — nothing is left to take',
@@ -372,8 +379,12 @@ export class OrderTxService {
         lp.stellarAddress,
         current.tradeId,
         amount,
+        expectedRecovered,
       );
     } catch (err) {
+      if (err instanceof RecoveredFigureMovedError) {
+        throw new ConflictException(RECOVERED_FIGURE_MOVED_SENTENCE);
+      }
       const raw = err instanceof Error ? err.message : String(err);
       const contractProblem = describeStakingError(err);
       if (contractProblem) {
