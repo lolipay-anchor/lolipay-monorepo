@@ -68,17 +68,16 @@ export interface LpEarnings {
 }
 
 const LP_SELF_SELECT = {
-      id: true,
-      stellarAddress: true,
-      status: true,
-      contact: true,
-      liquidityProof: true,
-      online: true,
-      lastHeartbeatAt: true,
-      createdAt: true,
-      approvedAt: true,
-      paymentMethods: true,
-      alertEmail: true,
+  id: true,
+  stellarAddress: true,
+  status: true,
+  contact: true,
+  liquidityProof: true,
+  online: true,
+  lastHeartbeatAt: true,
+  createdAt: true,
+  approvedAt: true,
+  paymentMethods: true,
 } as const;
 
 export const APPROVED_PROVIDER_APPLIED_AGAIN =
@@ -146,7 +145,7 @@ export class LpService {
   async me(address: string) {
     const lp = await this.prisma.lp.findUnique({
       where: { stellarAddress: address },
-      select: LP_SELF_SELECT,
+      select: { ...LP_SELF_SELECT, alertEmail: true },
     });
     if (!lp) return null;
 

@@ -105,7 +105,7 @@ describe('POST /lp/apply through the real guards and a real row', () => {
   it('a waiting applicant who applies again gets its own fields back and never the administrator note', async () => {
     const kp = Keypair.random();
     await prisma.lp.create({
-      data: { stellarAddress: kp.publicKey(), contact: 'c@e2e.test', liquidityProof: 'p', approvalNote: 'internal note' },
+      data: { stellarAddress: kp.publicKey(), contact: 'c@e2e.test', liquidityProof: 'p', approvalNote: 'internal note', alertEmail: 'alerts@e2e.test' },
     });
     const jwt = await mintJwt(app, kp);
     const res = await request(app.getHttpServer())
@@ -116,6 +116,7 @@ describe('POST /lp/apply through the real guards and a real row', () => {
     expect(res.body.status).toBe('PENDING');
     expect(res.body.contact).toBe('again@e2e.test');
     expect(res.body).not.toHaveProperty('approvalNote');
+    expect(res.body).not.toHaveProperty('alertEmail');
   });
 
   it('two first applications at once give one row and no 500', async () => {
