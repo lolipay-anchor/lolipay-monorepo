@@ -188,7 +188,7 @@ describe('a stack that only pretends to screen must never be the one taking real
   it('refuses to start on the public network with no verification provider configured', async () => {
     await expect(
       boot({ networkPassphrase: PUBLIC, diditEnvironment: 'live', diditApiKey: '' }),
-    ).rejects.toThrow(/identity verification/i);
+    ).rejects.toThrow(/DIDIT_API_KEY is empty in production/);
   });
 
   it('starts on the public network when it is pointed at the real thing', async () => {
@@ -238,6 +238,17 @@ describe('a production coordinator without its identity provider must not start,
     expect(err).toBeInstanceOf(Error);
     expect(String((err as Error).message)).toMatch(/DIDIT_API_KEY/);
     expect(String((err as Error).message)).not.toContain('wf-secret-id');
+  });
+
+  it('names DIDIT_WORKFLOW_ID on the public network when only the workflow is empty', async () => {
+    const PUBLIC = 'Public Global Stellar Network ; September 2015';
+    await expect(boot('test', { networkPassphrase: PUBLIC, diditEnvironment: 'live', diditWorkflowId: '' })).rejects.toThrow(
+      /DIDIT_WORKFLOW_ID/,
+    );
+  });
+
+  it('refuses a webhook secret of only spaces, which would sign and verify with itself', async () => {
+    await expect(boot('production', { diditWebhookSecret: '   ' })).rejects.toThrow(/DIDIT_WEBHOOK_SECRET/);
   });
 
   it('starts in production when both are set', async () => {

@@ -71,12 +71,12 @@ export class ConfigBootService implements OnModuleInit {
           : null;
       if (missing) {
         throw new Error(
-          `refusing to start: ${missing} is empty in production, so identity verification would fall back to a stub that accepts every customer`,
+          `refusing to start: ${missing} is empty in production, so no real identity check would ever run`,
         );
       }
     }
 
-    if (this.cfg.diditApiKey && this.cfg.diditWorkflowId && !this.cfg.diditWebhookSecret) {
+    if (this.cfg.diditApiKey && this.cfg.diditWorkflowId && !this.cfg.diditWebhookSecret?.trim()) {
       throw new Error(
         'refusing to start: an identity provider is configured but DIDIT_WEBHOOK_SECRET is not, so every verdict it sends would be refused and no deposit could ever open',
       );
