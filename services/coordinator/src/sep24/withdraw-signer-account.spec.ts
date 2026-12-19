@@ -119,7 +119,7 @@ describe('the screen that waits for the provider tells the user to keep it open'
   });
 });
 
-describe.each([['FUNDED', true], ['FIAT_PAID', true], ['DISPUTED', true], ['MATCHED', false], ['RELEASED', false]] as Array<[string, boolean]>)(
+describe.each([['FUNDED', true], ['DISPUTED', true], ['MATCHED', false], ['RELEASED', false]] as Array<[string, boolean]>)(
   'a refused identity on a withdrawal at %s',
   (status, shown) => {
     const SENTENCE = 'This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="/sep24/interactive/tx-1/more-info">status page</a>.';
@@ -130,6 +130,12 @@ describe.each([['FUNDED', true], ['FIAT_PAID', true], ['DISPUTED', true], ['MATC
     });
   },
 );
+
+it('lets a refused person confirm a withdrawal the provider has paid, because the app door has no such check and the provider is already paid', async () => {
+  const html = await render('WITHDRAW', 'FIAT_PAID', G, true);
+  expect(html).toContain('Confirm your rupiah arrived');
+  expect(html).not.toContain('Verification refused');
+});
 
 it('does not say the USDC is in escrow once the order has settled, even when it is disputed afterwards', async () => {
   const html = await render('WITHDRAW', 'DISPUTED', G, true, new Date('2026-12-01T00:00:00Z'));

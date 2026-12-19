@@ -308,7 +308,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'user text', undefined);
     await expect(
       svc.postDispute('order-1', LP_ADDR, 'WRONG_AMOUNT', 'provider text', undefined),
-    ).rejects.toThrow('The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on the Assignments page of the provider app.');
+    ).rejects.toThrow('The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on this order in the provider app.');
     const stored = await prisma.order.findUnique({ where: { id: 'order-1' } });
     expect(stored.disputeNote).toBe('user text');
     expect(stored.disputeBy).toBe('user');
