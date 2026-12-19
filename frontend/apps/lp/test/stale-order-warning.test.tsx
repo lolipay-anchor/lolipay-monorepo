@@ -17,7 +17,6 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
 })
 
 const AssignmentsPage = (await import('@/app/assignments/page')).default
-const { AppGate } = await import('@/components/AppGate')
 const apiClient = await import('@lolipay/api-client')
 
 const WARNING =
