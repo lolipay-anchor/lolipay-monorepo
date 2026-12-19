@@ -76,14 +76,14 @@ describe('with RESOLVER_ADDRESS set, only the resolver builds a verdict or a sla
 
   it('refuses slash for the contract admin, and checks the staking contract', async () => {
     const { svc, stellar } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
-    await expect(svc.buildSlashTx('order-1', CONTRACT_ADMIN, 1n)).rejects.toThrow(/only its resolver/);
+    await expect(svc.buildSlashTx('order-1', CONTRACT_ADMIN, 1n, 'admin')).rejects.toThrow(/only its resolver/);
     expect(stellar.readDisputeSigners).toHaveBeenCalledWith('CSTAKING');
     expect(stellar.buildSlashTx).not.toHaveBeenCalled();
   });
 
   it('builds slash for the resolver', async () => {
     const { svc, stellar } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
-    await svc.buildSlashTx('order-1', RESOLVER, 1n);
+    await svc.buildSlashTx('order-1', RESOLVER, 1n, 'admin');
     expect(stellar.buildSlashTx).toHaveBeenCalled();
   });
 });
@@ -158,6 +158,6 @@ describe('the signer is judged before the order status, so the answer is 403 and
 
   it('slash: a wallet the contract does not name gets 403 before the order is looked at further', async () => {
     const { svc } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
-    await expect(svc.buildSlashTx('order-1', CONTRACT_ADMIN, 1n)).rejects.toMatchObject({ status: 403 });
+    await expect(svc.buildSlashTx('order-1', CONTRACT_ADMIN, 1n, 'admin')).rejects.toMatchObject({ status: 403 });
   });
 });

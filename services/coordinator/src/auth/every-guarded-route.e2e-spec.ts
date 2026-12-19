@@ -120,6 +120,18 @@ const RESOLVER_REACHES = new Set([
   'GET /orders/:id/tx/slash',
 ]);
 
+const ANSWERS_401_WITH_OWN_CREDENTIAL = [
+  'GET /sep24/interactive/:id',
+  'GET /sep24/interactive/:id/fund-tx',
+  'GET /sep24/interactive/:id/fund.js',
+  'GET /sep24/interactive/:id/release-tx',
+  'GET /sep24/interactive/:id/release.js',
+  'POST /sep24/interactive/:id/amount',
+  'POST /sep24/interactive/:id/identity',
+  'POST /sep24/interactive/:id/paid',
+  'POST /webhooks/didit',
+];
+
 const NO_ROLE_LIST_ROUTES = new Set([
   'DELETE /customer/:account',
   'GET /customer',
@@ -151,6 +163,7 @@ describe('a resolver session is refused by the guard on every route the ADR 0063
 
   it('refuses it everywhere else, including the routes with no role list that the table must name', async () => {
     const admittedByGuard: string[] = [];
+    const answered401: string[] = [];
     let probed = 0;
     for (const route of routes) {
       const verb = route.method.toLowerCase() as 'get' | 'post' | 'put' | 'delete' | 'patch';
@@ -160,10 +173,12 @@ describe('a resolver session is refused by the guard on every route the ADR 0063
       if (anonymous.status !== 401 && anonymous.status !== 403) continue;
       probed += 1;
       const res = await (request(app.getHttpServer()) as any)[verb](url).set('Authorization', `Bearer ${resolver}`);
+      if (res.status === 401) answered401.push(`${route.method} ${route.path}`);
       const guardRefused = res.status === 401 || (res.status === 403 && res.body?.message === 'Forbidden resource');
       if (!guardRefused) admittedByGuard.push(`${route.method} ${route.path}`);
     }
     expect(probed).toBeGreaterThanOrEqual(45);
+    expect(answered401.sort()).toEqual(ANSWERS_401_WITH_OWN_CREDENTIAL);
     const allowed = new Set([...RESOLVER_REACHES, ...NO_ROLE_LIST_ROUTES]);
     expect(admittedByGuard.filter((r) => !allowed.has(r))).toEqual([]);
     for (const r of RESOLVER_REACHES) expect(admittedByGuard).toContain(r);

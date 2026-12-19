@@ -283,7 +283,7 @@ export class OrderTxService {
     orderId: string,
     callerAddress: string,
     amount: bigint,
-    role?: string,
+    role: string,
   ): Promise<{ xdr: string; networkPassphrase: string }> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
