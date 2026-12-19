@@ -45,6 +45,7 @@ describe('the application resolves the provider its configuration names', () => 
     set({
       DIDIT_API_KEY: 'example-key-not-a-real-one',
       DIDIT_WORKFLOW_ID: 'wf-1',
+      DIDIT_ENVIRONMENT: 'live',
       DIDIT_WEBHOOK_SECRET: 'example-secret-not-a-real-one',
     });
     const app = await boot();
@@ -82,9 +83,15 @@ describe('the application resolves the provider its configuration names', () => 
     set({
       DIDIT_API_KEY: 'example-key-not-a-real-one',
       DIDIT_WORKFLOW_ID: 'wf-1',
+      DIDIT_ENVIRONMENT: 'live',
       DIDIT_WEBHOOK_SECRET: '',
     });
     await expect(boot()).rejects.toThrow(/DIDIT_WEBHOOK_SECRET/);
+  });
+
+  it('refuses to start in production without the provider key, instead of falling back to the stub', async () => {
+    set({ NODE_ENV: 'production', DIDIT_API_KEY: '', DIDIT_WORKFLOW_ID: 'wf-1', DIDIT_ENVIRONMENT: 'live' });
+    await expect(boot()).rejects.toThrow(/DIDIT_API_KEY is empty in production/);
   });
 });
 
@@ -108,6 +115,7 @@ describe('the boot-time screening check is actually reached by the container', (
     set({
       DIDIT_API_KEY: 'example-key-not-a-real-one',
       DIDIT_WORKFLOW_ID: 'wf-1',
+      DIDIT_ENVIRONMENT: 'live',
       DIDIT_WEBHOOK_SECRET: 'example-secret-not-a-real-one',
     });
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);

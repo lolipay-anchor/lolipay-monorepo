@@ -12,7 +12,7 @@ export function verifyDiditDelivery(delivery: {
 }): DeliveryVerdict {
   const { raw, signature, timestamp, secret } = delivery;
 
-  if (!secret) return { trusted: false, reason: 'no webhook secret is configured' };
+  if (!secret.trim()) return { trusted: false, reason: 'no webhook secret is configured' };
 
   if (!Buffer.isBuffer(raw) || raw.length === 0) {
     return { trusted: false, reason: 'the bytes of this delivery were not captured' };
@@ -40,7 +40,7 @@ export function customerTag(secret: string, customerRef: string): string {
 }
 
 export function customerTagMatches(secret: string, customerRef: string, tag: string | undefined): boolean {
-  if (!secret || !tag) return false;
+  if (!secret.trim() || !tag) return false;
   const a = Buffer.from(customerTag(secret, customerRef), 'utf8');
   const b = Buffer.from(tag, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);
