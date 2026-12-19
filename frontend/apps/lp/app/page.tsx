@@ -14,6 +14,9 @@ import type { LpEarningsDayBar, LpMe } from '@lolipay/api-client'
 import { DarkHeroCard, StatCard, StatusPill, Skeleton, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
 import { AppHeader } from '@/components/AppHeader'
 import { PrereqCard, stakeIsReady, hasBankPaymentMethod } from '@/components/PrereqCard'
+import { useBeatHealth } from '@/components/HeartbeatKeeper'
+import { meIsFresh } from '@/lib/identity'
+import { NotReceivingReason, OnlineLabel } from '@/components/NotReceivingReason'
 import { AlertEmailCard } from '@/components/AlertEmailCard'
 import { client } from '@/lib/client'
 import { formatUSDC, formatUsdcNumber } from '@/lib/money'
@@ -56,11 +59,12 @@ function EarningsSparkline({ bars }: { bars: LpEarningsDayBar[] }) {
 
 export default function DashboardPage() {
   const qc = useQueryClient()
-  const { data: me, isLoading } = useQuery({
+  const { data: me, isLoading, dataUpdatedAt: meUpdatedAt } = useQuery({
     queryKey: ['lpMe'],
     queryFn: () => getLpMe(client),
     staleTime: 30_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
   })
 
   const { data: assignments } = useQuery({
@@ -68,7 +72,8 @@ export default function DashboardPage() {
     queryFn: () => getAssignments(client),
     staleTime: 30_000,
   })
-  const { data: eligibility } = useQuery({
+  const { now } = useBeatHealth()
+  const { data: eligibility, isError: eligibilityFailed } = useQuery({
     queryKey: ['lpEligibility'],
     queryFn: () => getLpEligibility(client),
     staleTime: 30_000,
@@ -94,6 +99,7 @@ export default function DashboardPage() {
     me != null &&
     hasBankPaymentMethod(me) &&
     me.matchable === true &&
+    meIsFresh(meUpdatedAt, now) &&
     stakeIsReady(eligibility) === true
   const [toggling, setToggling] = React.useState(false)
   const [availError, setAvailError] = React.useState<string | null>(null)
@@ -145,11 +151,11 @@ export default function DashboardPage() {
                     className="font-geist text-[15px] font-semibold text-lp-paper"
                     data-testid="availability-state"
                   >
-                    {!online
-                      ? 'Offline'
-                      : matchable
-                        ? 'Online — accepting orders'
-                        : 'Online — not receiving orders'}
+                    {!online ? (
+                      'Offline'
+                    ) : (
+                      <OnlineLabel me={me} matchable={matchable} eligibility={eligibility} eligibilityFailed={eligibilityFailed} />
+                    )}
                   </span>
                 </div>
 
@@ -181,6 +187,7 @@ export default function DashboardPage() {
                 </p>
               )}
 
+              {online && !matchable && <NotReceivingReason me={me} eligibility={eligibility} eligibilityFailed={eligibilityFailed} />}
             </DarkHeroCard>
 
             <PrereqCard me={me} eligibility={eligibility} />

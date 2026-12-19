@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { Eligibility, LpMe } from '@lolipay/api-client'
 import { StatusPill } from '@lolipay/ui'
 import { OWN_BEAT_GRACE_MS, useBeatHealth } from './HeartbeatKeeper'
+import { IdentityRow } from './IdentityRow'
+import { meIsFresh } from '@/lib/identity'
 
 function duration(ms: number): string {
   const minutes = Math.floor(ms / 60_000)
@@ -43,12 +45,10 @@ function Row({
   )
 }
 
-export function PrereqCard({ me, eligibility }: { me: LpMe; eligibility: Eligibility | undefined }) {
+export function useOwnHeartbeat(me: LpMe) {
   const qc = useQueryClient()
   const { now, failingFor } = useBeatHealth()
-
-  const staked = stakeIsReady(eligibility)
-  const paymentMethod = hasBankPaymentMethod(me)
+  const meFresh = meIsFresh(qc.getQueryState(['lpMe'])?.dataUpdatedAt, now)
   const ownBeat = qc.getQueryData<number>(['lpLastBeat']) ?? 0
   const parsedServerBeat = me.lastHeartbeatAt === null ? 0 : Date.parse(me.lastHeartbeatAt)
   const serverBeat = Number.isFinite(parsedServerBeat) ? parsedServerBeat : 0
@@ -56,7 +56,14 @@ export function PrereqCard({ me, eligibility }: { me: LpMe; eligibility: Eligibi
   const age = lastBeat > 0 ? Math.max(0, Math.floor((now - lastBeat) / 1000)) : null
   const heartbeat =
     me.online &&
-    (me.matchable || (lastBeat > 0 && now - lastBeat < OWN_BEAT_GRACE_MS))
+    ((me.matchable && meFresh) || (lastBeat > 0 && now - lastBeat < OWN_BEAT_GRACE_MS))
+  return { heartbeat, age, failingFor, meFresh }
+}
+
+export function PrereqCard({ me, eligibility }: { me: LpMe; eligibility: Eligibility | undefined }) {
+  const staked = stakeIsReady(eligibility)
+  const paymentMethod = hasBankPaymentMethod(me)
+  const { heartbeat, age, failingFor } = useOwnHeartbeat(me)
 
   return (
     <section
@@ -68,6 +75,7 @@ export function PrereqCard({ me, eligibility }: { me: LpMe; eligibility: Eligibi
         Ready to receive orders
       </h2>
       <ul className="mt-2 space-y-2">
+        <IdentityRow me={me} />
         <Row id="stake" ok={staked} label="Staked at least the minimum">
           {staked === null ? '—' : staked ? 'Done' : 'To do'}
         </Row>

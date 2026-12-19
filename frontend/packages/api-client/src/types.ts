@@ -155,7 +155,21 @@ export interface PaymentMethod {
   active: boolean
 }
 
-export type LpMe = Lp & { paymentMethods: PaymentMethod[]; matchable: boolean }
+export type LpMe = Lp & {
+  paymentMethods: PaymentMethod[]
+  matchable: boolean
+  identityAccepted?: boolean
+}
+
+export type KycFieldDescriptor = { type: string; description: string }
+
+export type CustomerRecord = {
+  id?: string
+  status: 'NEEDS_INFO' | 'PROCESSING' | 'ACCEPTED' | 'REJECTED'
+  message?: string
+  fields?: Record<string, KycFieldDescriptor>
+  provided_fields?: Record<string, KycFieldDescriptor>
+}
 
 export interface AdminConfig {
   id: number

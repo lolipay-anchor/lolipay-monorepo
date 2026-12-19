@@ -14,7 +14,10 @@ import {
 
   uploadProof,
 } from '@lolipay/api-client'
-import type { Assignment, Order } from '@lolipay/api-client'
+import type { Assignment, LpMe, Order } from '@lolipay/api-client'
+import { getLpMe } from '@lolipay/api-client'
+import { useBeatHealth } from '@/components/HeartbeatKeeper'
+import { meIsFresh } from '@/lib/identity'
 import { submissionFailure, useWallet } from '@lolipay/wallet'
 import { Card, Button, StatusPill, BottomSheet, type PillTone, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
 import { AppHeader } from '@/components/AppHeader'
@@ -732,6 +735,19 @@ export function AssignmentCard({
   )
 }
 
+const NO_ASSIGNMENTS = 'No assignments right now.'
+
+function emptyAssignmentsSentence(me: LpMe | null | undefined, meFailed: boolean, meFresh: boolean): string {
+  if (meFailed || (me && !meFresh)) {
+    return `${NO_ASSIGNMENTS} This page could not check whether orders can be sent to you.`
+  }
+  if (!me) return NO_ASSIGNMENTS
+  if (me.matchable) {
+    return `${NO_ASSIGNMENTS} New ones appear here by themselves. The Dashboard shows whether anything is still missing.`
+  }
+  return 'No assignments right now, and orders are not being sent to you. See "Ready to receive orders" on the Dashboard.'
+}
+
 export default function AssignmentsPage() {
   const qc = useQueryClient()
 
@@ -739,11 +755,24 @@ export default function AssignmentsPage() {
     data: assignments,
     isLoading,
     isError,
+    errorUpdateCount,
   } = useQuery({
     queryKey: ['assignments'],
     queryFn: () => getAssignments(client),
     refetchInterval: 7_000,
   })
+
+  const { data: me, isError: meFailed, dataUpdatedAt: meUpdatedAt } = useQuery({
+    queryKey: ['lpMe'],
+    queryFn: () => getLpMe(client),
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
+  })
+  const { now } = useBeatHealth()
+  const emptyText = emptyAssignmentsSentence(me, meFailed, meIsFresh(meUpdatedAt, now))
+
+  const assignmentsFailed = isError || (assignments === undefined && errorUpdateCount > 0)
 
   function refetch() {
     qc.invalidateQueries({ queryKey: ['assignments'] })
@@ -757,19 +786,19 @@ export default function AssignmentsPage() {
     <div className={`flex min-h-screen flex-col bg-lp-paper ${NAV_CLEARANCE_CLASS}`}>
       <AppHeader title="Assignments" />
       <main className="flex-1 px-[18px] pt-1">
-        {isLoading && (
+        {isLoading && !assignmentsFailed && (
           <p className="py-8 text-center text-sm text-lp-muted">Loading assignments…</p>
         )}
 
-        {isError && (
+        {assignmentsFailed && (
           <p className="py-8 text-center text-sm text-lp-danger" role="alert">
-            Failed to load assignments
+            Assignments could not be loaded. This page tries again by itself.
           </p>
         )}
 
-        {assignments && assignments.length === 0 && (
-          <p className="py-8 text-center text-sm text-lp-muted">
-            No assignments yet — stake the minimum, add a payment method for your rail, and go online to receive orders.
+        {!assignmentsFailed && assignments && assignments.length === 0 && (
+          <p data-testid="assignments-empty" className="py-8 text-center text-sm text-lp-muted">
+            {emptyText}
           </p>
         )}
 

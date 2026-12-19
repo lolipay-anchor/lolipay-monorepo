@@ -7,6 +7,7 @@ import { PrereqCard } from '@/components/PrereqCard'
 import type { Eligibility, LpMe, PaymentMethod } from '@lolipay/api-client'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
+vi.mock('@/lib/client', () => ({ client: { request: vi.fn(async () => ({ status: 'ACCEPTED' })) } }))
 
 const T0 = Date.parse('2026-09-07T16:00:00Z')
 
@@ -74,7 +75,7 @@ describe('the dashboard shows the three prerequisites with honest ticks', () => 
   it('shows a dash for the stake row while eligibility is unknown, and still renders the other two rows', () => {
     mount(provider(), undefined)
     expect(tick('stake')).toBe('unknown')
-    expect(screen.getByText('—')).toBeTruthy()
+    expect(screen.getByTestId('prereq-stake').textContent).toContain('—')
     expect(tick('payment-method')).toBe('true')
     expect(tick('heartbeat')).toBe('true')
   })
@@ -111,7 +112,7 @@ describe('the dashboard shows the three prerequisites with honest ticks', () => 
     expect(tick('heartbeat')).toBe('true')
   })
 
-  it('keeps the tick while the check-in is failing, as long as the platform still counts this provider matchable — the heartbeat is an observation, not a gate (ADR 0053)', () => {
+  it('keeps the tick while the check-in is failing, as long as the read that says matchable is under 120 seconds old', () => {
     queryClient.setQueryData(['lpBeatFailingSince'], T0 - 2_700_000)
     mount(provider({ matchable: true }), ready)
     expect(screen.getByText('check-in failing for 45 min')).toBeTruthy()

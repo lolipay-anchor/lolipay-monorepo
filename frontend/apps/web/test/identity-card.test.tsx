@@ -222,6 +222,20 @@ describe('the identity card is this app’s own door to verification', () => {
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe('identity checks are paused for now')
   })
 
+  it('says plainly that too many attempts came from the connection on a real 429', async () => {
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'GET') return { status: 'NEEDS_INFO', fields: FIELDS }
+      throw new ApiError(429, 'ThrottlerException: Too Many Requests')
+    })
+    mount()
+    await screen.findByTestId('identity-form')
+    for (const name of Object.keys(FIELDS)) {
+      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+    }
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    expect((await screen.findByRole('alert')).textContent).toBe('Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.')
+  })
+
   it('renders nothing at all when the anchor cannot be reached, so no status is fabricated', async () => {
     mockRequest.mockRejectedValue(new Error('network down'))
     mount()

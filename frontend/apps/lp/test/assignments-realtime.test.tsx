@@ -82,7 +82,7 @@ describe('AssignmentsPage — realtime wiring', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/No assignments yet/i)).toBeTruthy()
+      expect(screen.getByText(/No assignments right now/i)).toBeTruthy()
     })
   })
 })

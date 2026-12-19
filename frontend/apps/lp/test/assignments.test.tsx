@@ -1069,8 +1069,6 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   const tlv = (id: string, val: string) => id + String(val.length).padStart(2, '0') + val
-  const STATIC_QRIS_PAYLOAD =
-    tlv('00', '01') + tlv('01', '11') + tlv('53', '360') + tlv('59', 'WARUNG BU') + '6304AAAA'
   const DYNAMIC_QRIS_PAYLOAD =
     tlv('00', '01') + tlv('01', '12') + tlv('53', '360') + tlv('54', '25000') + tlv('59', 'KASIR') + '6304AAAA'
 
@@ -1259,9 +1257,8 @@ describe('AssignmentsPage — full page', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText(/No assignments yet/i)).toBeTruthy()
+      expect(screen.getByText(/No assignments right now/i)).toBeTruthy()
     })
-    expect(screen.getByText(/stake the minimum, add a payment method for your rail, and go online/i)).toBeTruthy()
   })
 
   it('renders assignment cards when data is available', async () => {
@@ -1292,7 +1289,7 @@ describe('AssignmentsPage — full page', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert')).toBeTruthy()
-      expect(screen.getByText(/Failed to load assignments/i)).toBeTruthy()
+      expect(screen.getByText(/Assignments could not be loaded\. This page tries again by itself\./)).toBeTruthy()
     })
   })
 })
