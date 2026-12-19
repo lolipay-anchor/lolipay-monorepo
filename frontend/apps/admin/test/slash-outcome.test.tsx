@@ -29,7 +29,11 @@ const st = (recovered = '0') => ({
   slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true,
 }) as unknown as SlashState
 const UNCONFIRMED_NOTE =
-  'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not send it again now. Wait 5 minutes, reload this page and check how much has been recovered.'
+  "Sent, but not confirmed yet. It can still go through for up to 5 minutes. After that, reload this page and check how much has been recovered. If the figure has gone up by this amount, the recovery went through, and typing the amount again pays the user a second time."
+const T2 =
+  'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
+const T3 =
+  'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'
 const amt = () => (screen.getByTestId('slash-amount') as HTMLInputElement).value
 const btn = (id: string) => screen.getByTestId(id) as HTMLButtonElement
 const type = (v: string) => fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: v } })
@@ -88,6 +92,27 @@ it('SUCCESS is the only result that says confirmed', async () => {
   fireEvent.click(btn('slash-submit'))
   await waitFor(() => expect(screen.getByTestId('slash-confirmed').textContent).toContain('The user was paid 2 USDC'))
   expect(screen.queryByTestId('slash-unconfirmed')).toBeNull()
+})
+
+it.each([
+  ['text 1, the server refusing a changed figure', 'The recovered figure on the chain differs from the one on this page, so nothing was sent this time.', 'build'],
+  ['text 2, TRY_AGAIN_LATER', T2, 'submit'],
+  ['text 3, ERROR', T3, 'submit'],
+])('a second press that ends in %s keeps the unconfirmed note on screen and prints the message', async (_n, message, where) => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  const submit = vi.fn()
+  submit.mockRejectedValueOnce(new OutcomeUnknown())
+  if (where === 'submit') submit.mockRejectedValueOnce(new Error(message))
+  else vi.mocked(api.getSlashTx).mockResolvedValueOnce({ xdr: 'X', networkPassphrase: 'N' } as never).mockRejectedValueOnce(new Error(message))
+  mountSlash(submit)
+  await settle()
+  type('20000000')
+  fireEvent.click(btn('slash-submit'))
+  await waitFor(() => expect(screen.getByTestId('slash-unconfirmed')).toBeTruthy())
+  type('10000000')
+  fireEvent.click(btn('slash-submit'))
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message))
+  expect(screen.getByTestId('slash-unconfirmed').textContent).toBe(UNCONFIRMED_NOTE)
 })
 
 it('a plain failure keeps the amount, shows the error and takes no lock', async () => {

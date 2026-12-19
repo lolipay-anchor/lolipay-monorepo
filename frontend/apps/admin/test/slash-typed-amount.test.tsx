@@ -94,7 +94,7 @@ it('leaves the field empty after a successful submission, even when the reload s
   expect(amt()).toBe('')
   expect(submitBtn().disabled).toBe(true)
   expect(screen.getByTestId('slash-confirmed').textContent).toBe(
-    "The network confirmed it. The user was paid 1 USDC from the provider's stake. If the recovered figure below has not changed, reload this page before you send another.",
+    "The network confirmed it. The user was paid 1 USDC from the provider's stake. If the recovered figure below has not gone up yet, reload this page. Any further recovery is paid on top of this one.",
   )
 })
 
@@ -125,18 +125,37 @@ it('keeps Recover enabled when the typed amount is exactly what remains', async 
   expect(screen.queryByTestId('slash-over')).toBeNull()
 })
 
-it('warns and blocks Recover when the typed amount exceeds what remains after a reload', async () => {
+it('warns and blocks Recover when the typed amount exceeds what remains', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('40000000'))
+  render(wrap(B))
+  await settle()
+  type('30000000')
+  expect(screen.getByTestId('slash-over').textContent).toBe(
+    "The amount is more than is left to recover on this trade. Type 10000000 or less. That is 1 USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than the amount you type, Recover is refused and no USDC moves.",
+  )
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it('empties the field when the recovered figure changes under a typed amount', async () => {
   vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('40000000'))
   const r = render(wrap(B))
   await settle()
   type('30000000')
   r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
   await settle()
-  expect(amt()).toBe('30000000')
-  expect(screen.getByTestId('slash-over').textContent).toBe(
-    "The amount is more than is left to recover on this trade. Type 10000000 or less. That is 1 USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than the amount you type, Recover is refused and no USDC moves.",
-  )
+  expect(amt()).toBe('')
+  expect(screen.queryByTestId('slash-over')).toBeNull()
   expect(submitBtn().disabled).toBe(true)
+})
+
+it('keeps a typed amount when a reload returns the same figure', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('40000000'))
+  const r = render(wrap(B))
+  await settle()
+  type('5000000')
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
+  await settle()
+  expect(amt()).toBe('5000000')
 })
 
 it('shows the exact USDC figure, not a rounded one, when the remainder has more than two decimals', async () => {

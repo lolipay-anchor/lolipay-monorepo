@@ -27,6 +27,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
     getAdminOrderRisk: vi.fn(),
     getSlashState: vi.fn(),
     getSlashTx: vi.fn(),
+    getResolveTx: vi.fn(),
   }
 })
 
@@ -230,6 +231,20 @@ describe('the list, part three', () => {
   })
 })
 
+describe('the verdict panel reads the same network answers', () => {
+  const NOT_YET = 'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
+  const REJECTED = 'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'
+  it.each([['TRY_AGAIN_LATER', NOT_YET], ['ERROR', REJECTED]])('%s shows its sentence', async (status, message) => {
+    vi.clearAllMocks()
+    vi.mocked(apiClient.getResolveTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' } as never)
+    rpcMock.send.mockResolvedValue({ status, hash: 'abc' })
+    const { ResolveActions } = await import('@/app/orders/page')
+    render(<TestProviders kit={fakeKit}><ResolveActions order={{ ...DISPUTED, settled_at: null } as never} onResolved={vi.fn()} /></TestProviders>)
+    fireEvent.click(screen.getByTestId('resolve-release'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(message))
+  })
+})
+
 describe('defaultSubmit', () => {
   const HASH = 'abc'
   beforeEach(() => {
@@ -266,11 +281,39 @@ describe('defaultSubmit', () => {
     await expect(defaultSubmit('xdr', 'pass')).rejects.toBeInstanceOf(OutcomeUnknown)
   })
 
-  it('keeps a plain error for a rejection the network gave before accepting', async () => {
-    rpcMock.send.mockResolvedValue({ status: 'ERROR', hash: HASH })
+  it.each([
+    ['TRY_AGAIN_LATER', 'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'],
+    ['ERROR', 'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'],
+  ])('answers %s with its own sentence and a plain error, never an unknown outcome', async (status, message) => {
+    rpcMock.send.mockResolvedValue({ status, hash: HASH })
     const err = await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(Error)
     expect(err).not.toBeInstanceOf(OutcomeUnknown)
+    expect((err as Error).message).toBe(message)
+  })
+
+  it('treats a send that never answers as an unknown outcome after 15 seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      rpcMock.send.mockReturnValue(new Promise(() => {}))
+      const result = defaultSubmit('xdr', 'pass').catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(15001)
+      expect(await result).toBeInstanceOf(OutcomeUnknown)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('treats a poll that never answers as an unknown outcome after 40 seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      rpcMock.poll.mockReturnValue(new Promise(() => {}))
+      const result = defaultSubmit('xdr', 'pass').catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(40001)
+      expect(await result).toBeInstanceOf(OutcomeUnknown)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('returns UNCONFIRMED, when the network still has no answer', async () => {

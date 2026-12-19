@@ -28,7 +28,11 @@ export class OutcomeUnknown extends Error {
 const TX_FAILED = 'The transaction failed on the network. It moved no USDC and changed nothing on this trade.'
 const BUSY_NOTE = 'Sign in your wallet, then wait here. Do not reload this page. This can take a minute.'
 const UNCONFIRMED_NOTE =
-  'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not send it again now. Wait 5 minutes, reload this page and check how much has been recovered.'
+  'Sent, but not confirmed yet. It can still go through for up to 5 minutes. After that, reload this page and check how much has been recovered. If the figure has gone up by this amount, the recovery went through, and typing the amount again pays the user a second time.'
+const NETWORK_BUSY_NOTE =
+  'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
+const NETWORK_REJECTED_NOTE =
+  'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'
 const RESOLVE_UNCONFIRMED_NOTE =
   'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not decide again now. Wait 5 minutes and reload this page to see whether the decision was recorded.'
 const STALE_NOTE =
@@ -48,21 +52,39 @@ function unanswered(err: unknown) {
   return !response || response.status >= 500
 }
 
+const SEND_TIMEOUT_MS = 15000
+const POLL_TIMEOUT_MS = 40000
+
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new OutcomeUnknown()), ms)
+    work.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e: unknown) => {
+        clearTimeout(timer)
+        reject(e)
+      },
+    )
+  })
+}
+
 export async function defaultSubmit(signedXdr: string, networkPassphrase: string): Promise<SubmitOutcome> {
-  const server = new rpc.Server(
-    process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org',
-    { timeout: 15000 },
-  )
+  const server = new rpc.Server(process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org')
   const tx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase)
-  const res = await server.sendTransaction(tx).catch((err: unknown) => {
+  const res = await within(server.sendTransaction(tx), SEND_TIMEOUT_MS).catch((err: unknown) => {
     if (unanswered(err)) throw new OutcomeUnknown()
     throw err
   })
   if (res.status === 'DUPLICATE') throw new OutcomeUnknown()
+  if (res.status === 'TRY_AGAIN_LATER') throw new Error(NETWORK_BUSY_NOTE)
+  if (res.status === 'ERROR') throw new Error(NETWORK_REJECTED_NOTE)
   if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
   const hash = tx.hash().toString('hex')
   if (res.hash !== hash) throw new OutcomeUnknown()
-  const final = await server.pollTransaction(hash, { attempts: 20 }).catch(() => null)
+  const final = await within(server.pollTransaction(hash, { attempts: 20 }), POLL_TIMEOUT_MS).catch(() => null)
   if (!final) throw new OutcomeUnknown()
   if (final.status === 'NOT_FOUND') return { status: 'UNCONFIRMED' }
   if (final.status === 'SUCCESS') return { status: 'SUCCESS' }
@@ -821,9 +843,10 @@ export function SlashAction({
   const full = order.usdc_amount
   const [amount, setAmount] = React.useState('')
   const fieldId = React.useId()
-  const [phase, setPhase] = React.useState<'idle' | 'busy' | 'confirmed' | 'unconfirmed'>('idle')
+  const [phase, setPhase] = React.useState<'idle' | 'confirmed' | 'unconfirmed'>('idle')
+  const [busy, setBusy] = React.useState(false)
   const [sentAmount, setSentAmount] = React.useState('')
-  const busy = phase === 'busy'
+  const typedAgainst = React.useRef<string | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [state, setState] = React.useState<{
     recovered: string
@@ -849,6 +872,10 @@ export function SlashAction({
         established: st.liability_established,
       }
       setState(next)
+      if (typedAgainst.current !== null && typedAgainst.current !== next.recovered) {
+        typedAgainst.current = null
+        setAmount('')
+      }
       setUnreadable(st.liability_established === null)
       return next
     } catch {
@@ -865,49 +892,52 @@ export function SlashAction({
   async function slash() {
     const sent = amount
     setSentAmount(sent)
-    setPhase('busy')
+    setBusy(true)
+    if (phase === 'confirmed') setPhase('idle')
     setError(null)
-    let signedXdr: string
-    let networkPassphrase: string
     try {
-      const tx = await getSlashTx(client, order.id, sent)
-      networkPassphrase = tx.networkPassphrase
-      signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Slash failed')
-      setPhase('idle')
-      await load()
-      return
-    }
-    try {
-      const outcome = await submitFn(signedXdr, networkPassphrase)
-      setAmount('')
-      if (isConfirmed(outcome)) {
-        setPhase('confirmed')
-        await load()
-        onSlashed()
-      } else {
-        setPhase('unconfirmed')
-        await load()
-      }
-    } catch (err) {
-      if (err instanceof OutcomeUnknown) {
-        setAmount('')
-        setPhase('unconfirmed')
+      let signedXdr: string
+      let networkPassphrase: string
+      try {
+        const tx = await getSlashTx(client, order.id, sent)
+        networkPassphrase = tx.networkPassphrase
+        signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Slash failed')
         await load()
         return
       }
-      setError(err instanceof Error ? err.message : 'Slash failed')
-      setPhase('idle')
-      await load()
+      try {
+        const outcome = await submitFn(signedXdr, networkPassphrase)
+        setAmount('')
+        if (isConfirmed(outcome)) {
+          setPhase('confirmed')
+          await load()
+          onSlashed()
+        } else {
+          setPhase('unconfirmed')
+          await load()
+        }
+      } catch (err) {
+        if (err instanceof OutcomeUnknown) {
+          setAmount('')
+          setPhase('unconfirmed')
+        } else {
+          setError(err instanceof Error ? err.message : 'Slash failed')
+        }
+        await load()
+      }
+    } finally {
+      setBusy(false)
     }
   }
 
   const decidedAgainstProvider = order.resolution === (order.flow === 'TOP_UP' ? 'released' : 'refunded')
   const notLiable = state?.established === false && !decidedAgainstProvider
-  const overRemaining = state !== null && amount !== '' && BigInt(amount) > BigInt(state.remaining)
-  const zero = amount === '' || BigInt(amount) === 0n
-  const recoverLabel = zero ? 'Recover' : `Recover ${exactUSDC(BigInt(amount))} USDC`
+  const invalid = !/^(0|[1-9][0-9]*)?$/.test(amount)
+  const overRemaining = state !== null && amount !== '' && !invalid && BigInt(amount) > BigInt(state.remaining)
+  const zero = amount === '' || (!invalid && BigInt(amount) === 0n)
+  const recoverLabel = zero || invalid ? 'Recover' : `Recover ${exactUSDC(BigInt(amount))} USDC`
   const behindVerdict = state?.established === false && decidedAgainstProvider
   if (notLiable && order.status !== 'DISPUTED') return null
 
@@ -930,15 +960,14 @@ export function SlashAction({
           inputMode="numeric"
           value={amount}
           onChange={(e) => {
-            const v = e.target.value
-            if (!/^(0|[1-9][0-9]*)?$/.test(v)) return
             if (phase === 'confirmed') setPhase('idle')
-            setAmount(v)
+            typedAgainst.current = state?.recovered ?? null
+            setAmount(e.target.value)
           }}
           disabled={busy}
           aria-label="Amount to recover, in USDC base units"
-          aria-invalid={overRemaining}
-          aria-describedby={overRemaining ? `${fieldId}-over` : `${fieldId}-unit`}
+          aria-invalid={overRemaining || invalid}
+          aria-describedby={overRemaining && !invalid ? `${fieldId}-over` : `${fieldId}-unit`}
           data-testid="slash-amount"
           className="flex-1 rounded bg-lp-surface border border-lp-line px-2 py-1 text-xs text-lp-text"
         />
@@ -952,6 +981,7 @@ export function SlashAction({
           onClick={() => {
             if (state) {
               if (phase === 'confirmed') setPhase('idle')
+              typedAgainst.current = state.recovered
               setAmount(state.remaining)
             }
           }}
@@ -962,7 +992,7 @@ export function SlashAction({
         <Button
           size="sm"
           loading={busy}
-          disabled={busy || notLiable || zero || overRemaining}
+          disabled={busy || !state || notLiable || zero || invalid || overRemaining}
           onClick={slash}
           data-testid="slash-submit"
           aria-label={`${recoverLabel} from bond`}
@@ -977,7 +1007,7 @@ export function SlashAction({
       )}
       {phase === 'confirmed' && (
         <p className="text-xs text-lp-muted" role="status" data-testid="slash-confirmed">
-          {`The network confirmed it. The user was paid ${exactUSDC(BigInt(sentAmount))} USDC from the provider's stake. If the recovered figure below has not changed, reload this page before you send another.`}
+          {`The network confirmed it. The user was paid ${exactUSDC(BigInt(sentAmount))} USDC from the provider's stake. If the recovered figure below has not gone up yet, reload this page. Any further recovery is paid on top of this one.`}
         </p>
       )}
       {phase === 'unconfirmed' && (
@@ -1020,10 +1050,10 @@ export function SlashAction({
         {state
           ? `${exactUSDC(BigInt(state.recovered), 2)} of ${exactUSDC(BigInt(full), 2)} USDC already recovered on this trade; ${exactUSDC(BigInt(state.remaining), 2)} left.`
           : `Up to ${exactUSDC(BigInt(full), 2)} USDC on this trade.`}{' '}
-        Pays the counterparty out of the provider&apos;s staked collateral. Partial recovery is
-        allowed and may be repeated, but the total can never exceed the trade value — check the
-        figure above before signing, because a repeated submission recovers twice. Requires the
-        resolver or administrator key, and only works after the dispute has been resolved.
+        Pays the user from the provider&apos;s stake. You can recover a part now and more later,
+        but never more than the trade amount in total. Each recovery is paid on top of the earlier
+        ones, so check the figure above before you type an amount. It works only after a dispute
+        was decided for the user, and only for a limited time.
       </p>
     </div>
   )

@@ -198,11 +198,11 @@ describe('the recovery panel follows the verdict and the chain, not the clock', 
     const t = screen.getByTestId('dispute-panel').textContent
     expect(t).toContain('Open dispute'); expect(t).not.toContain('Unconfirmed')
   })
-  it('offers the panel with the warning when the read fails on a pre-settlement-only dispute', async () => {
+  it('offers the panel with the warning, and Recover off, when the read fails on a pre-settlement-only dispute', async () => {
     vi.mocked(apiClient.getSlashState).mockRejectedValue(new Error('x'))
     await list({ ...DONE, resolution: 'refunded', dispute_at: '2026-12-19T07:30:00.000Z' }); await settle()
     fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '1' } })
-    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByTestId('slash-unreadable')).toBeTruthy()
   })
 
