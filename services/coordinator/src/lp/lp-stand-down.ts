@@ -15,13 +15,8 @@ export async function lockProviderCapacity(tx: Prisma.TransactionClient, lpId: s
 }
 
 export async function cancelPreChainOrdersOfRefused(tx: Prisma.TransactionClient): Promise<Order[]> {
-  const lps = await tx.lp.findMany({
-    where: STOOD_DOWN_LP_WHERE,
-    select: { id: true },
-  });
-  if (lps.length === 0) return [];
   const reachable = await tx.order.findMany({
-    where: { lpId: { in: lps.map((l) => l.id) }, status: { in: PRE_CHAIN_STATUSES as Order['status'][] } },
+    where: { status: { in: PRE_CHAIN_STATUSES as Order['status'][] }, lp: { is: STOOD_DOWN_LP_WHERE } },
     select: { id: true, status: true },
   });
   if (reachable.length === 0) return [];

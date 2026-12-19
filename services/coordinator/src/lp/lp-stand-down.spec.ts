@@ -22,16 +22,11 @@ function build(refusedLpIds: string[], rows: Row[]) {
       }),
     },
     $executeRaw: jest.fn(async () => 0),
-    lp: {
-      findMany: jest.fn(async ({ where }: any) => {
-        calls.push('lp.findMany');
-        return JSON.stringify(where) === JSON.stringify(REFUSED_WHERE) ? refusedLpIds.map((id) => ({ id })) : [];
-      }),
-    },
     order: {
       findMany: jest.fn(async ({ where }: any) => {
         calls.push('order.findMany');
-        return rows.filter((r) => where.lpId.in.includes(r.lpId) && where.status.in.includes(r.status)).map((r) => ({ ...r }));
+        const asksForStoodDown = JSON.stringify(where.lp) === JSON.stringify({ is: REFUSED_WHERE });
+        return rows.filter((r) => asksForStoodDown && refusedLpIds.includes(r.lpId) && where.status.in.includes(r.status)).map((r) => ({ ...r }));
       }),
       updateManyAndReturn: jest.fn(async ({ where, data }: any) => {
         calls.push('order.updateManyAndReturn');
@@ -67,7 +62,7 @@ describe('the sweep cancels the pre-chain orders of every provider whose person 
   it('asks for exactly the providers the gate refuses: not approved, or refused', async () => {
     const { tx } = build(refused, rowsOf());
     await cancelPreChainOrdersOfRefused(tx);
-    expect(tx.lp.findMany.mock.calls[0][0].where).toEqual(REFUSED_WHERE);
+    expect(tx.order.findMany.mock.calls[0][0].where.lp).toEqual({ is: REFUSED_WHERE });
   });
 
   it.each(['funded', 'fiat-paid', 'disputed'])('leaves the %s order exactly as it is, because its money is on chain', async (id) => {
@@ -99,7 +94,7 @@ describe('the sweep cancels the pre-chain orders of every provider whose person 
   it('writes the audit rows after the cancel, in the same transaction, one per cancelled order', async () => {
     const { tx, audits, calls } = build(refused, rowsOf());
     await cancelPreChainOrdersOfRefused(tx);
-    expect(calls).toEqual(['lp.findMany', 'order.findMany', 'order.updateManyAndReturn', 'audit', 'audit']);
+    expect(calls).toEqual(['order.findMany', 'order.updateManyAndReturn', 'audit', 'audit']);
     expect(audits.map((a) => a.targetId).sort()).toEqual(['awaiting', 'matched']);
     const expected: Record<string, { before: string; lpId: string }> = {
       matched: { before: 'MATCHED', lpId: 'lp-a' },
