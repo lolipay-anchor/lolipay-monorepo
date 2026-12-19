@@ -862,3 +862,77 @@ describe('the 60 second timer still prunes connect attempts', () => {
     }
   });
 });
+
+describe('a provider who is stood down stops receiving every order id and status at once', () => {
+  const exp = Math.floor(Date.now() / 1000) + 900;
+
+  async function connected(addr: string, lpStatus: string, id = `sock-${addr}`) {
+    const made = makeGateway({
+      verifyImpl: () => ({ sub: addr, cls: 'session', exp }),
+      lpRow: { stellarAddress: addr, status: lpStatus },
+    });
+    const socket = makeSocket({ id, handshake: { auth: { token: 't' }, headers: {} } });
+    await made.gw.handleConnection(socket);
+    return { ...made, socket };
+  }
+
+  function serve(gw: RealtimeGateway, sockets: any[]) {
+    (gw as any).server = { to: jest.fn(), sockets: new Map(sockets.map((s) => [s.id, s])) };
+  }
+
+  it('takes an open provider socket out of lp:assignments without waiting for it to join an order', async () => {
+    const { gw, prisma, socket } = await connected(LP_ADDR, 'APPROVED');
+    serve(gw, [socket]);
+    (prisma.lp.findUnique as jest.Mock).mockResolvedValue({ status: 'SUSPENDED' });
+
+    await gw.dropLpAssignments(LP_ADDR);
+
+    expect(socket.leave).toHaveBeenCalledWith('lp:assignments');
+    expect(socket.data.role).toBe('user');
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('leaves another wallet’s provider socket in the room', async () => {
+    const mine = await connected(LP_ADDR, 'APPROVED', 'a');
+    const theirs = await connected(NON_PARTY_LP, 'APPROVED', 'b');
+    serve(mine.gw, [mine.socket, theirs.socket]);
+    (mine.prisma.lp.findUnique as jest.Mock).mockResolvedValue({ status: 'SUSPENDED' });
+
+    await mine.gw.dropLpAssignments(LP_ADDR);
+
+    expect(theirs.socket.leave).not.toHaveBeenCalled();
+  });
+
+  it('takes the provider out even when the role cannot be re-read', async () => {
+    const { gw, prisma, socket } = await connected(LP_ADDR, 'APPROVED');
+    serve(gw, [socket]);
+    (prisma.lp.findUnique as jest.Mock).mockRejectedValue(new Error('db down'));
+    jest.spyOn((gw as any).log, 'warn').mockImplementation(() => undefined);
+    jest.spyOn((gw as any).log, 'error').mockImplementation(() => undefined);
+
+    await gw.dropLpAssignments(LP_ADDR);
+
+    expect(socket.leave).toHaveBeenCalledWith('lp:assignments');
+    expect(socket.data.role).toBe('user');
+  });
+
+  it('puts the provider back when it is approved again and joins an order', async () => {
+    const { gw, prisma, socket } = await connected(LP_ADDR, 'APPROVED');
+    serve(gw, [socket]);
+    (prisma.lp.findUnique as jest.Mock).mockResolvedValue({ status: 'SUSPENDED' });
+    await gw.dropLpAssignments(LP_ADDR);
+    socket.join.mockClear();
+    (prisma.lp.findUnique as jest.Mock).mockResolvedValue({ status: 'APPROVED' });
+    prisma.order.findUnique = jest.fn().mockResolvedValue({ id: 'o', userAddress: 'GX', lpWallet: LP_ADDR });
+
+    await gw.handleJoinOrder(socket, { orderId: 'o' });
+
+    expect(socket.join).toHaveBeenCalledWith('lp:assignments');
+  });
+
+  it('does nothing for a wallet with no open socket', async () => {
+    const { gw } = makeGateway();
+    serve(gw, []);
+    await expect(gw.dropLpAssignments('GNOBODY')).resolves.toBeUndefined();
+  });
+});

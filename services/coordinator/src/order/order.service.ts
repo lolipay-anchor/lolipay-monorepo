@@ -140,6 +140,14 @@ export class OrderService {
     return { ...val, online: lp.online };
   }
 
+  private async providerRefused(lp: { personId?: string | null }): Promise<boolean> {
+    if (!lp.personId) return false;
+    const refused = await this.prisma.kycVerification.findFirst({
+      where: { personId: lp.personId, status: 'REJECTED' },
+    });
+    return !!refused;
+  }
+
   private async identityVerified(
     personId: string,
     db: {
@@ -366,7 +374,8 @@ export class OrderService {
     const fiatPayer = currentOrder.lp
       ? getFiatPayer(currentOrder.flow as Flow, currentOrder.userAddress, currentOrder.lp.stellarAddress)
       : undefined;
-    const providerStandsDown = isLp && currentOrder.lp!.status !== 'APPROVED';
+    const refusedProvider = isLp && (await this.providerRefused(currentOrder.lp!));
+    const providerStandsDown = isLp && (currentOrder.lp!.status !== 'APPROVED' || refusedProvider);
     const mayReveal =
       isFundedOrLater && fiatPayer !== undefined && callerAddress === fiatPayer && !providerStandsDown;
     const shouldReveal =
@@ -380,6 +389,8 @@ export class OrderService {
       serialized.payment_institution = getPaymentInstitution(currentOrder);
     } else if (mayReveal) {
       serialized.payment_instructions_withheld = 'kyc_required';
+    } else if (refusedProvider && isFundedOrLater && fiatPayer === callerAddress) {
+      serialized.payment_instructions_withheld = 'provider_refused';
     }
 
     if (currentOrder.lpId && currentOrder.lp) {
@@ -597,6 +608,7 @@ export class OrderService {
 
     const mapOne = async (order: any) => {
       const currentOrder = await this.status.refreshOrderStatus(order.id, order);
+      const standingProvider = currentOrder.lp ?? lp;
 
       const flow = currentOrder.flow as Flow;
       const roles = mapRoles(flow, currentOrder.userAddress, lpAddress);
@@ -605,15 +617,16 @@ export class OrderService {
 
       const serialized = serializeOrderBase(currentOrder, config);
       const fiatPayer = getFiatPayer(flow, currentOrder.userAddress, lpAddress);
-      const lpMayReveal =
-        fiatPayer === lpAddress &&
-        FUNDED_OR_LATER.includes(currentOrder.status) &&
-        (currentOrder.lp ?? lp).status === 'APPROVED';
+      const lpHoldsTheFiat = fiatPayer === lpAddress && FUNDED_OR_LATER.includes(currentOrder.status);
+      const refusedProvider = lpHoldsTheFiat && (await this.providerRefused(standingProvider));
+      const lpMayReveal = lpHoldsTheFiat && standingProvider.status === 'APPROVED' && !refusedProvider;
       if (lpMayReveal && (await this.identityVerified(currentOrder.personId, this.prisma))) {
         serialized.payment_instructions = getPaymentInstructions(currentOrder);
         serialized.payment_institution = getPaymentInstitution(currentOrder);
       } else if (lpMayReveal) {
         serialized.payment_instructions_withheld = 'kyc_required';
+      } else if (refusedProvider) {
+        serialized.payment_instructions_withheld = 'provider_refused';
       }
 
       return {
