@@ -57,7 +57,7 @@ function makeSvc(orderOverrides: Partial<any> = {}, onChainStatus: string | null
     config: {
       upsert: jest.fn().mockResolvedValue({ postSettleDisputeWindowSecs: 3600, requireProof: true }),
     },
-    lp: { findUnique: jest.fn().mockResolvedValue({ id: 'lp-1', stellarAddress: LP_ADDR }) },
+    lp: { findUnique: jest.fn().mockResolvedValue({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'APPROVED', personId: null }) },
   } as any;
 
   const stellar = {

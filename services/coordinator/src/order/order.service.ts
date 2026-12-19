@@ -434,7 +434,7 @@ export class OrderService {
           HttpStatus.CONFLICT,
         );
       }
-      if (onChain && this.status.tradeBindsToOrder(onChain, order) && isAhead(onChain.status, order.status)) {
+      if (onChain && (await this.status.tradeBindsToOrder(onChain, order)) && isAhead(onChain.status, order.status)) {
         const written = await this.prisma.order.updateMany({
           where: { id, status: order.status },
           data: {
