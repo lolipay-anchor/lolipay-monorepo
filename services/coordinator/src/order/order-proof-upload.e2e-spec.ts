@@ -533,4 +533,30 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
     const lpAfter = await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
     expect(lpAfter.body.dispute_note).toBe('unsigned words');
   });
+
+  it('the eleventh evidence upload of one party is refused with 409 on a real bucket, the other party is not affected', async () => {
+    const orderId = await createFundedWithdrawOrder();
+    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
+      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FIAT_PAID') as any);
+    await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${userJwt}`).expect(200);
+
+    for (let i = 0; i < 10; i++) {
+      await request(app.getHttpServer())
+        .post(`/orders/${orderId}/dispute-evidence`)
+        .set('Authorization', `Bearer ${userJwt}`)
+        .attach('file', JPG, { filename: 'e.jpg', contentType: 'image/jpeg' })
+        .expect(200);
+    }
+    const refused = await request(app.getHttpServer())
+      .post(`/orders/${orderId}/dispute-evidence`)
+      .set('Authorization', `Bearer ${userJwt}`)
+      .attach('file', JPG, { filename: 'e.jpg', contentType: 'image/jpeg' })
+      .expect(409);
+    expect(refused.body.message).toContain('10 times');
+    await request(app.getHttpServer())
+      .post(`/orders/${orderId}/dispute-evidence`)
+      .set('Authorization', `Bearer ${lpJwt}`)
+      .attach('file', JPG, { filename: 'e.jpg', contentType: 'image/jpeg' })
+      .expect(200);
+  });
 });
