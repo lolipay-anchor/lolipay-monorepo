@@ -12,6 +12,7 @@ import { userLostDispute, providerLostDispute } from '../reputation/dispute-outc
 import { UserReputationService } from '../reputation/user-reputation.service';
 import { recordAudit } from '../admin/admin-audit';
 import { Prisma } from '../generated/prisma/client';
+import { eventPosOf } from './event-position';
 
 export function attributeDisputer(
   by: string,
@@ -37,13 +38,21 @@ const POST_SETTLE_TERMINAL = ['RELEASED', 'REFUNDED'] as const;
 const STATUS_BEFORE: Record<string, string[]> = {
   FUNDED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'EXPIRED', 'CANCELLED'],
   FIAT_PAID: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'EXPIRED', 'CANCELLED'],
-  DISPUTED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'EXPIRED', 'CANCELLED'],
   RELEASED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'DISPUTED', 'EXPIRED', 'CANCELLED'],
   REFUNDED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'DISPUTED', 'EXPIRED', 'CANCELLED'],
 };
 
 export const LOOKBACK_LEDGERS = 17280;
 export const LEDGER_SECONDS = 5;
+
+type EscrowEvent = {
+  id?: string;
+  topic: any[];
+  value: any;
+  contractId?: any;
+  txHash?: string;
+  ledgerClosedAt?: string;
+};
 
 function settlementHashOf(ev: { txHash?: string }): string | undefined {
   const h = ev.txHash;
@@ -133,7 +142,7 @@ export class IndexerService {
     return Math.max(1, latest.sequence - LOOKBACK_LEDGERS);
   }
 
-  private async applyEvent(ev: { id?: string; topic: any[]; value: any; contractId?: any; txHash?: string; ledgerClosedAt?: string }): Promise<number> {
+  private async applyEvent(ev: EscrowEvent): Promise<number> {
     if (!ev.topic || ev.topic.length < 2) return 0;
     const toScVal = (t: any) =>
       typeof t === 'string' ? xdr.ScVal.fromXdr(t, 'base64') : t;
@@ -187,8 +196,29 @@ export class IndexerService {
     if (name === 'disputed') return this.applyDisputedEvent(ev, order, toScVal);
 
     const target = EVENT_STATUS[name];
-    const hash = settlementHashOf(ev);
     const settling = target === 'RELEASED' || target === 'REFUNDED';
+    const pos = settling ? eventPosOf(ev) : null;
+    const advanced = await this.applyStatusEvent(ev, order, evContractId, target, settling, pos);
+    if (pos !== null) await this.seedPosition(order.id, pos);
+    return advanced;
+  }
+
+  private async seedPosition(orderId: string, pos: bigint): Promise<void> {
+    await this.prisma.order.updateMany({
+      where: { id: orderId, eventPos: { lt: pos } },
+      data: { eventPos: pos },
+    });
+  }
+
+  private async applyStatusEvent(
+    ev: EscrowEvent,
+    order: any,
+    evContractId: string,
+    target: string,
+    settling: boolean,
+    pos: bigint | null,
+  ): Promise<number> {
+    const hash = settlementHashOf(ev);
 
     if (settling && hash && order.status === target && !order.settlementTxHash) {
       return this.backfillSettlementHash(order, target, hash);
@@ -211,13 +241,17 @@ export class IndexerService {
         }
         extra = {
           settledStatus: target as any,
-          settledAt: onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : new Date(),
+          settledAt: onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : disputeStampFor(ev),
           ...(onChain?.postSettleDeadline ? { postSettleDeadline: onChain.postSettleDeadline } : {}),
           ...(hash ? { settlementTxHash: hash } : {}),
         };
       }
       const res = await this.prisma.order.updateMany({
-        where: { id: order.id, status: { in: STATUS_BEFORE[target] as any[] } },
+        where: {
+          id: order.id,
+          status: { in: STATUS_BEFORE[target] as any[] },
+          ...(pos === null ? {} : { eventPos: { lt: pos } }),
+        },
         data: { status: target as any, ...extra },
       });
       if (res.count === 0) {
@@ -278,7 +312,7 @@ export class IndexerService {
   }
 
   private async applyDisputedEvent(
-    ev: { value: any; contractId?: any; ledgerClosedAt?: string },
+    ev: EscrowEvent,
     order: { id: string; tradeId: string; status: string },
     toScVal: (t: any) => any,
   ): Promise<number> {
@@ -290,31 +324,16 @@ export class IndexerService {
       disputedBy = undefined;
     }
 
-    if ((POST_SETTLE_TERMINAL as readonly string[]).includes(order.status)) {
-      const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
-      const onChain = await this.stellar.getTradeStatusStrict(contractId, order.tradeId);
-      if (!onChain || onChain.status !== 'DISPUTED') {
-        return 0;
-      }
-
-      const res = await this.prisma.order.updateMany({
-        where: { id: order.id, status: { in: ['RELEASED', 'REFUNDED'] } },
-        data: { status: 'DISPUTED', disputeAt: disputeStampFor(ev) },
-      });
-      if (res.count === 0) return 0;
-      await this.reconcileDisputeMetadata(order.id, disputedBy);
-      await this.notifySafely(order, 'DISPUTED');
-      return 1;
-    }
-
-    const target = 'DISPUTED';
+    const pos = eventPosOf(ev);
+    const raisedAt = disputeStampFor(ev);
     const res = await this.prisma.order.updateMany({
-      where: { id: order.id, status: { in: STATUS_BEFORE[target] as any[] } },
-      data: { status: target as any, disputeAt: disputeStampFor(ev) },
+      where: { id: order.id, eventPos: { lt: pos } },
+      data: { status: 'DISPUTED', disputeAt: raisedAt, eventPos: pos },
     });
     if (res.count === 0) return 0;
     await this.reconcileDisputeMetadata(order.id, disputedBy);
-    await this.notifySafely(order, target);
+    const settledAt = (order as { settledAt?: Date | null }).settledAt;
+    if (!settledAt || raisedAt.getTime() >= settledAt.getTime()) await this.notifySafely(order, 'DISPUTED');
     return 1;
   }
 
@@ -341,7 +360,7 @@ export class IndexerService {
   }
 
   private async applyResolvedEvent(
-    ev: { id?: string; value: any; contractId?: any; txHash?: string },
+    ev: EscrowEvent,
     order: { id: string; tradeId: string; status: string; userAddress: string; flow: string },
     toScVal: (t: any) => any,
   ): Promise<number> {
@@ -364,6 +383,7 @@ export class IndexerService {
     const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
 
     if (val.post_settle !== true) {
+      const pos = eventPosOf(ev);
       let onChain;
       try {
         onChain = await this.stellar.getTradeStatus(contractId, order.tradeId);
@@ -374,7 +394,7 @@ export class IndexerService {
 
       const resolution = val.released ? 'released' : 'refunded';
       const settledAt =
-        onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : new Date();
+        onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : disputeStampFor(ev);
       const latched = onChain?.postSettleDeadline
         ? { postSettleDeadline: onChain.postSettleDeadline }
         : {};
@@ -392,6 +412,7 @@ export class IndexerService {
           data: { status: target as any, settledStatus: target as any, settledAt, resolution, ...latched, ...(hash ? { settlementTxHash: hash } : {}) },
         });
         if (written.count > 0) await this.closeDisputeRound(tx, order.id, contractId);
+        await tx.order.updateMany({ where: { id: order.id, eventPos: { lt: pos } }, data: { eventPos: pos } });
         return { replay: false, written: written.count };
       });
       if (res.replay) {
@@ -533,7 +554,8 @@ export class IndexerService {
 
 function disputeStampFor(ev: { ledgerClosedAt?: string }): Date {
   const closed = ev.ledgerClosedAt ? new Date(ev.ledgerClosedAt) : null;
-  return closed && !Number.isNaN(closed.getTime()) ? closed : new Date();
+  if (!closed || Number.isNaN(closed.getTime())) throw new Error('event: the ledger close time is missing or unreadable');
+  return closed;
 }
 
 function eventContractId(ev: { contractId?: any }): string | undefined {
