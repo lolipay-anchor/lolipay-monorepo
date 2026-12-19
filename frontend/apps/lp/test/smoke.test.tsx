@@ -214,6 +214,53 @@ describe('AppGate (LP)', () => {
     expect(screen.queryByTestId('lp-shell')).toBeNull()
   })
 
+  it('keeps sending the heartbeat while the first profile read is refused with 429, so the provider does not drop out of matching', async () => {
+    sessionStorage.setItem('lp_jwt', 'valid-jwt')
+    vi.mocked(apiClient.getLpMe).mockRejectedValue(new apiClient.ApiError(429, 'Too many attempts'))
+
+    render(
+      <TestProviders kit={fakeKit}>
+        <AppGate>
+          <div data-testid="lp-shell">LP SHELL</div>
+        </AppGate>
+      </TestProviders>,
+    )
+
+    await waitFor(() => expect(screen.getByText(/Couldn't load your LP profile/i)).toBeTruthy())
+    await waitFor(() => expect(apiClient.heartbeat).toHaveBeenCalledTimes(1))
+  })
+
+  it('sends no heartbeat when there is no session', async () => {
+
+    render(
+      <TestProviders kit={fakeKit}>
+        <AppGate>
+          <div data-testid="lp-shell">LP SHELL</div>
+        </AppGate>
+      </TestProviders>,
+    )
+
+    await waitFor(() => expect(screen.getByText('Connect Wallet')).toBeTruthy())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(apiClient.heartbeat).not.toHaveBeenCalled()
+  })
+
+  it('sends no heartbeat for a wallet that is not a provider', async () => {
+    sessionStorage.setItem('lp_jwt', 'some-jwt')
+    vi.mocked(apiClient.getLpMe).mockResolvedValueOnce(null)
+
+    render(
+      <TestProviders kit={fakeKit}>
+        <AppGate>
+          <div data-testid="lp-shell">LP SHELL</div>
+        </AppGate>
+      </TestProviders>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId('apply-contact')).toBeTruthy())
+    expect(apiClient.heartbeat).not.toHaveBeenCalled()
+  })
+
   it('keeps the dashboard (NOT the recovery screen) when a refetch errors but a profile is cached', async () => {
     sessionStorage.setItem('lp_jwt', 'approved-jwt')
     queryClient.setQueryData(['lpMe'], makeLpMe('APPROVED'))
