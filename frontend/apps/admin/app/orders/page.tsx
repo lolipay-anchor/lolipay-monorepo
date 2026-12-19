@@ -44,7 +44,7 @@ const NO_OPEN_DISPUTES = `No open disputes found. ${NEWEST_50_NOTE}`
 const UNIT_NOTE =
   'Type 10000000 for 1 USDC (a 1 and seven zeros), with no decimal point. Check the amount in USDC on the Recover button before you press it.'
 
-function unanswered(err: unknown) {
+export function unanswered(err: unknown) {
   if (!(err instanceof Error)) {
     return typeof err === 'object' && err !== null && 'code' in err && ![-32700, -32600, -32601, -32602].includes((err as { code: number }).code)
   }
@@ -54,8 +54,8 @@ function unanswered(err: unknown) {
 
 export const RPC_TIMEOUT_MS = 15000
 
-export function makeServer(url: string, timeoutMs = RPC_TIMEOUT_MS, allowHttp = false) {
-  const server = new rpc.Server(url, { allowHttp })
+export function makeServer(url: string, timeoutMs = RPC_TIMEOUT_MS) {
+  const server = new rpc.Server(url)
   server.httpClient.defaults.timeout = timeoutMs
   return server
 }
@@ -839,6 +839,7 @@ export function SlashAction({
   const [busy, setBusy] = React.useState(false)
   const [sentAmount, setSentAmount] = React.useState('')
   const typedAgainst = React.useRef<string | null>(null)
+  const rebind = React.useRef(false)
   const [error, setError] = React.useState<string | null>(null)
   const [state, setState] = React.useState<{
     recovered: string
@@ -864,7 +865,10 @@ export function SlashAction({
         established: st.liability_established,
       }
       setState(next)
-      if (typedAgainst.current !== null && typedAgainst.current !== next.recovered) {
+      if (rebind.current) {
+        rebind.current = false
+        typedAgainst.current = next.recovered
+      } else if (typedAgainst.current !== null && typedAgainst.current !== next.recovered) {
         typedAgainst.current = null
         setAmount('')
       }
@@ -899,7 +903,7 @@ export function SlashAction({
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Slash failed')
         setBusy(false)
-        typedAgainst.current = null
+        rebind.current = true
         await load()
         return
       }

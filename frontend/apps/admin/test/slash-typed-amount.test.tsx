@@ -242,6 +242,20 @@ it('shows the new figure after the server refuses because the figure moved', asy
   expect(amt()).toBe('10000000')
 })
 
+it('after a refusal the amount is bound to the new figure, so a later change to it empties the field', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValueOnce(st('20000000')).mockResolvedValue(st('30000000'))
+  vi.mocked(api.getSlashTx).mockRejectedValue(new Error('moved'))
+  const r = render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(amt()).toBe('10000000')
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
+  await settle()
+  expect(amt()).toBe('')
+})
+
 it('sends the recovered figure the page showed, not a fresh read', async () => {
   vi.mocked(api.getSlashState).mockResolvedValueOnce(st('20000000')).mockResolvedValue(st('30000000'))
   render(wrap(B))

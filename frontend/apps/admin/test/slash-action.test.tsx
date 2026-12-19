@@ -266,7 +266,7 @@ describe('SlashAction', () => {
         <SlashAction
           order={order('WITHDRAW', 'RELEASED')}
           onSlashed={onSlashed}
-          submitFn={vi.fn(async () => { throw new Error('Submission failed (ERROR)') })}
+          submitFn={vi.fn(async () => { throw new Error('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.') })}
         />
       </TestProviders>,
     )
@@ -275,7 +275,7 @@ describe('SlashAction', () => {
     await screen.findByText(/already recovered/)
     fireEvent.click(screen.getByTestId('slash-submit'))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Submission failed')
+    expect(alert.textContent).toBe('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.')
     expect(onSlashed).not.toHaveBeenCalled()
   })
 })
