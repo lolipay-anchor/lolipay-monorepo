@@ -1,0 +1,139 @@
+{
+  "effects": {
+    "_embedded": {
+      "records": []
+    },
+    "_links": {
+      "next": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/effects?cursor=&limit=200&order=asc"
+      },
+      "prev": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/effects?cursor=&limit=200&order=desc"
+      },
+      "self": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/effects?cursor=&limit=200&order=asc"
+      }
+    }
+  },
+  "operations": {
+    "_embedded": {
+      "records": [
+        {
+          "_links": {
+            "effects": {
+              "href": "https://horizon-testnet.stellar.org/operations/19152066626748417/effects"
+            },
+            "precedes": {
+              "href": "https://horizon-testnet.stellar.org/effects?order=asc&cursor=19152066626748417"
+            },
+            "self": {
+              "href": "https://horizon-testnet.stellar.org/operations/19152066626748417"
+            },
+            "succeeds": {
+              "href": "https://horizon-testnet.stellar.org/effects?order=desc&cursor=19152066626748417"
+            },
+            "transaction": {
+              "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a"
+            }
+          },
+          "address": "",
+          "asset_balance_changes": null,
+          "created_at": "2026-09-02T03:25:27Z",
+          "function": "HostFunctionTypeHostFunctionTypeInvokeContract",
+          "id": "19152066626748417",
+          "paging_token": "19152066626748417",
+          "parameters": [
+            {
+              "type": "Address",
+              "value": "AAAAEgAAAAHUnrr6tjmuDu9mImRqYmTR1ZTLks8gqB0DhoNOXI6mgQ=="
+            },
+            {
+              "type": "Sym",
+              "value": "AAAADwAAAA5tYXJrX2ZpYXRfcGFpZAAA"
+            },
+            {
+              "type": "Bytes",
+              "value": "AAAADQAAACCi44byM2cj3GO23sceC9g4ph9GlIT9yQiGzwMel+2RNQ=="
+            },
+            {
+              "type": "Address",
+              "value": "AAAAEgAAAAAAAAAA9XD6G5QwaYqPB22+/PxrVQ0XlzTQsbPESfRd/xBy3Pk="
+            }
+          ],
+          "salt": "",
+          "source_account": "GD2XB6Q3SQYGTCUPA5W357H4NNKQ2F4XGTILDM6EJH2F37YQOLOPTPP2",
+          "transaction_hash": "27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a",
+          "transaction_successful": true,
+          "type": "invoke_host_function",
+          "type_i": 24
+        }
+      ]
+    },
+    "_links": {
+      "next": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/operations?cursor=19152066626748417&limit=200&order=asc"
+      },
+      "prev": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/operations?cursor=19152066626748417&limit=200&order=desc"
+      },
+      "self": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/operations?cursor=&limit=200&order=asc"
+      }
+    }
+  },
+  "transaction": {
+    "_links": {
+      "account": {
+        "href": "https://horizon-testnet.stellar.org/accounts/GD2XB6Q3SQYGTCUPA5W357H4NNKQ2F4XGTILDM6EJH2F37YQOLOPTPP2"
+      },
+      "effects": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/effects{?cursor,limit,order}",
+        "templated": true
+      },
+      "ledger": {
+        "href": "https://horizon-testnet.stellar.org/ledgers/4459188"
+      },
+      "operations": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a/operations{?cursor,limit,order}",
+        "templated": true
+      },
+      "precedes": {
+        "href": "https://horizon-testnet.stellar.org/transactions?order=asc&cursor=19152066626748416"
+      },
+      "self": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a"
+      },
+      "succeeds": {
+        "href": "https://horizon-testnet.stellar.org/transactions?order=desc&cursor=19152066626748416"
+      },
+      "transaction": {
+        "href": "https://horizon-testnet.stellar.org/transactions/27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a"
+      }
+    },
+    "created_at": "2026-09-02T03:25:27Z",
+    "envelope_xdr": "AAAAAgAAAAD1cPoblDBpio8Hbb78/GtVDReXNNCxs8RJ9F3/EHLc+QAASjAAQlRXAAAAAQAAAAEAAAAAAAAAAAAAAABql5hPAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAAB1J66+rY5rg7vZiJkamJk0dWUy5LPIKgdA4aDTlyOpoEAAAAObWFya19maWF0X3BhaWQAAAAAAAIAAAANAAAAIKLjhvIzZyPcY7bexx4L2DimH0aUhP3JCIbPAx6X7ZE1AAAAEgAAAAAAAAAA9XD6G5QwaYqPB22+/PxrVQ0XlzTQsbPESfRd/xBy3PkAAAABAAAAAAAAAAAAAAAB1J66+rY5rg7vZiJkamJk0dWUy5LPIKgdA4aDTlyOpoEAAAAObWFya19maWF0X3BhaWQAAAAAAAIAAAANAAAAIKLjhvIzZyPcY7bexx4L2DimH0aUhP3JCIbPAx6X7ZE1AAAAEgAAAAAAAAAA9XD6G5QwaYqPB22+/PxrVQ0XlzTQsbPESfRd/xBy3PkAAAAAAAAAAQAAAAAAAAACAAAABgAAAAHUnrr6tjmuDu9mImRqYmTR1ZTLks8gqB0DhoNOXI6mgQAAABQAAAABAAAABy5CywFg+hbvq+ukk0T1HRJ/bWb8bOGD/8areG7Qf4jhAAAAAQAAAAYAAAAB1J66+rY5rg7vZiJkamJk0dWUy5LPIKgdA4aDTlyOpoEAAAAQAAAAAQAAAAIAAAAPAAAABVRyYWRlAAAAAAAADQAAACCi44byM2cj3GO23sceC9g4ph9GlIT9yQiGzwMel+2RNQAAAAEADlSdAAAAAAAABTwAAAAAAABJzAAAAAEQctz5AAAAQIvBJ/WGYcofFgVCWPjgh3Oo7r/+MnulmcYEbpd+GOUzinMdZA7CvltyA8NH58CwCt+VjIeLYnahUV0scE2iGQk=",
+    "fee_account": "GD2XB6Q3SQYGTCUPA5W357H4NNKQ2F4XGTILDM6EJH2F37YQOLOPTPP2",
+    "fee_charged": "9289",
+    "fee_meta_xdr": "AAAAAgAAAAMAQlRXAAAAAAAAAAD1cPoblDBpio8Hbb78/GtVDReXNNCxs8RJ9F3/EHLc+QAAABdIdugAAEJUVwAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAEARAq0AAAAAAAAAAD1cPoblDBpio8Hbb78/GtVDReXNNCxs8RJ9F3/EHLc+QAAABdIdp3QAEJUVwAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAA==",
+    "hash": "27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a",
+    "id": "27aaf851ac56d1650964058d5847368b42881961a40e0888b562cd602d85eb4a",
+    "ledger": 4459188,
+    "max_fee": "18992",
+    "memo_type": "none",
+    "operation_count": 1,
+    "paging_token": "19152066626748416",
+    "preconditions": {
+      "timebounds": {
+        "max_time": "1788319823",
+        "min_time": "0"
+      }
+    },
+    "result_xdr": "AAAAAAAAJEkAAAAAAAAAAQAAAAAAAAAYAAAAAF0mfQy7L8KnkgtQb4abwIkL5fKg42wI7Jo9bH1gMGBkAAAAAA==",
+    "signatures": [
+      "i8En9YZhyh8WBUJY+OCHc6juv/4ye6WZxgRul34Y5TOKcx1kDsK+W3IDw0fnwLAK35WMh4tidqFRXSxwTaIZCQ=="
+    ],
+    "source_account": "GD2XB6Q3SQYGTCUPA5W357H4NNKQ2F4XGTILDM6EJH2F37YQOLOPTPP2",
+    "source_account_sequence": "18670081101791233",
+    "successful": true
+  }
+}

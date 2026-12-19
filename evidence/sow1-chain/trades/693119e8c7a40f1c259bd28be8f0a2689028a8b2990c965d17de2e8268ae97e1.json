@@ -1,0 +1,269 @@
+{
+  "build_exit_code": 0,
+  "build_stderr": "",
+  "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+  "return_value_decoded": {
+    "map": [
+      {
+        "key": {
+          "symbol": "confirm_deadline"
+        },
+        "val": {
+          "u64": "1790796596"
+        }
+      },
+      {
+        "key": {
+          "symbol": "confirmer"
+        },
+        "val": {
+          "address": "GBGZH3WU3RLHHR2J626CYFFVUD5KQKIOVMWJ3HE6BE44TMUZQSFKXCIN"
+        }
+      },
+      {
+        "key": {
+          "symbol": "created_at"
+        },
+        "val": {
+          "u64": "1790793017"
+        }
+      },
+      {
+        "key": {
+          "symbol": "dispute_deadline"
+        },
+        "val": {
+          "u64": "1790803796"
+        }
+      },
+      {
+        "key": {
+          "symbol": "dispute_window"
+        },
+        "val": {
+          "u64": "86400"
+        }
+      },
+      {
+        "key": {
+          "symbol": "disputed_by"
+        },
+        "val": "void"
+      },
+      {
+        "key": {
+          "symbol": "fiat_amount"
+        },
+        "val": {
+          "i128": "240000"
+        }
+      },
+      {
+        "key": {
+          "symbol": "fiat_currency"
+        },
+        "val": {
+          "symbol": "IDR"
+        }
+      },
+      {
+        "key": {
+          "symbol": "flow"
+        },
+        "val": {
+          "u32": 0
+        }
+      },
+      {
+        "key": {
+          "symbol": "has_pre_dispute_status"
+        },
+        "val": {
+          "bool": false
+        }
+      },
+      {
+        "key": {
+          "symbol": "liability_established"
+        },
+        "val": {
+          "bool": false
+        }
+      },
+      {
+        "key": {
+          "symbol": "lp_fee_bps"
+        },
+        "val": {
+          "u32": 120
+        }
+      },
+      {
+        "key": {
+          "symbol": "lp_wallet"
+        },
+        "val": {
+          "address": "GBGZH3WU3RLHHR2J626CYFFVUD5KQKIOVMWJ3HE6BE44TMUZQSFKXCIN"
+        }
+      },
+      {
+        "key": {
+          "symbol": "pay_deadline"
+        },
+        "val": {
+          "u64": "1790794796"
+        }
+      },
+      {
+        "key": {
+          "symbol": "platform_fee_bps"
+        },
+        "val": {
+          "u32": 30
+        }
+      },
+      {
+        "key": {
+          "symbol": "platform_wallet"
+        },
+        "val": {
+          "address": "GDCPLKM7CKTQZVKJY4UXBNFLF6N3MT3ENKPTUG4FUGPIUTOQLXZISC6X"
+        }
+      },
+      {
+        "key": {
+          "symbol": "post_settle_deadline"
+        },
+        "val": {
+          "u64": "1790879462"
+        }
+      },
+      {
+        "key": {
+          "symbol": "pre_dispute_status"
+        },
+        "val": {
+          "u32": 0
+        }
+      },
+      {
+        "key": {
+          "symbol": "provider_post_settle_used"
+        },
+        "val": {
+          "bool": false
+        }
+      },
+      {
+        "key": {
+          "symbol": "recipient_post_settle_used"
+        },
+        "val": {
+          "bool": false
+        }
+      },
+      {
+        "key": {
+          "symbol": "resolver_deadline"
+        },
+        "val": {
+          "u64": "0"
+        }
+      },
+      {
+        "key": {
+          "symbol": "resolver_post_settle_used"
+        },
+        "val": {
+          "bool": false
+        }
+      },
+      {
+        "key": {
+          "symbol": "settled_at"
+        },
+        "val": {
+          "u64": "1790793062"
+        }
+      },
+      {
+        "key": {
+          "symbol": "slash_deadline"
+        },
+        "val": {
+          "u64": "1790879462"
+        }
+      },
+      {
+        "key": {
+          "symbol": "status"
+        },
+        "val": {
+          "u32": 2
+        }
+      },
+      {
+        "key": {
+          "symbol": "usdc_amount"
+        },
+        "val": {
+          "i128": "131988123"
+        }
+      },
+      {
+        "key": {
+          "symbol": "usdc_provider"
+        },
+        "val": {
+          "address": "GBGZH3WU3RLHHR2J626CYFFVUD5KQKIOVMWJ3HE6BE44TMUZQSFKXCIN"
+        }
+      },
+      {
+        "key": {
+          "symbol": "usdc_recipient"
+        },
+        "val": {
+          "address": "GCJYC6XBQDELB5ZJDN76KJGSWUY5P7OAQ4BTDFECOQXWJW3Z7U76DPSM"
+        }
+      },
+      {
+        "key": {
+          "symbol": "usdc_token"
+        },
+        "val": {
+          "address": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+        }
+      }
+    ]
+  },
+  "return_value_decoded_exit_code": 0,
+  "simulateTransaction_response": {
+    "id": 1,
+    "jsonrpc": "2.0",
+    "result": {
+      "events": [
+        "AAAAAQAAAAAAAAAAAAAAAgAAAAAAAAADAAAADwAAAAdmbl9jYWxsAAAAAA0AAAAg1J66+rY5rg7vZiJkamJk0dWUy5LPIKgdA4aDTlyOpoEAAAAPAAAACWdldF90cmFkZQAAAAAAAA0AAAAgaTEZ6MekDxwlm9KL6PCiaJAoqLKZDJZdF94ugmiul+E=",
+        "AAAAAQAAAAAAAAAB1J66+rY5rg7vZiJkamJk0dWUy5LPIKgdA4aDTlyOpoEAAAACAAAAAAAAAAIAAAAPAAAACWZuX3JldHVybgAAAAAAAA8AAAAJZ2V0X3RyYWRlAAAAAAAAEQAAAAEAAAAdAAAADwAAABBjb25maXJtX2RlYWRsaW5lAAAABQAAAABqvWM0AAAADwAAAAljb25maXJtZXIAAAAAAAASAAAAAAAAAABNk+7U3FZzx0n2vCwUtaD6qCkOqyydnJ4JOcmymYSKqwAAAA8AAAAKY3JlYXRlZF9hdAAAAAAABQAAAABqvVU5AAAADwAAABBkaXNwdXRlX2RlYWRsaW5lAAAABQAAAABqvX9UAAAADwAAAA5kaXNwdXRlX3dpbmRvdwAAAAAABQAAAAAAAVGAAAAADwAAAAtkaXNwdXRlZF9ieQAAAAABAAAADwAAAAtmaWF0X2Ftb3VudAAAAAAKAAAAAAAAAAAAAAAAAAOpgAAAAA8AAAANZmlhdF9jdXJyZW5jeQAAAAAAAA8AAAADSURSAAAAAA8AAAAEZmxvdwAAAAMAAAAAAAAADwAAABZoYXNfcHJlX2Rpc3B1dGVfc3RhdHVzAAAAAAAAAAAAAAAAAA8AAAAVbGlhYmlsaXR5X2VzdGFibGlzaGVkAAAAAAAAAAAAAAAAAAAPAAAACmxwX2ZlZV9icHMAAAAAAAMAAAB4AAAADwAAAAlscF93YWxsZXQAAAAAAAASAAAAAAAAAABNk+7U3FZzx0n2vCwUtaD6qCkOqyydnJ4JOcmymYSKqwAAAA8AAAAMcGF5X2RlYWRsaW5lAAAABQAAAABqvVwsAAAADwAAABBwbGF0Zm9ybV9mZWVfYnBzAAAAAwAAAB4AAAAPAAAAD3BsYXRmb3JtX3dhbGxldAAAAAASAAAAAAAAAADE9amfEqcM1UnHKXC0qy+btk9kap86G4WhnopN0F3yiQAAAA8AAAAUcG9zdF9zZXR0bGVfZGVhZGxpbmUAAAAFAAAAAGq+puYAAAAPAAAAEnByZV9kaXNwdXRlX3N0YXR1cwAAAAAAAwAAAAAAAAAPAAAAGXByb3ZpZGVyX3Bvc3Rfc2V0dGxlX3VzZWQAAAAAAAAAAAAAAAAAAA8AAAAacmVjaXBpZW50X3Bvc3Rfc2V0dGxlX3VzZWQAAAAAAAAAAAAAAAAADwAAABFyZXNvbHZlcl9kZWFkbGluZQAAAAAAAAUAAAAAAAAAAAAAAA8AAAAZcmVzb2x2ZXJfcG9zdF9zZXR0bGVfdXNlZAAAAAAAAAAAAAAAAAAADwAAAApzZXR0bGVkX2F0AAAAAAAFAAAAAGq9VWYAAAAPAAAADnNsYXNoX2RlYWRsaW5lAAAAAAAFAAAAAGq+puYAAAAPAAAABnN0YXR1cwAAAAAAAwAAAAIAAAAPAAAAC3VzZGNfYW1vdW50AAAAAAoAAAAAAAAAAAAAAAAH3fqbAAAADwAAAA11c2RjX3Byb3ZpZGVyAAAAAAAAEgAAAAAAAAAATZPu1NxWc8dJ9rwsFLWg+qgpDqssnZyeCTnJspmEiqsAAAAPAAAADnVzZGNfcmVjaXBpZW50AAAAAAASAAAAAAAAAACTgXrhgMiw9ykbf+Uk0rUx1/3AhwMxlIJ0L2Tbef0/4QAAAA8AAAAKdXNkY190b2tlbgAAAAAAEgAAAAFQRc1ewHKado/VrQJQWFLfTwKNzoMOWsUiCbpISDsvAQ=="
+      ],
+      "latestLedger": 6313768,
+      "minResourceFee": "5954124",
+      "results": [
+        {
+          "auth": [],
+          "xdr": "AAAAEQAAAAEAAAAdAAAADwAAABBjb25maXJtX2RlYWRsaW5lAAAABQAAAABqvWM0AAAADwAAAAljb25maXJtZXIAAAAAAAASAAAAAAAAAABNk+7U3FZzx0n2vCwUtaD6qCkOqyydnJ4JOcmymYSKqwAAAA8AAAAKY3JlYXRlZF9hdAAAAAAABQAAAABqvVU5AAAADwAAABBkaXNwdXRlX2RlYWRsaW5lAAAABQAAAABqvX9UAAAADwAAAA5kaXNwdXRlX3dpbmRvdwAAAAAABQAAAAAAAVGAAAAADwAAAAtkaXNwdXRlZF9ieQAAAAABAAAADwAAAAtmaWF0X2Ftb3VudAAAAAAKAAAAAAAAAAAAAAAAAAOpgAAAAA8AAAANZmlhdF9jdXJyZW5jeQAAAAAAAA8AAAADSURSAAAAAA8AAAAEZmxvdwAAAAMAAAAAAAAADwAAABZoYXNfcHJlX2Rpc3B1dGVfc3RhdHVzAAAAAAAAAAAAAAAAAA8AAAAVbGlhYmlsaXR5X2VzdGFibGlzaGVkAAAAAAAAAAAAAAAAAAAPAAAACmxwX2ZlZV9icHMAAAAAAAMAAAB4AAAADwAAAAlscF93YWxsZXQAAAAAAAASAAAAAAAAAABNk+7U3FZzx0n2vCwUtaD6qCkOqyydnJ4JOcmymYSKqwAAAA8AAAAMcGF5X2RlYWRsaW5lAAAABQAAAABqvVwsAAAADwAAABBwbGF0Zm9ybV9mZWVfYnBzAAAAAwAAAB4AAAAPAAAAD3BsYXRmb3JtX3dhbGxldAAAAAASAAAAAAAAAADE9amfEqcM1UnHKXC0qy+btk9kap86G4WhnopN0F3yiQAAAA8AAAAUcG9zdF9zZXR0bGVfZGVhZGxpbmUAAAAFAAAAAGq+puYAAAAPAAAAEnByZV9kaXNwdXRlX3N0YXR1cwAAAAAAAwAAAAAAAAAPAAAAGXByb3ZpZGVyX3Bvc3Rfc2V0dGxlX3VzZWQAAAAAAAAAAAAAAAAAAA8AAAAacmVjaXBpZW50X3Bvc3Rfc2V0dGxlX3VzZWQAAAAAAAAAAAAAAAAADwAAABFyZXNvbHZlcl9kZWFkbGluZQAAAAAAAAUAAAAAAAAAAAAAAA8AAAAZcmVzb2x2ZXJfcG9zdF9zZXR0bGVfdXNlZAAAAAAAAAAAAAAAAAAADwAAAApzZXR0bGVkX2F0AAAAAAAFAAAAAGq9VWYAAAAPAAAADnNsYXNoX2RlYWRsaW5lAAAAAAAFAAAAAGq+puYAAAAPAAAABnN0YXR1cwAAAAAAAwAAAAIAAAAPAAAAC3VzZGNfYW1vdW50AAAAAAoAAAAAAAAAAAAAAAAH3fqbAAAADwAAAA11c2RjX3Byb3ZpZGVyAAAAAAAAEgAAAAAAAAAATZPu1NxWc8dJ9rwsFLWg+qgpDqssnZyeCTnJspmEiqsAAAAPAAAADnVzZGNfcmVjaXBpZW50AAAAAAASAAAAAAAAAACTgXrhgMiw9ykbf+Uk0rUx1/3AhwMxlIJ0L2Tbef0/4QAAAA8AAAAKdXNkY190b2tlbgAAAAAAEgAAAAFQRc1ewHKado/VrQJQWFLfTwKNzoMOWsUiCbpISDsvAQ=="
+        }
+      ],
+      "stateChanges": [
+        {
+          "after": "AEuXJwAAAAYAAAAAAAAAAdSeuvq2Oa4O72YiZGpiZNHVlMuSzyCoHQOGg05cjqaBAAAAEAAAAAEAAAACAAAADwAAAAVUcmFkZQAAAAAAAA0AAAAgaTEZ6MekDxwlm9KL6PCiaJAoqLKZDJZdF94ugmiul+EAAAABAAAAEQAAAAEAAAAdAAAADwAAABBjb25maXJtX2RlYWRsaW5lAAAABQAAAABqvWM0AAAADwAAAAljb25maXJtZXIAAAAAAAASAAAAAAAAAABNk+7U3FZzx0n2vCwUtaD6qCkOqyydnJ4JOcmymYSKqwAAAA8AAAAKY3JlYXRlZF9hdAAAAAAABQAAAABqvVU5AAAADwAAABBkaXNwdXRlX2RlYWRsaW5lAAAABQAAAABqvX9UAAAADwAAAA5kaXNwdXRlX3dpbmRvdwAAAAAABQAAAAAAAVGAAAAADwAAAAtkaXNwdXRlZF9ieQAAAAABAAAADwAAAAtmaWF0X2Ftb3VudAAAAAAKAAAAAAAAAAAAAAAAAAOpgAAAAA8AAAANZmlhdF9jdXJyZW5jeQAAAAAAAA8AAAADSURSAAAAAA8AAAAEZmxvdwAAAAMAAAAAAAAADwAAABZoYXNfcHJlX2Rpc3B1dGVfc3RhdHVzAAAAAAAAAAAAAAAAAA8AAAAVbGlhYmlsaXR5X2VzdGFibGlzaGVkAAAAAAAAAAAAAAAAAAAPAAAACmxwX2ZlZV9icHMAAAAAAAMAAAB4AAAADwAAAAlscF93YWxsZXQAAAAAAAASAAAAAAAAAABNk+7U3FZzx0n2vCwUtaD6qCkOqyydnJ4JOcmymYSKqwAAAA8AAAAMcGF5X2RlYWRsaW5lAAAABQAAAABqvVwsAAAADwAAABBwbGF0Zm9ybV9mZWVfYnBzAAAAAwAAAB4AAAAPAAAAD3BsYXRmb3JtX3dhbGxldAAAAAASAAAAAAAAAADE9amfEqcM1UnHKXC0qy+btk9kap86G4WhnopN0F3yiQAAAA8AAAAUcG9zdF9zZXR0bGVfZGVhZGxpbmUAAAAFAAAAAGq+puYAAAAPAAAAEnByZV9kaXNwdXRlX3N0YXR1cwAAAAAAAwAAAAAAAAAPAAAAGXByb3ZpZGVyX3Bvc3Rfc2V0dGxlX3VzZWQAAAAAAAAAAAAAAAAAAA8AAAAacmVjaXBpZW50X3Bvc3Rfc2V0dGxlX3VzZWQAAAAAAAAAAAAAAAAADwAAABFyZXNvbHZlcl9kZWFkbGluZQAAAAAAAAUAAAAAAAAAAAAAAA8AAAAZcmVzb2x2ZXJfcG9zdF9zZXR0bGVfdXNlZAAAAAAAAAAAAAAAAAAADwAAAApzZXR0bGVkX2F0AAAAAAAFAAAAAGq9VWYAAAAPAAAADnNsYXNoX2RlYWRsaW5lAAAAAAAFAAAAAGq+puYAAAAPAAAABnN0YXR1cwAAAAAAAwAAAAIAAAAPAAAAC3VzZGNfYW1vdW50AAAAAAoAAAAAAAAAAAAAAAAH3fqbAAAADwAAAA11c2RjX3Byb3ZpZGVyAAAAAAAAEgAAAAAAAAAATZPu1NxWc8dJ9rwsFLWg+qgpDqssnZyeCTnJspmEiqsAAAAPAAAADnVzZGNfcmVjaXBpZW50AAAAAAASAAAAAAAAAACTgXrhgMiw9ykbf+Uk0rUx1/3AhwMxlIJ0L2Tbef0/4QAAAA8AAAAKdXNkY190b2tlbgAAAAAAEgAAAAFQRc1ewHKado/VrQJQWFLfTwKNzoMOWsUiCbpISDsvAQAAAAA=",
+          "before": null,
+          "key": "AAAABgAAAAHUnrr6tjmuDu9mImRqYmTR1ZTLks8gqB0DhoNOXI6mgQAAABAAAAABAAAAAgAAAA8AAAAFVHJhZGUAAAAAAAANAAAAIGkxGejHpA8cJZvSi+jwomiQKKiymQyWXRfeLoJorpfhAAAAAQ==",
+          "type": "created"
+        }
+      ],
+      "transactionData": "AAAAAQAAAAEAAAAAAAAAAgAAAAYAAAAB1J66+rY5rg7vZiJkamJk0dWUy5LPIKgdA4aDTlyOpoEAAAAUAAAAAQAAAAcuQssBYPoW76vrpJNE9R0Sf21m/Gzhg//Gq3hu0H+I4QAAAAEAAAAGAAAAAdSeuvq2Oa4O72YiZGpiZNHVlMuSzyCoHQOGg05cjqaBAAAAEAAAAAEAAAACAAAADwAAAAVUcmFkZQAAAAAAAA0AAAAgaTEZ6MekDxwlm9KL6PCiaJAoqLKZDJZdF94ugmiul+EAAAABAAzy0wAABTwAAAU8AAAAAABa2kw="
+    }
+  },
+  "tradeId": "693119e8c7a40f1c259bd28be8f0a2689028a8b2990c965d17de2e8268ae97e1",
+  "unsigned_transaction_xdr": "AAAAAgAAAABFTLnJ9bYbPHbu4L3QcrzNlqJ0lvWVfMTuYSW3+KVcEwAAAGQAMaYZAAAAFwAAAAAAAAAAAAAAAQAAAAAAAAAYAAAAAAAAAAHUnrr6tjmuDu9mImRqYmTR1ZTLks8gqB0DhoNOXI6mgQAAAAlnZXRfdHJhZGUAAAAAAAABAAAADQAAACBpMRnox6QPHCWb0ovo8KJokCiospkMll0X3i6CaK6X4QAAAAAAAAAAAAAAAA=="
+}

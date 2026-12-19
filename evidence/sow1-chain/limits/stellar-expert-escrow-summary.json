@@ -1,0 +1,11 @@
+{
+  "contract": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+  "created": 1787758811,
+  "creator": "GBCUZOOJ6W3BWPDW53QL3UDSXTGZNITUS32ZK7GE5ZQSLN7YUVOBHKJT",
+  "errors": 0,
+  "events": 109,
+  "invocations": 110,
+  "storage_entries": 40,
+  "subinvocation": 0,
+  "wasm": "2e42cb0160fa16efabeba49344f51d127f6d66fc6ce183ffc6ab786ed07f88e1"
+}

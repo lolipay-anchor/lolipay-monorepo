@@ -1,0 +1,22 @@
+{
+  "contract_ids": {
+    "escrow": {
+      "contract_id_derived": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+      "exit_code": 0,
+      "salt": "930948aaf7d8a196cd45784828f54a7423a39db398fc0505bbd6d92fdb285592"
+    },
+    "staking": {
+      "contract_id_derived": "CAVJAMGCNBJQIDE6U7DHGYIWUREBOYH6PI2GWERLCF2DV6AGRAZOUBG2",
+      "exit_code": 0,
+      "salt": "59d6d45916c268fe9d13af7000124fe10a6a25f05758f45f2c915b2c9678b9b1"
+    }
+  },
+  "create_wasm_hash_in_envelope": {
+    "escrow": "2e42cb0160fa16efabeba49344f51d127f6d66fc6ce183ffc6ab786ed07f88e1",
+    "staking": "e09e1ffc049c9dcfa1ab576d680e897ed31f0ef02147d9771bca3c77525f0539"
+  },
+  "uploaded_wasm_sha256": {
+    "escrow-upload": "2e42cb0160fa16efabeba49344f51d127f6d66fc6ce183ffc6ab786ed07f88e1",
+    "staking-upload": "e09e1ffc049c9dcfa1ab576d680e897ed31f0ef02147d9771bca3c77525f0539"
+  }
+}

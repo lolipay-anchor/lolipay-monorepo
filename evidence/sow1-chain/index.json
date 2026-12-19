@@ -1,0 +1,702 @@
+[
+  {
+    "createdAt": "2026-08-26T16:01:24Z",
+    "function": "create_trade",
+    "hash": "1255a66d67d810a7c12e61c893d8c55358d9c74ccc3093f034fff1344cca17e3",
+    "ledger": 4347336,
+    "tradeId": "7e271b98318400923c256906c16315523bd1354eb54ed17ac71530a9aef0d7d0"
+  },
+  {
+    "createdAt": "2026-08-26T17:00:11Z",
+    "function": "refund",
+    "hash": "114fcb1c7c2144e013fd10725694013195362780c4423fe9fcb786c02fe33f52",
+    "ledger": 4348040,
+    "tradeId": "7e271b98318400923c256906c16315523bd1354eb54ed17ac71530a9aef0d7d0"
+  },
+  {
+    "createdAt": "2026-09-03T17:10:37Z",
+    "function": "create_trade",
+    "hash": "07beb167542a4bd3bdd2db643ee2e178572bd7a9ac982fca896797eb673271be",
+    "ledger": 4486370,
+    "tradeId": "a3dedd51ccc08e32958457260fb3e895c8df1dd2017645c472d57799efed3190"
+  },
+  {
+    "createdAt": "2026-09-03T17:10:57Z",
+    "function": "mark_fiat_paid",
+    "hash": "4c36e9d6b3fdbffa9387405b0f2e151c30cf6f20566538665022721ad04ac15a",
+    "ledger": 4486374,
+    "tradeId": "a3dedd51ccc08e32958457260fb3e895c8df1dd2017645c472d57799efed3190"
+  },
+  {
+    "createdAt": "2026-09-03T17:11:07Z",
+    "function": "confirm_and_release",
+    "hash": "263434539c45efd1ca9d130b17d8e0aeecef463a0bf69e4d2ec50dca1ff4b231",
+    "ledger": 4486376,
+    "tradeId": "a3dedd51ccc08e32958457260fb3e895c8df1dd2017645c472d57799efed3190"
+  },
+  {
+    "createdAt": "2026-09-03T17:11:27Z",
+    "function": "create_trade",
+    "hash": "9f51d59ac1a59e9e2a937e3a791cc145b12611abef72ddfbdede15dcf377011a",
+    "ledger": 4486380,
+    "tradeId": "68b10e54a5fd669cbd8e37c7fce094c269318927cfc5ea9d5627f316096ed88e"
+  },
+  {
+    "createdAt": "2026-09-03T18:15:07Z",
+    "function": "refund",
+    "hash": "608cd1bf1811ede8e70c09397eca53414db3d1b9811b399e1258cad85306d209",
+    "ledger": 4487144,
+    "tradeId": "68b10e54a5fd669cbd8e37c7fce094c269318927cfc5ea9d5627f316096ed88e"
+  },
+  {
+    "createdAt": "2026-09-04T20:10:02Z",
+    "function": "create_trade",
+    "hash": "3281a9b44ac0bcb3c9032952d4eb63facfb629568bee3bfa0f5e5ec33c5f9a9b",
+    "ledger": 4505803,
+    "tradeId": "ab2624597d8b983ec3e352d3a81e428f0c827324b7ac3f394e111dddd2cdaafb"
+  },
+  {
+    "createdAt": "2026-09-04T20:10:22Z",
+    "function": "mark_fiat_paid",
+    "hash": "e3979aa5f9bfd12004eec77bc2744be15789e80e2c9ae8b41708eed5f9f006a5",
+    "ledger": 4505807,
+    "tradeId": "ab2624597d8b983ec3e352d3a81e428f0c827324b7ac3f394e111dddd2cdaafb"
+  },
+  {
+    "createdAt": "2026-09-04T20:10:47Z",
+    "function": "confirm_and_release",
+    "hash": "ef00ca52cea5f2d866f17ee2960109ead1e13cf344c4b9b0071c8e11a945a8c2",
+    "ledger": 4505812,
+    "tradeId": "ab2624597d8b983ec3e352d3a81e428f0c827324b7ac3f394e111dddd2cdaafb"
+  },
+  {
+    "createdAt": "2026-09-04T20:11:02Z",
+    "function": "create_trade",
+    "hash": "62ce0609f3ac897e3b70e3a6d78ebe978d9fb05f7195d2ba748d41a73113616a",
+    "ledger": 4505815,
+    "tradeId": "6e50a77d1f40980591cbd81306aafe1234d0c0230bd38fa69a01f4244214aa90"
+  },
+  {
+    "createdAt": "2026-09-04T20:11:17Z",
+    "function": "mark_fiat_paid",
+    "hash": "a7715413e095f89a1c45cc032ff300c1645f294d749c070646c89254d9e183fe",
+    "ledger": 4505818,
+    "tradeId": "6e50a77d1f40980591cbd81306aafe1234d0c0230bd38fa69a01f4244214aa90"
+  },
+  {
+    "createdAt": "2026-09-04T20:11:22Z",
+    "function": "confirm_and_release",
+    "hash": "cf5ad6c98aab4ae5c71881c61710d281046779e172415b100757bbe0f2c621d6",
+    "ledger": 4505819,
+    "tradeId": "6e50a77d1f40980591cbd81306aafe1234d0c0230bd38fa69a01f4244214aa90"
+  },
+  {
+    "createdAt": "2026-09-04T20:11:52Z",
+    "function": "create_trade",
+    "hash": "c70ca8f559e6601b111498376696c5ac7ac2ecf8cd075005ed3c10e81cf9ea10",
+    "ledger": 4505825,
+    "tradeId": "7c974731dcf826e632c7e58ac85b0b78dca644b9513071f81a43faf3850a9a4a"
+  },
+  {
+    "createdAt": "2026-09-04T21:15:07Z",
+    "function": "refund",
+    "hash": "1304236762115009cdcc1065bf2099b93c88d9f88359cf6080ef8d13c9236570",
+    "ledger": 4506584,
+    "tradeId": "7c974731dcf826e632c7e58ac85b0b78dca644b9513071f81a43faf3850a9a4a"
+  },
+  {
+    "createdAt": "2026-09-07T04:17:32Z",
+    "function": "create_trade",
+    "hash": "42bff47def72a2a45edc366e443d99b7cc01c87aa4ac0f4703692925689f2c7a",
+    "ledger": 4546213,
+    "tradeId": "4a4fe46a90aee63e47b6cc833a4f0b28fad70fbac426278d24bfb4f8be42c860"
+  },
+  {
+    "createdAt": "2026-09-07T04:17:42Z",
+    "function": "mark_fiat_paid",
+    "hash": "3c1ea33128e240edd1d8e3e90afb821d97abc02bc4223cd6c4c6f2fa7f0fd4b0",
+    "ledger": 4546215,
+    "tradeId": "4a4fe46a90aee63e47b6cc833a4f0b28fad70fbac426278d24bfb4f8be42c860"
+  },
+  {
+    "createdAt": "2026-09-07T04:17:52Z",
+    "function": "confirm_and_release",
+    "hash": "4feff205eed9213188326023ee2f11af27349a6440246709ff476169347c25f1",
+    "ledger": 4546217,
+    "tradeId": "4a4fe46a90aee63e47b6cc833a4f0b28fad70fbac426278d24bfb4f8be42c860"
+  },
+  {
+    "createdAt": "2026-09-07T10:20:12Z",
+    "function": "create_trade",
+    "hash": "702c3a815c529a3c3b2306e32f0c32bc6a4aa307317a6f15baecb9db218d2559",
+    "ledger": 4550565,
+    "tradeId": "2a05dae9049c5e43cad69f05685e49442e6f72742a7b88bbd48fa91381d86811"
+  },
+  {
+    "createdAt": "2026-09-07T10:21:32Z",
+    "function": "mark_fiat_paid",
+    "hash": "50428358947af60bde577ad1b3e7242b75e8edcd0824bf68d1e1b8832f93a73e",
+    "ledger": 4550581,
+    "tradeId": "2a05dae9049c5e43cad69f05685e49442e6f72742a7b88bbd48fa91381d86811"
+  },
+  {
+    "createdAt": "2026-09-07T10:23:07Z",
+    "function": "confirm_and_release",
+    "hash": "21129990a9032a5fca2c690193796adf9926a0ca5c910db41b525b634e663837",
+    "ledger": 4550600,
+    "tradeId": "2a05dae9049c5e43cad69f05685e49442e6f72742a7b88bbd48fa91381d86811"
+  },
+  {
+    "createdAt": "2026-09-09T06:18:42Z",
+    "function": "create_trade",
+    "hash": "cae9c9f3105eb2a601af68275b09056be37b1bda01a5ab51b55f7b4b09eeb351",
+    "ledger": 4582227,
+    "tradeId": "a7338c81e3a5e10b53ccf6a6f9f1ac99bbe893f1d283218d1a3e60a6072b36b5"
+  },
+  {
+    "createdAt": "2026-09-09T06:19:02Z",
+    "function": "mark_fiat_paid",
+    "hash": "a20eac03881a1311e15e981ccf195a4a04e90775056603b455ee437368a1dcbb",
+    "ledger": 4582231,
+    "tradeId": "a7338c81e3a5e10b53ccf6a6f9f1ac99bbe893f1d283218d1a3e60a6072b36b5"
+  },
+  {
+    "createdAt": "2026-09-09T06:19:17Z",
+    "function": "confirm_and_release",
+    "hash": "3ff2cc9346f88d3b1264951235f72deeec874adda9b23f2aa23a09792d9b1971",
+    "ledger": 4582234,
+    "tradeId": "a7338c81e3a5e10b53ccf6a6f9f1ac99bbe893f1d283218d1a3e60a6072b36b5"
+  },
+  {
+    "createdAt": "2026-09-09T07:00:57Z",
+    "function": "create_trade",
+    "hash": "a33e74436bc305f13b24a4d1f063425bd3b7063f7ce96aece4826a04c5893c66",
+    "ledger": 4582734,
+    "tradeId": "b6b582b60fd6869f875b1f7c24478fb383839964e07b489c4f000235d88728b4"
+  },
+  {
+    "createdAt": "2026-09-09T07:01:12Z",
+    "function": "mark_fiat_paid",
+    "hash": "634612e4d157c099df38799c835fc97a4fcd6b11ada7c92c2864048023e44937",
+    "ledger": 4582737,
+    "tradeId": "b6b582b60fd6869f875b1f7c24478fb383839964e07b489c4f000235d88728b4"
+  },
+  {
+    "createdAt": "2026-09-09T07:01:42Z",
+    "function": "confirm_and_release",
+    "hash": "43fe0e5cff3e20c2c1328b23e18e53e4140aff22e8094af7c022c2e02087f856",
+    "ledger": 4582743,
+    "tradeId": "b6b582b60fd6869f875b1f7c24478fb383839964e07b489c4f000235d88728b4"
+  },
+  {
+    "createdAt": "2026-09-09T10:57:47Z",
+    "function": "create_trade",
+    "hash": "057f0761dbeaa4d724fb56bbf63a2000ba7bea654ebaef6e1817218950635cdf",
+    "ledger": 4585576,
+    "tradeId": "dda5fde4d9fe6ebcfe57056756d5db519dbbfde8cdde9d902dcd17cd2e82650c"
+  },
+  {
+    "createdAt": "2026-09-09T11:00:52Z",
+    "function": "mark_fiat_paid",
+    "hash": "9ccae0c5e75c0462fa441426d5e1ddd7daa7da521660fde37e9d316cd79799a0",
+    "ledger": 4585613,
+    "tradeId": "dda5fde4d9fe6ebcfe57056756d5db519dbbfde8cdde9d902dcd17cd2e82650c"
+  },
+  {
+    "createdAt": "2026-09-09T11:01:02Z",
+    "function": "confirm_and_release",
+    "hash": "b525f911fe63adb54029dba3118861539a955ed23ccbcf7cf7c0931031c1c3fa",
+    "ledger": 4585615,
+    "tradeId": "dda5fde4d9fe6ebcfe57056756d5db519dbbfde8cdde9d902dcd17cd2e82650c"
+  },
+  {
+    "createdAt": "2026-09-09T11:47:07Z",
+    "function": "create_trade",
+    "hash": "9259d0721c84e576c06d5cd70eec1e1dc63fe454e9849b247561216e250eea9c",
+    "ledger": 4586168,
+    "tradeId": "77758058f6c57f16c18bc8f7e4422ffec4ac697e570f2e15ac69f6b3ae9c67c8"
+  },
+  {
+    "createdAt": "2026-09-09T11:47:17Z",
+    "function": "mark_fiat_paid",
+    "hash": "c5eb369869f9fb744c1f40459cee73759a1b072c470a6e2940821e60fdc7b95f",
+    "ledger": 4586170,
+    "tradeId": "77758058f6c57f16c18bc8f7e4422ffec4ac697e570f2e15ac69f6b3ae9c67c8"
+  },
+  {
+    "createdAt": "2026-09-09T11:47:27Z",
+    "function": "confirm_and_release",
+    "hash": "ed76ed770f0bd7353210ca46b3588a98241eeb3c7bc257bacd1755c39d0c27da",
+    "ledger": 4586172,
+    "tradeId": "77758058f6c57f16c18bc8f7e4422ffec4ac697e570f2e15ac69f6b3ae9c67c8"
+  },
+  {
+    "createdAt": "2026-09-23T11:39:37Z",
+    "function": "create_trade",
+    "hash": "685c063be6117f50c495db83909c25ae6d73787720eb3ad7dd1db46796818bb7",
+    "ledger": 4827998,
+    "tradeId": "c56b225a4f86737923ae5ec81e7383395ed4e3f16750bb0984e58cefd8e75fce"
+  },
+  {
+    "createdAt": "2026-09-23T12:40:07Z",
+    "function": "refund",
+    "hash": "8accf1e89c687132f275f000cabe22a9583269450c53eb3595ac4ddde6541473",
+    "ledger": 4828724,
+    "tradeId": "c56b225a4f86737923ae5ec81e7383395ed4e3f16750bb0984e58cefd8e75fce"
+  },
+  {
+    "createdAt": "2026-09-24T07:47:42Z",
+    "function": "create_trade",
+    "hash": "ee0d2875fd3e9a098f521423ff3296ed7aa3e9131b6f305021f1a1df84205087",
+    "ledger": 4842495,
+    "tradeId": "3e3e9be5749487b7b98128d06a8691ad25d1907f8c722d66c34d993593867f4c"
+  },
+  {
+    "createdAt": "2026-09-24T08:50:07Z",
+    "function": "refund",
+    "hash": "1f9bc39a4311f5ba8c6d67244bb5612224f8ae81def6618534d39a5dff178bcc",
+    "ledger": 4843244,
+    "tradeId": "3e3e9be5749487b7b98128d06a8691ad25d1907f8c722d66c34d993593867f4c"
+  },
+  {
+    "createdAt": "2026-09-25T02:55:07Z",
+    "function": "create_trade",
+    "hash": "cb6ccbc89c22c09b75fca5ebd69f1a898626ac5c28008858df258aa144ea3165",
+    "ledger": 4856264,
+    "tradeId": "b73edde12e7c2eebfe83059cde1d6f83becc0fda951191e5c422111bc5f56b05"
+  },
+  {
+    "createdAt": "2026-09-25T02:58:37Z",
+    "function": "create_trade",
+    "hash": "7008e40cd2d4e2bd7edba6cd27f8503b865e02fb9690f6a2405108c296300176",
+    "ledger": 4856306,
+    "tradeId": "1fab05c366f08873df0cb3d46d74d31d22a7cda3e81602548255125ce16b0d46"
+  },
+  {
+    "createdAt": "2026-09-25T02:59:02Z",
+    "function": "mark_fiat_paid",
+    "hash": "1c705dd3043be58a72a13c0d40fd1437f22a52f3953e196b7e0fd882ac82b553",
+    "ledger": 4856311,
+    "tradeId": "1fab05c366f08873df0cb3d46d74d31d22a7cda3e81602548255125ce16b0d46"
+  },
+  {
+    "createdAt": "2026-09-25T02:59:27Z",
+    "function": "confirm_and_release",
+    "hash": "ee38c48e6cfc702882a7ba649e0949ece082596a861acb8db0abf9b9c43f1c66",
+    "ledger": 4856316,
+    "tradeId": "1fab05c366f08873df0cb3d46d74d31d22a7cda3e81602548255125ce16b0d46"
+  },
+  {
+    "createdAt": "2026-09-25T03:55:07Z",
+    "function": "refund",
+    "hash": "97c0d84b52889e91334ebc66e3a15cf53cf75efcfd9b9ea0a294ce1de49ac7d7",
+    "ledger": 4856984,
+    "tradeId": "b73edde12e7c2eebfe83059cde1d6f83becc0fda951191e5c422111bc5f56b05"
+  },
+  {
+    "createdAt": "2026-09-28T12:59:27Z",
+    "function": "create_trade",
+    "hash": "0582a7a0ad6073350c93d12eb0f99f743cdf2895034685fe8347a5098b62bc2f",
+    "ledger": 4915356,
+    "tradeId": "1df94e994f3fe3653685a41d47b9e1d72b4ba492638f0cd6b04975169ad8b0e6"
+  },
+  {
+    "createdAt": "2026-09-28T13:59:32Z",
+    "function": "refund",
+    "hash": "e7168047f3fcac2b855ec3a52b89231960044f7ec5101e4c51ba65e879d4155b",
+    "ledger": 4916077,
+    "tradeId": "1df94e994f3fe3653685a41d47b9e1d72b4ba492638f0cd6b04975169ad8b0e6"
+  },
+  {
+    "createdAt": "2026-09-28T16:45:27Z",
+    "function": "create_trade",
+    "hash": "ca25489a775a52fa3d6f9d161d6e9cf4701d5e2eb5081c6ad9faa910c6342c63",
+    "ledger": 4918068,
+    "tradeId": "ffbbd70e141553f7ddb698aaa5e31b0fc95bac0ca72a4ad357bcc39f56da369d"
+  },
+  {
+    "createdAt": "2026-09-28T16:50:32Z",
+    "function": "create_trade",
+    "hash": "85bc5b429906d110b85f0e78296f416acce6c5f345b5827e2df3bf5f910862ee",
+    "ledger": 4918129,
+    "tradeId": "1f12ee1d4b0d7eaf37221cf9c3a0d3aabaf004cd7fe52467b5f560157a903e11"
+  },
+  {
+    "createdAt": "2026-09-28T16:50:57Z",
+    "function": "mark_fiat_paid",
+    "hash": "0c084b6c4ba5f8c2fb319c36f17253cf8a549b1dae792c81ea9255c6832af2f3",
+    "ledger": 4918134,
+    "tradeId": "1f12ee1d4b0d7eaf37221cf9c3a0d3aabaf004cd7fe52467b5f560157a903e11"
+  },
+  {
+    "createdAt": "2026-09-28T16:52:32Z",
+    "function": "confirm_and_release",
+    "hash": "f1ef2782c134857af5ddf0854861160501e883f0407e49de3d5e9ddb39c419c8",
+    "ledger": 4918153,
+    "tradeId": "1f12ee1d4b0d7eaf37221cf9c3a0d3aabaf004cd7fe52467b5f560157a903e11"
+  },
+  {
+    "createdAt": "2026-09-28T16:57:07Z",
+    "function": "create_trade",
+    "hash": "83313511dcdd469ac79861d1f55efa714a9c215a9cc4433d5e81e8698ebf1a94",
+    "ledger": 4918208,
+    "tradeId": "03c11fe2b51cc998cb680aa6e7caaca3a6526d66e7afdb40d291f629d52917d4"
+  },
+  {
+    "createdAt": "2026-09-28T16:57:52Z",
+    "function": "mark_fiat_paid",
+    "hash": "f8fc5d3140ed349c555cb41f71e90dcdf8d59a092ca130ea2f696ec6058d93ce",
+    "ledger": 4918217,
+    "tradeId": "03c11fe2b51cc998cb680aa6e7caaca3a6526d66e7afdb40d291f629d52917d4"
+  },
+  {
+    "createdAt": "2026-09-28T17:02:12Z",
+    "function": "confirm_and_release",
+    "hash": "9f992712f7845fee15e60f30c52ec1807c4466157f0fa58b3d96b843d79b983a",
+    "ledger": 4918269,
+    "tradeId": "03c11fe2b51cc998cb680aa6e7caaca3a6526d66e7afdb40d291f629d52917d4"
+  },
+  {
+    "createdAt": "2026-09-28T17:45:07Z",
+    "function": "refund",
+    "hash": "4bfdf43bb5fcce8339544ee08efe4ab3b6537bbbf61f1b763bf92c918ac46774",
+    "ledger": 4918784,
+    "tradeId": "ffbbd70e141553f7ddb698aaa5e31b0fc95bac0ca72a4ad357bcc39f56da369d"
+  },
+  {
+    "createdAt": "2026-09-30T07:35:52Z",
+    "function": "create_trade",
+    "hash": "8af21629e3cca60383fd85c29e19b518fa135e4565d7c5839861e376517fb5b3",
+    "ledger": 4946033,
+    "tradeId": "21368bac08dbd7ad2674d6e7e4b2e26b4988afb1a609d44e0696a8bec1bea795"
+  },
+  {
+    "createdAt": "2026-09-30T07:48:17Z",
+    "function": "mark_fiat_paid",
+    "hash": "1e388722cd1fff8e54eb053e0aa342f13acc6120cbad87c9a53842e1821e1a49",
+    "ledger": 4946182,
+    "tradeId": "21368bac08dbd7ad2674d6e7e4b2e26b4988afb1a609d44e0696a8bec1bea795"
+  },
+  {
+    "createdAt": "2026-09-30T07:51:37Z",
+    "function": "confirm_and_release",
+    "hash": "f89a25f5afeee3595471e6f5ee5259707b58a030c5302b186c3eeead382341d4",
+    "ledger": 4946222,
+    "tradeId": "21368bac08dbd7ad2674d6e7e4b2e26b4988afb1a609d44e0696a8bec1bea795"
+  },
+  {
+    "createdAt": "2026-09-30T15:47:22Z",
+    "function": "create_trade",
+    "hash": "67beb15742dc5e9d611163683f0ef76ff3efcec8fe52a336f564b78bf630c4e9",
+    "ledger": 4951931,
+    "tradeId": "f46566a047c853660c0a849e723142b255f75ad3aeeb545c7a5203e585b30159"
+  },
+  {
+    "createdAt": "2026-09-30T15:49:12Z",
+    "function": "mark_fiat_paid",
+    "hash": "c8fe318837ae57cd0aad5599dced14dd0bd2dccdeda3aa3d7ea875ea1602d728",
+    "ledger": 4951953,
+    "tradeId": "f46566a047c853660c0a849e723142b255f75ad3aeeb545c7a5203e585b30159"
+  },
+  {
+    "createdAt": "2026-09-30T15:49:22Z",
+    "function": "confirm_and_release",
+    "hash": "3c7deab2c2bf48aa495c0d816bcfbbb757c23fb98dbbc744b80d63c74c7d09ca",
+    "ledger": 4951955,
+    "tradeId": "f46566a047c853660c0a849e723142b255f75ad3aeeb545c7a5203e585b30159"
+  },
+  {
+    "createdAt": "2026-09-30T16:20:37Z",
+    "function": "create_trade",
+    "hash": "ec30e91497fa6644fbb5f48ce3efa6ed4bc207d0021f0b511089509190f1bd48",
+    "ledger": 4952330,
+    "tradeId": "136313ad2269c0155d5ae536265b028dd0e5bf666bb684f0e6088758d0be65e0"
+  },
+  {
+    "createdAt": "2026-09-30T16:21:02Z",
+    "function": "mark_fiat_paid",
+    "hash": "ec540305960d447043271f08f2dc7f241c264b8827206ad76cf138544aa09649",
+    "ledger": 4952335,
+    "tradeId": "136313ad2269c0155d5ae536265b028dd0e5bf666bb684f0e6088758d0be65e0"
+  },
+  {
+    "createdAt": "2026-09-30T16:21:12Z",
+    "function": "confirm_and_release",
+    "hash": "9e886098a535ce0de826683a64118e97e87f13eaf7aea3cb3474847513c2bb60",
+    "ledger": 4952337,
+    "tradeId": "136313ad2269c0155d5ae536265b028dd0e5bf666bb684f0e6088758d0be65e0"
+  },
+  {
+    "createdAt": "2026-09-30T17:40:57Z",
+    "function": "create_trade",
+    "hash": "1bc2f5980916128535b3f4aba84a8491cc25810d13424f8fe8837c4d9320be65",
+    "ledger": 4953294,
+    "tradeId": "2535ff1d116ee409eae8d8769828da22936abcd6be3333264b760a32677bd7ab"
+  },
+  {
+    "createdAt": "2026-09-30T17:44:17Z",
+    "function": "mark_fiat_paid",
+    "hash": "6288e8bd28666527284c6af41e6052ec3965707ae8539c317d9213927ace9b40",
+    "ledger": 4953334,
+    "tradeId": "2535ff1d116ee409eae8d8769828da22936abcd6be3333264b760a32677bd7ab"
+  },
+  {
+    "createdAt": "2026-09-30T17:47:32Z",
+    "function": "confirm_and_release",
+    "hash": "9bf9212f0a61c379b52f8af655b05e493cbb209a5a1cc23b5103636346562d3a",
+    "ledger": 4953373,
+    "tradeId": "2535ff1d116ee409eae8d8769828da22936abcd6be3333264b760a32677bd7ab"
+  },
+  {
+    "createdAt": "2026-09-30T17:56:22Z",
+    "function": "create_trade",
+    "hash": "4681a8a6ea95e3dda5ebc0af29628588b84604be86737fa33d35b704e4512159",
+    "ledger": 4953479,
+    "tradeId": "03fb54721ec7df16a481ca5aea9c6a974a1d11dabb0e029b4d98fcfdf25cae1d"
+  },
+  {
+    "createdAt": "2026-09-30T17:57:02Z",
+    "function": "mark_fiat_paid",
+    "hash": "b725069b91ca76eb55a062f1de96fcfa2fefc0b3ed4e61e8a0631ee5089f41a0",
+    "ledger": 4953487,
+    "tradeId": "03fb54721ec7df16a481ca5aea9c6a974a1d11dabb0e029b4d98fcfdf25cae1d"
+  },
+  {
+    "createdAt": "2026-09-30T17:57:32Z",
+    "function": "confirm_and_release",
+    "hash": "6e1a52108944bb5d2ba49171bed5c4d8e61d2cd77621016c497b51ecf0a2579d",
+    "ledger": 4953493,
+    "tradeId": "03fb54721ec7df16a481ca5aea9c6a974a1d11dabb0e029b4d98fcfdf25cae1d"
+  },
+  {
+    "createdAt": "2026-09-30T18:00:17Z",
+    "function": "create_trade",
+    "hash": "21c93911e9f254b9e77bb0613dc05d508be88d549f6ff2af6171deef7ca84952",
+    "ledger": 4953526,
+    "tradeId": "aaea78be9b22414957e954d9711ccbf2b7beb4e916cb71d02883a8e711b68d8d"
+  },
+  {
+    "createdAt": "2026-09-30T18:00:42Z",
+    "function": "mark_fiat_paid",
+    "hash": "64f5c2b721f2a7f7d2fa9e66d415a1072f2c3e5b3a96b057ce0284cfd055c019",
+    "ledger": 4953531,
+    "tradeId": "aaea78be9b22414957e954d9711ccbf2b7beb4e916cb71d02883a8e711b68d8d"
+  },
+  {
+    "createdAt": "2026-09-30T18:01:02Z",
+    "function": "confirm_and_release",
+    "hash": "fc302f32c9d6fc21e17b08687b38ccdd1ae40e207e768d9c7a40cfa3c8fc4c73",
+    "ledger": 4953535,
+    "tradeId": "aaea78be9b22414957e954d9711ccbf2b7beb4e916cb71d02883a8e711b68d8d"
+  },
+  {
+    "createdAt": "2026-09-30T18:20:22Z",
+    "function": "create_trade",
+    "hash": "598d11fc8b161a418d2c5a4297f1350131738642a1dba072021e8ee7fd1af7e7",
+    "ledger": 4953767,
+    "tradeId": "4e6a14bcb732fa9c4d11d25eb932e2b15a810d13f8ca2addfe321a156ee10f28"
+  },
+  {
+    "createdAt": "2026-09-30T18:21:07Z",
+    "function": "mark_fiat_paid",
+    "hash": "1f40bbfa2bf8836bdebc0d0e7fb26021859f904ba6619a7bd7c0b8bafbcefd59",
+    "ledger": 4953776,
+    "tradeId": "4e6a14bcb732fa9c4d11d25eb932e2b15a810d13f8ca2addfe321a156ee10f28"
+  },
+  {
+    "createdAt": "2026-09-30T18:21:17Z",
+    "function": "confirm_and_release",
+    "hash": "69bca47ce233a5b642a45e4e8c2f205f845a4faa124ce2abf9e604257ee37721",
+    "ledger": 4953778,
+    "tradeId": "4e6a14bcb732fa9c4d11d25eb932e2b15a810d13f8ca2addfe321a156ee10f28"
+  },
+  {
+    "createdAt": "2026-09-30T18:30:17Z",
+    "function": "create_trade",
+    "hash": "9df0a6710080a4463fb3ac1a1624b6bd1ad4dba87bb7cfb6871ca9799ac6b890",
+    "ledger": 4953886,
+    "tradeId": "693119e8c7a40f1c259bd28be8f0a2689028a8b2990c965d17de2e8268ae97e1"
+  },
+  {
+    "createdAt": "2026-09-30T18:30:52Z",
+    "function": "mark_fiat_paid",
+    "hash": "c97c71f85c76b0f7e45f9754cdc49b9df33d9249980cd56a3dabdc1e094f2a5f",
+    "ledger": 4953893,
+    "tradeId": "693119e8c7a40f1c259bd28be8f0a2689028a8b2990c965d17de2e8268ae97e1"
+  },
+  {
+    "createdAt": "2026-09-30T18:31:02Z",
+    "function": "confirm_and_release",
+    "hash": "573288c9f732d110c4a1973cf08be74b094e2e1bdfdb659dc06d9e40ac97511f",
+    "ledger": 4953895,
+    "tradeId": "693119e8c7a40f1c259bd28be8f0a2689028a8b2990c965d17de2e8268ae97e1"
+  },
+  {
+    "createdAt": "2026-09-30T18:33:22Z",
+    "function": "create_trade",
+    "hash": "0e2d283a8868b51569e623c54ee1ba162eebf82c48bfb9e65edea0a73b350eaa",
+    "ledger": 4953923,
+    "tradeId": "54c972e073c55e4f35cd82961297c14df40c6ccff44faa0cfeb72b482b06461b"
+  },
+  {
+    "createdAt": "2026-09-30T18:33:52Z",
+    "function": "mark_fiat_paid",
+    "hash": "fe3f420ec25fd86b326dd0398d4c63ec55b79c466acc915d9d99d7c792030d3d",
+    "ledger": 4953929,
+    "tradeId": "54c972e073c55e4f35cd82961297c14df40c6ccff44faa0cfeb72b482b06461b"
+  },
+  {
+    "createdAt": "2026-09-30T18:34:07Z",
+    "function": "confirm_and_release",
+    "hash": "f23a092b9893f9ff7a9637ca249fb01d6eccb3b2e04d977c0065d13acba48c9c",
+    "ledger": 4953932,
+    "tradeId": "54c972e073c55e4f35cd82961297c14df40c6ccff44faa0cfeb72b482b06461b"
+  },
+  {
+    "createdAt": "2026-09-30T21:36:02Z",
+    "function": "create_trade",
+    "hash": "f829438acd59c697374929b600c95d8f77796eceaa7a75a14fdfbc6680fe0f92",
+    "ledger": 4956115,
+    "tradeId": "9387cd385594a4c86fa08adb28a1be7edf54265c06a7db4b91e56d6472358288"
+  },
+  {
+    "createdAt": "2026-09-30T21:36:47Z",
+    "function": "mark_fiat_paid",
+    "hash": "394a5ec7cc6d35b71861b02ed29426703b6cb5b7b2448b1ab1e906333b485822",
+    "ledger": 4956124,
+    "tradeId": "9387cd385594a4c86fa08adb28a1be7edf54265c06a7db4b91e56d6472358288"
+  },
+  {
+    "createdAt": "2026-09-30T21:36:57Z",
+    "function": "confirm_and_release",
+    "hash": "1edf84690b8ed8ecceb6d2cb0eef29c7702404aa167f1491cb3ed638560b5cd1",
+    "ledger": 4956126,
+    "tradeId": "9387cd385594a4c86fa08adb28a1be7edf54265c06a7db4b91e56d6472358288"
+  },
+  {
+    "createdAt": "2026-09-30T21:47:32Z",
+    "function": "create_trade",
+    "hash": "6b98f08af8ffb4eb19d1bbb11358f5e064559370e32495f74f0aa3445bb0ac92",
+    "ledger": 4956253,
+    "tradeId": "030a10e666920d79df2242088f7953ad842d32597d9ff1a4a55390a39164d35b"
+  },
+  {
+    "createdAt": "2026-09-30T21:48:37Z",
+    "function": "mark_fiat_paid",
+    "hash": "8a14e07dacbe91234954d9bbf28b557622fc384c31b8f466bef8026ccd6e2583",
+    "ledger": 4956266,
+    "tradeId": "030a10e666920d79df2242088f7953ad842d32597d9ff1a4a55390a39164d35b"
+  },
+  {
+    "createdAt": "2026-09-30T21:49:02Z",
+    "function": "confirm_and_release",
+    "hash": "653deb431b9dd03f3a2768fe1f7c427b627bee72e4337fc95540837347f60654",
+    "ledger": 4956271,
+    "tradeId": "030a10e666920d79df2242088f7953ad842d32597d9ff1a4a55390a39164d35b"
+  },
+  {
+    "createdAt": "2026-10-01T09:32:37Z",
+    "function": "create_trade",
+    "hash": "8a86082c7c00c04066a427d1e88c385e28010e98b2f59e5ae9d470745ec7c367",
+    "ledger": 4964714,
+    "tradeId": "a94f20cb34d12a289b20b75c80be83a7f374e2553380ff38b3a2d779cecae236"
+  },
+  {
+    "createdAt": "2026-10-01T09:33:47Z",
+    "function": "mark_fiat_paid",
+    "hash": "7cd46b66e9109a64a40e6eb406c0f8fbb159447313e6f95d5133760110591874",
+    "ledger": 4964728,
+    "tradeId": "a94f20cb34d12a289b20b75c80be83a7f374e2553380ff38b3a2d779cecae236"
+  },
+  {
+    "createdAt": "2026-10-01T09:34:17Z",
+    "function": "confirm_and_release",
+    "hash": "8a3c1dbd545140e3ec32e07ffeca22dcb4626535af225b9876229bdf13ad60a3",
+    "ledger": 4964734,
+    "tradeId": "a94f20cb34d12a289b20b75c80be83a7f374e2553380ff38b3a2d779cecae236"
+  },
+  {
+    "createdAt": "2026-10-01T10:48:57Z",
+    "function": "create_trade",
+    "hash": "6adee472f2ca673b5c875e532f5fe9c6d2b65a350083fce04a709fce0bf58675",
+    "ledger": 4965630,
+    "tradeId": "380b9e7cdc9d7c90942b733eeba04b675b1bb20fc6faa81a0344fde5a0c0c89d"
+  },
+  {
+    "createdAt": "2026-10-01T10:49:27Z",
+    "function": "mark_fiat_paid",
+    "hash": "9dee7cf7b3ca1a78c7549f68f053c91b85bcdde37a866d0d5fe2cbeabadd1b9e",
+    "ledger": 4965636,
+    "tradeId": "380b9e7cdc9d7c90942b733eeba04b675b1bb20fc6faa81a0344fde5a0c0c89d"
+  },
+  {
+    "createdAt": "2026-10-01T10:49:37Z",
+    "function": "confirm_and_release",
+    "hash": "7a8602e7481c5b7f9d025e3a8386adad9f7dbe9b464975b338f648c816c16fe2",
+    "ledger": 4965638,
+    "tradeId": "380b9e7cdc9d7c90942b733eeba04b675b1bb20fc6faa81a0344fde5a0c0c89d"
+  },
+  {
+    "createdAt": "2026-10-01T10:57:12Z",
+    "function": "create_trade",
+    "hash": "bc1f5bc0ea9e322af31c8b3507a150b6a8dcc4ac32d049af892cb8db1229e068",
+    "ledger": 4965729,
+    "tradeId": "727631d61a7ff99ef266598a0130be7ea338c7e9a69f52e0d18fe7a9f2b66396"
+  },
+  {
+    "createdAt": "2026-10-01T10:58:17Z",
+    "function": "mark_fiat_paid",
+    "hash": "c0b0ff144cb7f2b8bf0678a0b90f5ad877459697b322c08f00d22b5290117b2c",
+    "ledger": 4965742,
+    "tradeId": "727631d61a7ff99ef266598a0130be7ea338c7e9a69f52e0d18fe7a9f2b66396"
+  },
+  {
+    "createdAt": "2026-10-01T10:58:27Z",
+    "function": "confirm_and_release",
+    "hash": "473dae5e921760013d075c2148d24c83a7287e8df06724dc1ab4d3a6a9276bb2",
+    "ledger": 4965744,
+    "tradeId": "727631d61a7ff99ef266598a0130be7ea338c7e9a69f52e0d18fe7a9f2b66396"
+  },
+  {
+    "createdAt": "2026-10-01T11:07:02Z",
+    "function": "create_trade",
+    "hash": "a6c8f8fc6b9a82fd898ba39a287586a85c462b035f1c94ba9cb6e6aa51ac1059",
+    "ledger": 4965847,
+    "tradeId": "3f5c321569a9278b420b3c05fba312f85c568fee4958439d8dda4bde4fba14b9"
+  },
+  {
+    "createdAt": "2026-10-01T11:07:52Z",
+    "function": "mark_fiat_paid",
+    "hash": "c30ab76122341a7deaf264f3d2e996161759a36b47451469fad51c575a031ec0",
+    "ledger": 4965857,
+    "tradeId": "3f5c321569a9278b420b3c05fba312f85c568fee4958439d8dda4bde4fba14b9"
+  },
+  {
+    "createdAt": "2026-10-01T11:08:02Z",
+    "function": "confirm_and_release",
+    "hash": "c20765cfc01d62eecca55450330d2e99f230bda4df2dd5be02d7457369705aaf",
+    "ledger": 4965859,
+    "tradeId": "3f5c321569a9278b420b3c05fba312f85c568fee4958439d8dda4bde4fba14b9"
+  },
+  {
+    "createdAt": "2026-10-01T11:09:22Z",
+    "function": "create_trade",
+    "hash": "48e2e073460f3fc084c9fe164953396a2346bd2ecf45006e105a1c2f4f4279ce",
+    "ledger": 4965875,
+    "tradeId": "6567b3409db1286d18cf71c9fe66d524cc9230a3a71fb8f85f2f0044ffd9b73c"
+  },
+  {
+    "createdAt": "2026-10-01T11:09:52Z",
+    "function": "mark_fiat_paid",
+    "hash": "226ee357efa801e7135c8639a1e6be2a0ae1580b56c2627ef1bbc750528307dd",
+    "ledger": 4965881,
+    "tradeId": "6567b3409db1286d18cf71c9fe66d524cc9230a3a71fb8f85f2f0044ffd9b73c"
+  },
+  {
+    "createdAt": "2026-10-01T11:10:22Z",
+    "function": "confirm_and_release",
+    "hash": "c52828248ace079fffa9a1407d0183c5812e8ddf57f7c38a28cc0d87ec716d70",
+    "ledger": 4965887,
+    "tradeId": "6567b3409db1286d18cf71c9fe66d524cc9230a3a71fb8f85f2f0044ffd9b73c"
+  }
+]

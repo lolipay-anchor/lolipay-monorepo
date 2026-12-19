@@ -1,0 +1,17 @@
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "applicationOrder": 0,
+    "createdAt": "0",
+    "events": {},
+    "feeBump": false,
+    "latestLedger": 6313760,
+    "latestLedgerCloseTime": "1797592455",
+    "ledger": 0,
+    "oldestLedger": 6192801,
+    "oldestLedgerCloseTime": "1796987656",
+    "status": "NOT_FOUND",
+    "txHash": "c9a13daad397415b59d07cbfe71719a55097fe5aae749a54d9be1ba49516ef85"
+  }
+}

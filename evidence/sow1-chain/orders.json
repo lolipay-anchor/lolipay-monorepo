@@ -1,0 +1,398 @@
+[
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-08-26T15:59:49.608",
+    "flow": "TOP_UP",
+    "settledAt": "2026-08-26T17:00:11",
+    "settlementTxHash": null,
+    "status": "REFUNDED",
+    "tradeId": "7e271b98318400923c256906c16315523bd1354eb54ed17ac71530a9aef0d7d0"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-03T17:10:32.944",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-03T17:11:07",
+    "settlementTxHash": "263434539c45efd1ca9d130b17d8e0aeecef463a0bf69e4d2ec50dca1ff4b231",
+    "status": "RELEASED",
+    "tradeId": "a3dedd51ccc08e32958457260fb3e895c8df1dd2017645c472d57799efed3190"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-03T17:11:19.822",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-03T18:15:07",
+    "settlementTxHash": "608cd1bf1811ede8e70c09397eca53414db3d1b9811b399e1258cad85306d209",
+    "status": "REFUNDED",
+    "tradeId": "68b10e54a5fd669cbd8e37c7fce094c269318927cfc5ea9d5627f316096ed88e"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-04T20:09:55.243",
+    "flow": "WITHDRAW",
+    "settledAt": "2026-09-04T20:10:47",
+    "settlementTxHash": "ef00ca52cea5f2d866f17ee2960109ead1e13cf344c4b9b0071c8e11a945a8c2",
+    "status": "RELEASED",
+    "tradeId": "ab2624597d8b983ec3e352d3a81e428f0c827324b7ac3f394e111dddd2cdaafb"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-04T20:10:57.431",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-04T20:11:22",
+    "settlementTxHash": "cf5ad6c98aab4ae5c71881c61710d281046779e172415b100757bbe0f2c621d6",
+    "status": "RELEASED",
+    "tradeId": "6e50a77d1f40980591cbd81306aafe1234d0c0230bd38fa69a01f4244214aa90"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-04T20:11:45.085",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-04T21:15:07",
+    "settlementTxHash": "1304236762115009cdcc1065bf2099b93c88d9f88359cf6080ef8d13c9236570",
+    "status": "REFUNDED",
+    "tradeId": "7c974731dcf826e632c7e58ac85b0b78dca644b9513071f81a43faf3850a9a4a"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-07T04:17:23.45",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-07T04:17:52",
+    "settlementTxHash": "4feff205eed9213188326023ee2f11af27349a6440246709ff476169347c25f1",
+    "status": "RELEASED",
+    "tradeId": "4a4fe46a90aee63e47b6cc833a4f0b28fad70fbac426278d24bfb4f8be42c860"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-07T10:20:05.787",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-07T10:23:07",
+    "settlementTxHash": "21129990a9032a5fca2c690193796adf9926a0ca5c910db41b525b634e663837",
+    "status": "RELEASED",
+    "tradeId": "2a05dae9049c5e43cad69f05685e49442e6f72742a7b88bbd48fa91381d86811"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-09T06:18:35.938",
+    "flow": "WITHDRAW",
+    "settledAt": "2026-09-09T06:19:17",
+    "settlementTxHash": "3ff2cc9346f88d3b1264951235f72deeec874adda9b23f2aa23a09792d9b1971",
+    "status": "RELEASED",
+    "tradeId": "a7338c81e3a5e10b53ccf6a6f9f1ac99bbe893f1d283218d1a3e60a6072b36b5"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-09T06:19:28.367",
+    "flow": "TOP_UP",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "EXPIRED",
+    "tradeId": "54a47a4dd0ad492dd5ca01ca689866d66a1f920a0ada1b4ba221178bf906acf4"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-09T06:34:51.816",
+    "flow": "WITHDRAW",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "EXPIRED",
+    "tradeId": "97c72c753438ca61a841a282e512ada30986a7e88769a1dc341aad671661c56b"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-09T06:34:54.491",
+    "flow": "TOP_UP",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "EXPIRED",
+    "tradeId": "750d2655027fa27f0a7768f1329435b74eae38a40b5e6b05593c5ee8f493c0a6"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-09T07:00:55.057",
+    "flow": "WITHDRAW",
+    "settledAt": "2026-09-09T07:01:42",
+    "settlementTxHash": "43fe0e5cff3e20c2c1328b23e18e53e4140aff22e8094af7c022c2e02087f856",
+    "status": "RELEASED",
+    "tradeId": "b6b582b60fd6869f875b1f7c24478fb383839964e07b489c4f000235d88728b4"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-09T10:57:40.652",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-09T11:01:02",
+    "settlementTxHash": "b525f911fe63adb54029dba3118861539a955ed23ccbcf7cf7c0931031c1c3fa",
+    "status": "RELEASED",
+    "tradeId": "dda5fde4d9fe6ebcfe57056756d5db519dbbfde8cdde9d902dcd17cd2e82650c"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-09T11:46:56.529",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-09T11:47:27",
+    "settlementTxHash": "ed76ed770f0bd7353210ca46b3588a98241eeb3c7bc257bacd1755c39d0c27da",
+    "status": "RELEASED",
+    "tradeId": "77758058f6c57f16c18bc8f7e4422ffec4ac697e570f2e15ac69f6b3ae9c67c8"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-23T11:39:05.555",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-23T12:40:07",
+    "settlementTxHash": "8accf1e89c687132f275f000cabe22a9583269450c53eb3595ac4ddde6541473",
+    "status": "REFUNDED",
+    "tradeId": "c56b225a4f86737923ae5ec81e7383395ed4e3f16750bb0984e58cefd8e75fce"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-24T07:46:58.741",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-24T08:50:07",
+    "settlementTxHash": "1f9bc39a4311f5ba8c6d67244bb5612224f8ae81def6618534d39a5dff178bcc",
+    "status": "REFUNDED",
+    "tradeId": "3e3e9be5749487b7b98128d06a8691ad25d1907f8c722d66c34d993593867f4c"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-25T02:54:16.699",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-25T03:55:07",
+    "settlementTxHash": "97c0d84b52889e91334ebc66e3a15cf53cf75efcfd9b9ea0a294ce1de49ac7d7",
+    "status": "REFUNDED",
+    "tradeId": "b73edde12e7c2eebfe83059cde1d6f83becc0fda951191e5c422111bc5f56b05"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-25T02:58:16.159",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-25T02:59:27",
+    "settlementTxHash": "ee38c48e6cfc702882a7ba649e0949ece082596a861acb8db0abf9b9c43f1c66",
+    "status": "RELEASED",
+    "tradeId": "1fab05c366f08873df0cb3d46d74d31d22a7cda3e81602548255125ce16b0d46"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-28T12:59:22.58",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-28T13:59:32",
+    "settlementTxHash": "e7168047f3fcac2b855ec3a52b89231960044f7ec5101e4c51ba65e879d4155b",
+    "status": "REFUNDED",
+    "tradeId": "1df94e994f3fe3653685a41d47b9e1d72b4ba492638f0cd6b04975169ad8b0e6"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-28T16:44:34.171",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-28T17:45:07",
+    "settlementTxHash": "4bfdf43bb5fcce8339544ee08efe4ab3b6537bbbf61f1b763bf92c918ac46774",
+    "status": "REFUNDED",
+    "tradeId": "ffbbd70e141553f7ddb698aaa5e31b0fc95bac0ca72a4ad357bcc39f56da369d"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-28T16:50:16.589",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-28T16:52:32",
+    "settlementTxHash": "f1ef2782c134857af5ddf0854861160501e883f0407e49de3d5e9ddb39c419c8",
+    "status": "RELEASED",
+    "tradeId": "1f12ee1d4b0d7eaf37221cf9c3a0d3aabaf004cd7fe52467b5f560157a903e11"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-28T16:56:23.949",
+    "flow": "WITHDRAW",
+    "settledAt": "2026-09-28T17:02:12",
+    "settlementTxHash": "9f992712f7845fee15e60f30c52ec1807c4466157f0fa58b3d96b843d79b983a",
+    "status": "RELEASED",
+    "tradeId": "03c11fe2b51cc998cb680aa6e7caaca3a6526d66e7afdb40d291f629d52917d4"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T07:35:02.602",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T07:51:37",
+    "settlementTxHash": "f89a25f5afeee3595471e6f5ee5259707b58a030c5302b186c3eeead382341d4",
+    "status": "RELEASED",
+    "tradeId": "21368bac08dbd7ad2674d6e7e4b2e26b4988afb1a609d44e0696a8bec1bea795"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T15:46:41.582",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T15:49:22",
+    "settlementTxHash": "3c7deab2c2bf48aa495c0d816bcfbbb757c23fb98dbbc744b80d63c74c7d09ca",
+    "status": "RELEASED",
+    "tradeId": "f46566a047c853660c0a849e723142b255f75ad3aeeb545c7a5203e585b30159"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T15:46:43.21",
+    "flow": "TOP_UP",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "CANCELLED",
+    "tradeId": "6d90479214ce54d180c450431e41dc346a17b8aa22c7cfce13340362151824d9"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T16:20:16.49",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T16:21:12",
+    "settlementTxHash": "9e886098a535ce0de826683a64118e97e87f13eaf7aea3cb3474847513c2bb60",
+    "status": "RELEASED",
+    "tradeId": "136313ad2269c0155d5ae536265b028dd0e5bf666bb684f0e6088758d0be65e0"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T17:38:55.88",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T17:47:32",
+    "settlementTxHash": "9bf9212f0a61c379b52f8af655b05e493cbb209a5a1cc23b5103636346562d3a",
+    "status": "RELEASED",
+    "tradeId": "2535ff1d116ee409eae8d8769828da22936abcd6be3333264b760a32677bd7ab"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T17:56:01.155",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T17:57:32",
+    "settlementTxHash": "6e1a52108944bb5d2ba49171bed5c4d8e61d2cd77621016c497b51ecf0a2579d",
+    "status": "RELEASED",
+    "tradeId": "03fb54721ec7df16a481ca5aea9c6a974a1d11dabb0e029b4d98fcfdf25cae1d"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T17:59:33.928",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T18:01:02",
+    "settlementTxHash": "fc302f32c9d6fc21e17b08687b38ccdd1ae40e207e768d9c7a40cfa3c8fc4c73",
+    "status": "RELEASED",
+    "tradeId": "aaea78be9b22414957e954d9711ccbf2b7beb4e916cb71d02883a8e711b68d8d"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T18:19:35.225",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T18:21:17",
+    "settlementTxHash": "69bca47ce233a5b642a45e4e8c2f205f845a4faa124ce2abf9e604257ee37721",
+    "status": "RELEASED",
+    "tradeId": "4e6a14bcb732fa9c4d11d25eb932e2b15a810d13f8ca2addfe321a156ee10f28"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T18:19:35.882",
+    "flow": "TOP_UP",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "CANCELLED",
+    "tradeId": "d7925a7880026add72252b2c2a2e73efb846d6fb7dfc9bd8e381b370c7ad892c"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T18:29:58.388",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T18:31:02",
+    "settlementTxHash": "573288c9f732d110c4a1973cf08be74b094e2e1bdfdb659dc06d9e40ac97511f",
+    "status": "RELEASED",
+    "tradeId": "693119e8c7a40f1c259bd28be8f0a2689028a8b2990c965d17de2e8268ae97e1"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T18:32:42.927",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T18:34:07",
+    "settlementTxHash": "f23a092b9893f9ff7a9637ca249fb01d6eccb3b2e04d977c0065d13acba48c9c",
+    "status": "RELEASED",
+    "tradeId": "54c972e073c55e4f35cd82961297c14df40c6ccff44faa0cfeb72b482b06461b"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T21:35:21.258",
+    "flow": "TOP_UP",
+    "settledAt": "2026-09-30T21:36:57",
+    "settlementTxHash": "1edf84690b8ed8ecceb6d2cb0eef29c7702404aa167f1491cb3ed638560b5cd1",
+    "status": "RELEASED",
+    "tradeId": "9387cd385594a4c86fa08adb28a1be7edf54265c06a7db4b91e56d6472358288"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T21:46:57.122",
+    "flow": "WITHDRAW",
+    "settledAt": "2026-09-30T21:49:02",
+    "settlementTxHash": "653deb431b9dd03f3a2768fe1f7c427b627bee72e4337fc95540837347f60654",
+    "status": "RELEASED",
+    "tradeId": "030a10e666920d79df2242088f7953ad842d32597d9ff1a4a55390a39164d35b"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T21:50:35.713",
+    "flow": "WITHDRAW",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "EXPIRED",
+    "tradeId": "ef2ce74702cfd4b5a442ba1f119d6aa35093e7a3638f10ce29ea4ff0cef8a36e"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-09-30T21:52:51.943",
+    "flow": "WITHDRAW",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "EXPIRED",
+    "tradeId": "fbd2e22508748d4973aa5adc36504cd9eff3c01795542975315a1a227cf0d8a6"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-10-01T09:31:38.731",
+    "flow": "TOP_UP",
+    "settledAt": "2026-10-01T09:34:17",
+    "settlementTxHash": "8a3c1dbd545140e3ec32e07ffeca22dcb4626535af225b9876229bdf13ad60a3",
+    "status": "RELEASED",
+    "tradeId": "a94f20cb34d12a289b20b75c80be83a7f374e2553380ff38b3a2d779cecae236"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-10-01T10:43:27.638",
+    "flow": "TOP_UP",
+    "settledAt": null,
+    "settlementTxHash": null,
+    "status": "CANCELLED",
+    "tradeId": "aa4b7e13ec4f1ce11755cac7b94fc43599740abdda860120a1d9178e3203eb5c"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-10-01T10:48:37.162",
+    "flow": "TOP_UP",
+    "settledAt": "2026-10-01T10:49:37",
+    "settlementTxHash": "7a8602e7481c5b7f9d025e3a8386adad9f7dbe9b464975b338f648c816c16fe2",
+    "status": "RELEASED",
+    "tradeId": "380b9e7cdc9d7c90942b733eeba04b675b1bb20fc6faa81a0344fde5a0c0c89d"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-10-01T10:56:22.546",
+    "flow": "TOP_UP",
+    "settledAt": "2026-10-01T10:58:27",
+    "settlementTxHash": "473dae5e921760013d075c2148d24c83a7287e8df06724dc1ab4d3a6a9276bb2",
+    "status": "RELEASED",
+    "tradeId": "727631d61a7ff99ef266598a0130be7ea338c7e9a69f52e0d18fe7a9f2b66396"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-10-01T11:06:18.921",
+    "flow": "TOP_UP",
+    "settledAt": "2026-10-01T11:08:02",
+    "settlementTxHash": "c20765cfc01d62eecca55450330d2e99f230bda4df2dd5be02d7457369705aaf",
+    "status": "RELEASED",
+    "tradeId": "3f5c321569a9278b420b3c05fba312f85c568fee4958439d8dda4bde4fba14b9"
+  },
+  {
+    "contractId": "CDKJ5OX2WY424DXPMYRGI2TCMTI5LFGLSLHSBKA5AODIGTS4R2TIDK3Z",
+    "createdAt": "2026-10-01T11:08:56.477",
+    "flow": "TOP_UP",
+    "settledAt": "2026-10-01T11:10:22",
+    "settlementTxHash": "c52828248ace079fffa9a1407d0183c5812e8ddf57f7c38a28cc0d87ec716d70",
+    "status": "RELEASED",
+    "tradeId": "6567b3409db1286d18cf71c9fe66d524cc9230a3a71fb8f85f2f0044ffd9b73c"
+  }
+]
