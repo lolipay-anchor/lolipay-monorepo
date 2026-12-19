@@ -9,6 +9,7 @@ import { OutboxService } from '../outbox/outbox.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { AttestorService } from '../stellar/attestor.service';
 import { AppConfigService } from '../config/app-config.service';
+import { baseUnitsToUsdcString } from '../money/money';
 import { cooldownFloorSecs } from '../config/contract-limits';
 import { checkAnchorIdentity } from '../anchor/consistency';
 import { HEARTBEAT_STALE_MS, matchableLpWhere, withoutPresence } from '../matching/matching.service';
@@ -91,7 +92,7 @@ export class MonitoringService {
   ): Promise<Alert[]> {
     const candidates = await this.prisma.order.findMany({
       where: slashCandidatesWhere(now),
-      select: { id: true, tradeId: true, contractId: true, usdcAmount: true },
+      select: { id: true, tradeId: true, contractId: true, usdcAmount: true, flow: true, settledStatus: true },
       orderBy: [{ settledAt: 'asc' }, { id: 'asc' }],
       take: SLASH_SCAN_LIMIT,
     });
@@ -109,6 +110,7 @@ export class MonitoringService {
       });
     }
     for (const o of candidates) {
+      if ((o.flow === 'TOP_UP' && o.settledStatus === 'RELEASED') || (o.flow === 'WITHDRAW' && o.settledStatus === 'REFUNDED')) continue;
       const contractId = o.contractId ?? this.cfg.escrowContractId;
       let chain;
       try {
@@ -135,7 +137,7 @@ export class MonitoringService {
         key: `slash_window_open:${o.id}`,
         fingerprint: bucketOf(minutesLeft),
         urgency: 'urgent',
-        text: `order ${o.id} (trade ${o.tradeId}) has a verdict against the provider and ${Math.floor(minutesLeft)} minute(s) left to recover ${o.usdcAmount - recovered} base units from its bond — nothing recovers this automatically`,
+        text: `order ${o.id} (trade ${o.tradeId}): a dispute was decided for the user, and the provider holds the USDC. Up to ${baseUnitsToUsdcString(o.usdcAmount - recovered)} USDC can still be paid to the user from the provider's stake. The resolver or the contract admin must sign it within ${Math.floor(minutesLeft)} minute(s). Nothing pays it automatically.`,
       });
     }
     return out;
