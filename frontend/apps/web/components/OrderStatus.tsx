@@ -72,14 +72,19 @@ function isPast(ms: number | null): boolean {
   return ms !== null && ms <= Date.now()
 }
 
-function useElapsed(deadlineMs: number | null): boolean {
+export function useElapsed(deadlineMs: number | null): boolean {
   const [elapsed, setElapsed] = React.useState(false)
   React.useEffect(() => {
     setElapsed(false)
     if (deadlineMs == null) return
-    const msLeft = deadlineMs - Date.now()
-    if (msLeft <= 0) return
-    const timer = setTimeout(() => setElapsed(true), msLeft)
+    if (!(deadlineMs - Date.now() > 0)) return
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const msLeft = deadlineMs - Date.now()
+      if (msLeft <= 0) setElapsed(true)
+      else timer = setTimeout(tick, Math.min(msLeft, 2 ** 31 - 1))
+    }
+    tick()
     return () => clearTimeout(timer)
   }, [deadlineMs])
   return elapsed

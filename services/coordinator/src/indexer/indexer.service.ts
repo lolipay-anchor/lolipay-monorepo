@@ -7,6 +7,7 @@ import { AppConfigService } from '../config/app-config.service';
 import { NotificationService } from '../notification/notification.service';
 import { StellarReadService, withRpcTimeout } from '../stellar/stellar-read.service';
 import { contractIdFor } from '../order/order.params';
+import { providerStoodDown } from '../lp/lp-standing';
 import { verifyTradeMatchesOrder, notYetBoundOnChain } from '../order/trade-binding';
 import { userLostDispute, providerLostDispute } from '../reputation/dispute-outcome';
 import { UserReputationService } from '../reputation/user-reputation.service';
@@ -192,6 +193,19 @@ export class IndexerService {
       }
     }
 
+    if (
+      name === 'trade_created' &&
+      order.flow === 'TOP_UP' &&
+      order.lpId &&
+      notYetBoundOnChain(order.status) &&
+      (await providerStoodDown(this.prisma, order.lpId))
+    ) {
+      this.log.warn(
+        `order ${order.id} (tradeId ${order.tradeId}): the lock landed after the provider stood down — recording the hash only, the order stays ${order.status}`,
+      );
+      return 0;
+    }
+
     if (name === 'resolved') return this.applyResolvedEvent(ev, order, toScVal);
     if (name === 'disputed') return this.applyDisputedEvent(ev, order, toScVal);
 
@@ -230,7 +244,7 @@ export class IndexerService {
       if (target === 'RELEASED' || target === 'REFUNDED') {
         let onChain;
         try {
-          onChain = await this.stellar.getTradeStatus(evContractId, order.tradeId);
+          onChain = await this.stellar.getTradeStatusStrict(evContractId, order.tradeId);
         } catch {
           onChain = null;
         }
@@ -386,7 +400,7 @@ export class IndexerService {
       const pos = eventPosOf(ev);
       let onChain;
       try {
-        onChain = await this.stellar.getTradeStatus(contractId, order.tradeId);
+        onChain = await this.stellar.getTradeStatusStrict(contractId, order.tradeId);
       } catch {
         onChain = null;
       }

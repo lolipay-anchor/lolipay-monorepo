@@ -22,7 +22,7 @@ interface Ref {
   confirmDeadline?: bigint | number | null;
 }
 
-function caseOf(id: string): string {
+export function caseOf(id: string): string {
   return `#${id.slice(-6).toUpperCase()}`;
 }
 
