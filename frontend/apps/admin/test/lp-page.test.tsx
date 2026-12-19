@@ -67,6 +67,20 @@ describe('LPs page', () => {
     queryClient.clear()
   })
 
+  it('asks for the provider list again every minute, so Here now does not go stale on an open page', async () => {
+    vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
+    render(
+      <TestProviders kit={fakeKit}>
+        <LPsPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(apiClient.getLps).toHaveBeenCalled())
+    const interval = (key: unknown[]) =>
+      (queryClient.getQueryCache().find({ queryKey: key })?.options as { refetchInterval?: unknown }).refetchInterval
+    expect(interval(['lps', 'ALL'])).toBe(60_000)
+    expect(interval(['lps-all'])).toBe(60_000)
+  })
+
   it('registers an LP via the admin form, unapproved unless the administrator ticks the box', async () => {
     vi.mocked(apiClient.getLps).mockResolvedValue([])
     vi.mocked(apiClient.registerLp).mockResolvedValueOnce({ ...MOCK_LP, status: 'PENDING' })
@@ -179,6 +193,37 @@ describe('LPs page', () => {
     })
   })
 
+  it('a failed background poll keeps the list and the typed note, and shows the error above them', async () => {
+    vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
+    render(
+      <TestProviders kit={fakeKit}>
+        <LPsPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByText('Approve')).toBeTruthy())
+    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.change(await screen.findByPlaceholderText(/Optional note/i), { target: { value: 'checked the proof' } })
+
+    vi.mocked(apiClient.getLps).mockRejectedValue(new Error('network down'))
+    await queryClient.invalidateQueries({ queryKey: ['lps', 'ALL'] })
+    await waitFor(() => expect(queryClient.getQueryState(['lps', 'ALL'])?.status).toBe('error'))
+
+    expect(screen.getByText('Failed to load LPs. Please try again.')).toBeTruthy()
+    expect((screen.getByPlaceholderText(/Optional note/i) as HTMLTextAreaElement).value).toBe('checked the proof')
+    expect(screen.getByText('Approve')).toBeTruthy()
+  })
+
+  it('shows the error and no list when the first read fails', async () => {
+    vi.mocked(apiClient.getLps).mockRejectedValue(new Error('network down'))
+    render(
+      <TestProviders kit={fakeKit}>
+        <LPsPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByText('Failed to load LPs. Please try again.')).toBeTruthy())
+    expect(screen.queryByText('Approve')).toBeNull()
+  })
+
   it('clicking Confirm Approve calls setLpStatus with correct args', async () => {
     vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
     vi.mocked(apiClient.setLpStatus).mockResolvedValueOnce({
@@ -289,10 +334,13 @@ describe('LPs page', () => {
     expect(vi.mocked(apiClient.getLps).mock.calls.length).toBe(listReadsBefore)
   })
 
-  it('shows the online dot when LP is online', async () => {
-    vi.mocked(apiClient.getLps).mockResolvedValueOnce([
-      { ...MOCK_LP, online: true },
-    ])
+  it.each([
+    [true, false],
+    [false, true],
+    [true, true],
+    [false, false],
+  ])('with the switch %s and a recent check-in %s, each tag shows only when its own fact is true', async (online, hereNow) => {
+    vi.mocked(apiClient.getLps).mockResolvedValueOnce([{ ...MOCK_LP, online, hereNow }])
 
     render(
       <TestProviders kit={fakeKit}>
@@ -300,10 +348,13 @@ describe('LPs page', () => {
       </TestProviders>,
     )
 
-    await waitFor(() => {
-      const onlineDot = screen.getByLabelText('online')
-      expect(onlineDot).toBeTruthy()
-    })
+    await waitFor(() => expect(screen.getByText('lp@example.com')).toBeTruthy())
+    const SWITCH = 'The provider\u2019s own switch. It does not say whether the app is open.'
+    const HERE = 'The provider\u2019s app checked in within the last 2 minutes.'
+    expect(screen.queryByTitle(SWITCH) !== null).toBe(online)
+    expect(screen.queryByTitle(HERE) !== null).toBe(hereNow)
+    expect(screen.queryByText('Switched on') !== null).toBe(online)
+    expect(screen.queryByText(/^Online/)).toBeNull()
   })
 
   it('shows approvalNote when present', async () => {
@@ -338,10 +389,10 @@ describe('LPs page', () => {
 
   it('summary strip shows the true global counts (not the filtered list) when a non-ALL filter chip is active', async () => {
     const ALL_LPS = [
-      { ...MOCK_LP, id: 'lp-1', status: 'APPROVED' as const, online: true },
-      { ...MOCK_LP, id: 'lp-2', status: 'APPROVED' as const, online: false },
-      { ...MOCK_LP, id: 'lp-3', status: 'PENDING' as const, online: true },
-      { ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: false },
+      { ...MOCK_LP, id: 'lp-1', status: 'APPROVED' as const, online: true, hereNow: true },
+      { ...MOCK_LP, id: 'lp-2', status: 'APPROVED' as const, online: true, hereNow: false },
+      { ...MOCK_LP, id: 'lp-3', status: 'PENDING' as const, online: false, hereNow: true },
+      { ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: true, hereNow: false },
     ]
 
     const SUSPENDED_LPS = [{ ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: false }]
@@ -370,8 +421,9 @@ describe('LPs page', () => {
     })
     const pendingCard = screen.getByText('Pending').parentElement
     expect(pendingCard).toHaveTextContent('1')
-    const onlineCard = screen.getByText('Online now').parentElement
-    expect(onlineCard).toHaveTextContent('2')
+    const hereCard = screen.getAllByText('Here now').find((n) => n.parentElement?.textContent === 'Here now2')?.parentElement
+    expect(hereCard).toBeTruthy()
+    expect(screen.queryByText('Online now')).toBeNull()
   })
 
   it('shows loading state', async () => {

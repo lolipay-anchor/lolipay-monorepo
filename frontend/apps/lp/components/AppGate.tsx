@@ -9,7 +9,7 @@ import { Button } from '@lolipay/ui'
 import { useAuth } from '@/app/providers'
 import { client } from '@/lib/client'
 import { NavShell } from '@/app/nav-shell'
-import { HeartbeatKeeper } from './HeartbeatKeeper'
+import { BlindHeartbeat, HeartbeatKeeper } from './HeartbeatKeeper'
 import { LoginScreen } from './LoginScreen'
 import { TrustlineNotice } from './TrustlineNotice'
 import { IdentityRow } from './IdentityRow'
@@ -242,6 +242,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   if (me === undefined) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen bg-lp-paper px-6 text-center gap-4">
+        <BlindHeartbeat />
         <p className="text-4xl">⚠️</p>
         <p className="text-sm text-lp-muted max-w-xs">
           Couldn&apos;t load your LP profile. Check your connection and try again.

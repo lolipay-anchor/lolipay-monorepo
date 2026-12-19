@@ -55,6 +55,38 @@ describe('the dashboard puts the identity row in the list and the reason under t
     )
   })
 
+  it('says the status is not confirmed, not that orders are refused, when the stake cannot be read', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(
+      provider({
+        online: true,
+        identityAccepted: true,
+        paymentMethods: [{ id: 'pm-1', lpId: 'lp-1', rail: 'BANK', label: 'BCA', details: '1234567890', currency: 'IDR', active: true }],
+        lastHeartbeatAt: new Date().toISOString(),
+      }),
+    )
+    vi.mocked(apiClient.getLpEligibility).mockRejectedValue(new Error('down'))
+    render(
+      <TestProviders kit={fakeKit}>
+        <DashboardPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByTestId('availability-state').textContent).toBe('Online — status not confirmed'))
+    expect(screen.getByTestId('not-receiving-reason').textContent).toContain('Your stake could not be read')
+  })
+
+  it('shows no load-failure message while the first identity read is still pending', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(provider({ online: true, identityAccepted: false }))
+    vi.mocked(apiClient.getCustomer).mockReturnValue(new Promise(() => {}))
+    render(
+      <TestProviders kit={fakeKit}>
+        <DashboardPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByTestId('prereq-identity')).toBeTruthy())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(/could not be loaded/)).toBeNull()
+  })
+
   it('keeps polling the provider read while the tab is in the background', async () => {
     vi.mocked(apiClient.getLpMe).mockResolvedValue(provider({ online: true, identityAccepted: false }))
     dashboard()

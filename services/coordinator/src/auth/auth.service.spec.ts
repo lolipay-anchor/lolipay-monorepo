@@ -174,4 +174,16 @@ describe('AuthService (stateless HMAC challenge)', () => {
       { expiresIn: 900, issuer: 'https://lolipay.app/', audience: 'lolipay-app' },
     );
   });
+
+  it('mints the resolver role for the address named by RESOLVER_ADDRESS', async () => {
+    const kp = Keypair.random();
+    const { svc, jwt } = makeService({ resolverAddress: kp.publicKey() });
+    const challenge = svc.issueChallenge(kp.publicKey());
+    const sig = signSep53(kp, challenge);
+    await svc.verify(kp.publicKey(), challenge, sig);
+    expect(jwt.signAsync).toHaveBeenCalledWith(
+      { sub: kp.publicKey(), role: 'resolver', cls: 'session' },
+      expect.anything(),
+    );
+  });
 });

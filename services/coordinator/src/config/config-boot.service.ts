@@ -8,6 +8,7 @@ export const BOOT_CHAIN_READ_MS = 2 * RPC_TIMEOUT_MS + 1000;
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from './app-config.service';
 import { StellarReadService, withRpcTimeout } from '../stellar/stellar-read.service';
+import { resolverSettingProblem } from './resolver-setting';
 import { spreadCoversPriceDeviation, platformFeeFitsSpread } from './rate-guard';
 
 @Injectable()
@@ -24,7 +25,22 @@ export class ConfigBootService implements OnModuleInit {
     const budgetRaw = (process.env.DIDIT_DAILY_SESSION_BUDGET ?? '').trim();
     if (budgetRaw !== '' && !(Number.isFinite(Number(budgetRaw)) && Number(budgetRaw) >= 0)) {
       throw new Error(
-        `refusing to start: DIDIT_DAILY_SESSION_BUDGET is ${JSON.stringify(budgetRaw)}, which is not a number, and a spend ceiling that cannot be read would silently become the default`,
+        `refusing to start: DIDIT_DAILY_SESSION_BUDGET is not a number, and a spend ceiling that cannot be read would silently become the default`,
+      );
+    }
+
+    const resolverProblem = resolverSettingProblem(this.cfg);
+    if (resolverProblem) {
+      throw new Error(`refusing to start: ${resolverProblem}`);
+    }
+    if (!this.cfg.resolverAddress !== !this.cfg.contractAdminAddress) {
+      this.log.warn(
+        'only one of RESOLVER_ADDRESS and CONTRACT_ADMIN_ADDRESS is set, so the contract role drift alert has nothing to compare and the settings are half-configured',
+      );
+    }
+    if (!this.cfg.resolverAddress && !this.cfg.contractAdminAddress) {
+      this.log.warn(
+        'RESOLVER_ADDRESS and CONTRACT_ADMIN_ADDRESS are both unset, so nobody holds the resolver console role and the contract role drift alert is silent',
       );
     }
 
@@ -46,7 +62,7 @@ export class ConfigBootService implements OnModuleInit {
       base !== parsed.origin
     ) {
       throw new Error(
-        `refusing to start: ANCHOR_BASE_URL is ${JSON.stringify(base)}, and every URL this anchor hands a wallet is built from it — it must be a plain https origin with no path, trailing slash, credentials, query or fragment`,
+        `refusing to start: ANCHOR_BASE_URL is not usable, and every URL this anchor hands a wallet is built from it — it must be a plain https origin with no path, trailing slash, credentials, query or fragment`,
       );
     }
 
@@ -63,7 +79,26 @@ export class ConfigBootService implements OnModuleInit {
       );
     }
 
-    if (this.cfg.diditApiKey && this.cfg.diditWorkflowId && !this.cfg.diditWebhookSecret) {
+    if (process.env.NODE_ENV === 'production' || this.cfg.networkPassphrase === Networks.PUBLIC) {
+      const missing = !this.cfg.diditApiKey?.trim()
+        ? 'DIDIT_API_KEY'
+        : !this.cfg.diditWorkflowId?.trim()
+          ? 'DIDIT_WORKFLOW_ID'
+          : null;
+      if (missing) {
+        throw new Error(
+          `refusing to start: ${missing} is empty in production, so no real identity check would ever run`,
+        );
+      }
+    }
+
+    if (this.cfg.diditApiKey?.trim() && this.cfg.diditWorkflowId?.trim() && !['live', 'sandbox'].includes(process.env.DIDIT_ENVIRONMENT as string)) {
+      throw new Error(
+        'refusing to start: DIDIT_ENVIRONMENT must be live or sandbox while identity checks run through Didit, because without it no delivery can be matched to the environment that sent it',
+      );
+    }
+
+    if (this.cfg.diditApiKey && this.cfg.diditWorkflowId && !this.cfg.diditWebhookSecret?.trim()) {
       throw new Error(
         'refusing to start: an identity provider is configured but DIDIT_WEBHOOK_SECRET is not, so every verdict it sends would be refused and no deposit could ever open',
       );
@@ -72,12 +107,7 @@ export class ConfigBootService implements OnModuleInit {
     if (this.cfg.networkPassphrase === Networks.PUBLIC) {
       if (this.cfg.diditEnvironment !== 'live') {
         throw new Error(
-          `refusing to start: DIDIT_ENVIRONMENT is ${this.cfg.diditEnvironment} while the network is public, and a mocked environment reports screenings that never happened`,
-        );
-      }
-      if (!this.cfg.diditApiKey || !this.cfg.diditWorkflowId) {
-        throw new Error(
-          'refusing to start: the network is public and no identity verification provider is configured, so every customer would be accepted by a stub',
+          `refusing to start: DIDIT_ENVIRONMENT is not live while the network is public, and a mocked environment reports screenings that never happened`,
         );
       }
     }

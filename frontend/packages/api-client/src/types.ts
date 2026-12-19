@@ -72,11 +72,26 @@ export interface Order {
   post_settle_dispute_until?: string | null
 }
 
+export interface AdminOrder extends Order {
+  contract_id: string | null
+  current_escrow_contract_id: string
+}
+
+export interface SlashState {
+  trade_amount: string
+  recovered: string
+  remaining: string
+  slash_deadline: number | null
+  liability_established: boolean | null
+  staking_contract_id: string
+}
+
 export interface LpReputation {
   completed_trades: number
   completion_rate: number | null
   member_since: string
   online: boolean
+  here_now?: boolean
 }
 
 export type UserTier = 'BRONZE' | 'SILVER' | 'TRUSTED' | 'GOLD'
@@ -138,6 +153,7 @@ export interface Lp {
   liquidityProof: string
   approvalNote: string | null
   online: boolean
+  hereNow?: boolean
 
   lastHeartbeatAt: string | null
   createdAt: string

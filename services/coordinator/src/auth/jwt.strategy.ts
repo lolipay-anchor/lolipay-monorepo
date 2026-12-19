@@ -34,7 +34,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!isTokenClass(payload.cls)) {
       throw new UnauthorizedException('token class missing or unrecognised');
     }
-    const role = await resolveRole(payload.sub, this.prisma, this.cfg.adminAddresses, payload.cls);
+    const role = await resolveRole(payload.sub, this.prisma, this.cfg.adminAddresses, payload.cls, this.cfg.resolverAddress);
     return { address: payload.sub, role, cls: payload.cls };
   }
 }

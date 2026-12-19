@@ -596,6 +596,16 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
         expect((await svc.getOrder('order-1', USER_ADDR)).dispute_note).toBe('unsigned words');
       });
 
+      it('GET /lp/assignments: the provider gets no draft the user filed', async () => {
+        const { svc, prisma } = makeSvc();
+        prisma.lp.findUnique.mockResolvedValue({ id: 'lp1', stellarAddress: LP_ADDR, status: 'APPROVED' });
+        prisma.order.findMany.mockResolvedValueOnce([makeOrder(DRAFT_BY_USER)]);
+        const rows = await svc.listLpAssignments(LP_ADDR);
+        expect(rows).toHaveLength(1);
+        expect(rows[0].order.dispute_note).toBeNull();
+        expect(rows[0].order.dispute_evidence_url).toBeNull();
+      });
+
       it('GET /orders: the user does not get a draft the provider filed', async () => {
         const { svc, prisma } = makeSvc();
         prisma.order.findMany.mockResolvedValueOnce([
