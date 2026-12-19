@@ -40,6 +40,7 @@ describe('LpReputationCard', () => {
     expect(screen.queryByText('Here now')).toBeNull()
     expect(screen.queryByText('No recent check-in')).toBeNull()
     expect(screen.queryByLabelText(/Online|Offline/)).toBeNull()
+    expect(screen.queryByRole('img')).toBeNull()
   })
 
   it('shows "New LP" and singular "trade" appropriately', () => {
