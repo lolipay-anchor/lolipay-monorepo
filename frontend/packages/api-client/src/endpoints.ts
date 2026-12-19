@@ -184,5 +184,8 @@ export const getResolveTx = (c: ApiClient, orderId: string, outcome: 'release' |
 export const getSlashState = (c: ApiClient, orderId: string) =>
   c.request<SlashState>('GET', `/orders/${orderId}/slash-state`)
 
-export const getSlashTx = (c: ApiClient, orderId: string, amount: string) =>
-  c.request<TxEnvelope>('GET', `/orders/${orderId}/tx/slash?amount=${encodeURIComponent(amount)}`)
+export const getSlashTx = (c: ApiClient, orderId: string, amount: string, expectedRecovered: string) =>
+  c.request<TxEnvelope>(
+    'GET',
+    `/orders/${orderId}/tx/slash?amount=${encodeURIComponent(amount)}&expected_recovered=${encodeURIComponent(expectedRecovered)}`,
+  )
