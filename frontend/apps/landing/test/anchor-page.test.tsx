@@ -256,6 +256,9 @@ describe('the anchor page a wallet developer lands on', () => {
       expect(meaning).toMatch(/is not terminal/)
       expect(meaning).toMatch(/do not stop polling/i)
     }
+
+    expect(terms[0].nextElementSibling?.textContent).toContain('Do not present it to the person as final, and do not stop polling on it')
+    expect(terms[0].nextElementSibling?.textContent).not.toContain('as a closed transaction')
   })
 })
 
@@ -298,11 +301,94 @@ describe('what the page says stellar_transaction_id names on a withdrawal and on
     expect(page).toContain('stellar_transaction_id is still the transaction that locked the USDC, not the return')
     expect(page).toContain('it is present from the moment this anchor has recorded that lock, whatever the status')
     expect(page).toContain('The page at more_info_url shows the release once this anchor has recorded it.')
-    expect(page).toContain('The page at more_info_url shows the return once this anchor has recorded it.')
+    expect(page).toContain('Once this anchor has recorded the return, refunds.payments carries it with id_type stellar, amount_refunded equals amount_in, the refund fees are zero, amount_out is 0, and the page at more_info_url shows the return. If this anchor has no record of the return transaction, no refunds object is sent, amount_out is still the rupiah amount, and that page shows no transaction for the return.')
+    expect(page).toContain('amount_out and fee_details still show the amounts that were agreed, although the escrow sent no USDC to the person and took no fee.')
+    expect(page).toContain('pending_anchor also covers an open dispute, in both directions. A dispute can be opened after a trade has closed, so completed and refunded can go back to pending_anchor. A wallet that stopped reading the record at completed or refunded must read it again to see this. When that dispute is decided, the earlier status comes back. Until then completed_at and refunds are not sent, a deposit carries no stellar_transaction_id, and the amount_out of a refunded withdrawal is the rupiah amount again. The record does not say that a dispute is open.')
     expect(page).toContain('not the release, and it is null when this anchor has no record of that lock')
     expect(page).toContain('not the return, and it is null when this anchor has no record of that lock')
-    expect(page).toContain('On a deposit it appears on those same two statuses and names the transaction that settled the escrow, which on refunded is the return to the provider.')
+    expect(page).toContain('On a deposit it appears on completed and names the transaction that settled the escrow. On a refunded deposit it is null, because no transfer completed the deposit.')
+    expect(page).toContain('lolipay emits no refunds object on a deposit, because the escrow returns to the provider and not to the person')
+    expect(page).not.toContain('emits no refunds object and no amount_refunded')
+    expect(page).not.toContain('which on refunded is the return to the provider')
     expect(page).not.toContain('stellar_transaction_id and completed_at describe that return')
     expect(page).not.toContain("the rupiah has been sent. stellar_transaction_id and completed_at are set")
+  })
+})
+
+describe('the withdrawal signing claims follow the page script', () => {
+  const read = async () => {
+    const { container } = render(await AnchorPage())
+    return (container.textContent ?? '').replace(/\s+/g, ' ')
+  }
+
+  it('lists the network details step and the three refusal conditions, and drops the claim that any wallet works', async () => {
+    const text = await read()
+
+    expect(text).toContain('then the network details, then a signature')
+    expect(text).toContain('REQUEST_NETWORK_DETAILS')
+    expect(text).toContain('networkDetails.networkPassphrase')
+    expect(text).toContain('equal the one the transaction was built for')
+    expect(text).toContain("The address must be the withdrawal's own account")
+    expect(text).toContain('Test SDF Network ; September 2015')
+    expect(text).toContain('names a signerAddress, it must be the same account')
+    expect(text).toContain('the page stops before it asks for a signature, so nothing is signed')
+    expect(text).toContain('the page does not send that signature to the network')
+    expect(text).not.toContain('Any wallet that answers that protocol')
+    expect(text).not.toContain('then an address, then a signature')
+  })
+
+  it('says what the page tells the person when it cannot reach the wallet', async () => {
+    const text = await read()
+
+    expect(text).toContain('when it cannot reach a wallet for the first signature it tells the person to install the Varial browser extension, formerly called Freighter, and add the account of the withdrawal to it, or to turn Varial on, and then to reload the page')
+    expect(text).not.toContain('open the link in a browser where their wallet is installed')
+  })
+
+  it('says callbacks are not sent', async () => {
+    const text = await read()
+
+    expect(text).toContain('does not send callback or on_change_callback')
+  })
+
+  it('limits kyc_verified to a test identity check on testnet', async () => {
+    const text = await read()
+
+    expect(text).toContain('kyc_verified can be true after a test identity check')
+  })
+
+  it('does not say pending_anchor means the order is being prepared on pending_user', async () => {
+    const text = await read()
+
+    expect(text).toContain('and on pending_anchor while the provider is paying')
+    expect(text).not.toContain('while the order is being prepared')
+  })
+
+  it('says a disputed withdrawal also reports pending_anchor', async () => {
+    const text = await read()
+
+    expect(text).toContain('A withdrawal in dispute has the same status')
+  })
+
+  it('tells an integrator what PUT /customer takes, refuses and answers for an id', async () => {
+    const text = await read()
+
+    expect(text).toContain('PUT /customer accepts the text fields that GET /customer names, as JSON, a URL-encoded form or multipart')
+    expect(text).toContain('It takes no files: a request that carries one is refused')
+    expect(text).toContain('You can leave out account and memo, because your token already names the customer. If you send account, send the G address, also when your token is for an M address. Send memo only when your token carries a separate memo, and send the same one. Anything else is refused.')
+    expect(text).toContain('If you send an id, send the one this anchor returned for this customer. The id of another customer answers 404.')
+    expect(text).not.toContain('must match the ones your token speaks for')
+    expect(text).not.toContain('PUT /customer accepts the fields it names')
+  })
+})
+
+describe('what the page says DELETE /customer does while the person has an open order', () => {
+  const DELETE_TEXT =
+    "DELETE /customer/:account removes the verification this anchor holds for that person and clears the contact detail stored with it. It does not remove everything. The person's orders stay, with the payout account given for them. If an identity was refused, the anchor keeps that fact and clears its details. Records held by the identity provider are not deleted by this request. The request is refused with a 409, and nothing is removed, while the person has an order with USDC locked in escrow that is not yet marked as paid on chain and whose time limit has not passed. Once the order is marked as paid on chain, or is in dispute, it no longer stops the request. The message gives the time after which you can send the request again. Show it to the person as it is, and send the request again yourself, because the anchor does not do it later."
+
+  it('states the 409 and tells the developer to send the request again', async () => {
+    const { container } = render(await AnchorPage())
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).toContain(DELETE_TEXT)
+    expect(text).not.toContain('One thing it does not remove: a refusal.')
   })
 })

@@ -67,6 +67,25 @@ export interface LpEarnings {
   allTimeEarnedUsdc: number;
 }
 
+const LP_SELF_SELECT = {
+  id: true,
+  stellarAddress: true,
+  status: true,
+  contact: true,
+  liquidityProof: true,
+  online: true,
+  lastHeartbeatAt: true,
+  createdAt: true,
+  approvedAt: true,
+  paymentMethods: true,
+} as const;
+
+export const APPROVED_PROVIDER_APPLIED_AGAIN =
+  'This wallet is already an approved provider, so nothing was changed. Reload the provider app.';
+
+export const LP_NOT_ELIGIBLE_TO_APPLY =
+  'This wallet is not eligible to apply. Contact support if you believe this is a mistake.';
+
 @Injectable()
 export class LpService {
   constructor(
@@ -80,9 +99,11 @@ export class LpService {
       where: { stellarAddress: address },
     });
     if (existing && (existing.status === 'SUSPENDED' || existing.status === 'REVOKED')) {
-      throw new ConflictException(
-        'This wallet is not eligible to apply. Contact support if you believe this is a mistake.',
-      );
+      throw new ConflictException(LP_NOT_ELIGIBLE_TO_APPLY);
+    }
+
+    if (existing?.status === 'APPROVED') {
+      throw new ConflictException(APPROVED_PROVIDER_APPLIED_AGAIN);
     }
 
     const hasTrustline = await this.stellar.hasUsdcTrustline(address);
@@ -94,34 +115,37 @@ export class LpService {
 
     const personId = await personIdForWallet(this.prisma, address);
 
-    if (existing) {
-      return this.prisma.lp.update({
-        where: { stellarAddress: address },
-        data: { contact, liquidityProof, status: 'PENDING', approvedAt: null, personId: personId ?? undefined },
+    try {
+      if (existing) {
+        return await this.prisma.lp.update({
+          where: { stellarAddress: address, status: 'PENDING' },
+          data: { contact, liquidityProof, personId: personId ?? undefined },
+          select: LP_SELF_SELECT,
+        });
+      }
+      return await this.prisma.lp.create({
+        data: { stellarAddress: address, contact, liquidityProof, personId },
+        select: LP_SELF_SELECT,
       });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2025' || e.code === 'P2002')) {
+        return this.currentApplication(address);
+      }
+      throw e;
     }
+  }
 
-    return this.prisma.lp.create({
-      data: { stellarAddress: address, contact, liquidityProof, personId },
-    });
+  private async currentApplication(address: string) {
+    const row = await this.prisma.lp.findUnique({ where: { stellarAddress: address }, select: LP_SELF_SELECT });
+    if (row?.status === 'PENDING') return row;
+    if (row?.status === 'APPROVED') throw new ConflictException(APPROVED_PROVIDER_APPLIED_AGAIN);
+    throw new ConflictException(LP_NOT_ELIGIBLE_TO_APPLY);
   }
 
   async me(address: string) {
     const lp = await this.prisma.lp.findUnique({
       where: { stellarAddress: address },
-      select: {
-        id: true,
-        stellarAddress: true,
-        status: true,
-        contact: true,
-        liquidityProof: true,
-        online: true,
-        lastHeartbeatAt: true,
-        createdAt: true,
-        approvedAt: true,
-        paymentMethods: true,
-        alertEmail: true,
-      },
+      select: { ...LP_SELF_SELECT, alertEmail: true },
     });
     if (!lp) return null;
 

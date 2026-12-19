@@ -38,6 +38,10 @@ import {
   partiesOf,
   withAttempts,
   screenFromTitle,
+  assertReleaseRecorded,
+  verifyWithdrawalRecorded,
+  providerBlockers,
+  readyLp,
   writeConfig,
   say,
   plain,
@@ -935,12 +939,12 @@ describe('every console sink in the driver escapes what it echoes, except the on
     expect(logLines).toEqual([SAY_DEFINITION]);
   });
 
-  it('routes exactly 35 sites through say(), the same 35 that used to call console.log directly', () => {
-    expect(sayCalls.length).toBe(35);
+  it('routes exactly 34 sites through say(), the 35 that called console.log directly less the one removed with the withdrawal catch', () => {
+    expect(sayCalls.length).toBe(34);
   });
 
-  it('finds the driver has exactly four console.error sinks today', () => {
-    expect(errorLines.length).toBe(4);
+  it('finds the driver has exactly three console.error sinks today', () => {
+    expect(errorLines.length).toBe(3);
   });
 
   it('escapes every console.error sink except the heartbeat status line, which interpolates only res.status, a number that cannot carry a control byte', () => {
@@ -1003,5 +1007,148 @@ describe('the fixture driver will not write a signing seed into a file another n
     expect(() => writeConfig({ secret: 'placeholder-second-seed' }, path)).not.toThrow();
 
     expect(statSync(path).nlink).toBe(1);
+  });
+});
+
+const RELEASE = 'd'.repeat(64);
+const LOCKED = 'a'.repeat(64);
+
+describe('the driver checks the release of a withdrawal against what the anchor recorded for it', () => {
+  it('accepts the release hash the anchor recorded', () => {
+    expect(() => assertReleaseRecorded(RELEASE, RELEASE)).not.toThrow();
+  });
+
+  it('refuses the lock hash standing where the release should be', () => {
+    expect(() => assertReleaseRecorded(LOCKED, RELEASE)).toThrow(/is not the release transaction/);
+  });
+
+  it('refuses a release the anchor has not recorded yet, so the caller can read again', () => {
+    expect(() => assertReleaseRecorded(null, RELEASE)).toThrow(/not recorded/);
+  });
+});
+
+describe('the withdrawal leg verifies what the anchor recorded before it hands a fixture to the suite', () => {
+  const input = (over: Record<string, unknown> = {}) => ({
+    recordedLock: LOCKED,
+    lock: LOCKED,
+    released: RELEASE,
+    readSettled: async () => RELEASE as string | null,
+    attempts: 3,
+    sleepMs: 0,
+    ...over,
+  });
+
+  it('passes when the lock and the release are both what the anchor recorded', async () => {
+    await expect(verifyWithdrawalRecorded(input())).resolves.toBeUndefined();
+  });
+
+  it('reads again while the release is not recorded yet, and passes once it is', async () => {
+    const reads: Array<string | null> = [null, null, RELEASE];
+    const readSettled = jest.fn(async () => reads.shift() ?? null);
+    await verifyWithdrawalRecorded(input({ readSettled }));
+    expect(readSettled).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails when the release is never recorded', async () => {
+    const readSettled = jest.fn(async () => null);
+    await expect(verifyWithdrawalRecorded(input({ readSettled }))).rejects.toThrow(/not recorded yet/);
+    expect(readSettled).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails when the recorded release is another transaction, and says which', async () => {
+    await expect(verifyWithdrawalRecorded(input({ readSettled: async () => LOCKED }))).rejects.toThrow(/is not the release transaction/);
+  });
+
+  it('fails when the recorded lock is not the lock the driver submitted, before reading the release', async () => {
+    const readSettled = jest.fn(async () => RELEASE);
+    await expect(verifyWithdrawalRecorded(input({ recordedLock: RELEASE, readSettled }))).rejects.toThrow(/is not the lock transaction/);
+    expect(readSettled).not.toHaveBeenCalled();
+  });
+
+  it('is awaited at the call site and its refusal reaches nobody who would swallow it', () => {
+    const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+    const leg = src.slice(src.indexOf('async function withdrawToCompleted'), src.indexOf('async function depositToFunded'));
+    expect(leg).toMatch(/\n  await verifyWithdrawalRecorded\(\{[\s\S]*?\n  \}\);\n  return \{ id: session\.id, hash \};/);
+    expect(leg).toMatch(/verifyWithdrawalRecorded\(\{\n    recordedLock: hash,\n    lock: funded\.hash,\n    released,\n/);
+    expect(leg).toContain('`${API}/orders/${order.id}`');
+  });
+
+  it('checks the release of a deposit by the same assertion, and does not catch it', () => {
+    const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+    expect(src).toMatch(/const hash = await settledHash\(a, first\.id, DEPOSIT_RECORD\);\n    assertReleaseRecorded\(hash, released\);/);
+  });
+});
+
+describe('the provider the driver trades with is matchable before the first order is opened', () => {
+  const me = { status: 'APPROVED', online: true, identityAccepted: true, paymentMethods: [{ rail: 'BANK', currency: 'IDR', active: true }] };
+  const eligible = { eligible: true, staked: '1000000000' };
+
+  it('admits a provider that is approved, staked, accepted and has an active bank method', () => {
+    expect(providerBlockers(me, eligible)).toEqual([]);
+  });
+
+  it('names an identity the matching would refuse', () => {
+    expect(providerBlockers({ ...me, identityAccepted: false }, eligible).join(' ')).toMatch(/identity/);
+  });
+
+  it('does not refuse on an anchor too old to report the identity, where the matching has no such rule', () => {
+    const { identityAccepted, ...old } = me;
+    expect(providerBlockers(old as any, eligible)).toEqual([]);
+  });
+
+  it('names an unstaked provider and a missing method together', () => {
+    const out = providerBlockers({ ...me, paymentMethods: [] }, { eligible: false, staked: '0' });
+    expect(out).toHaveLength(2);
+  });
+
+  describe('readyLp', () => {
+    const answer = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    const run = (meBody: unknown) => {
+      const urls: string[] = [];
+      jest.spyOn(global, 'setInterval').mockReturnValue(0 as any);
+      const spy = jest.spyOn(global, 'fetch').mockImplementation(((url: string) => {
+        urls.push(String(url));
+        if (String(url).endsWith('/lp/me')) return answer(meBody);
+        if (String(url).endsWith('/lp/eligibility')) return answer(eligible);
+        return answer({});
+      }) as any);
+      return { urls, spy, call: () => readyLp(async () => 'jwt', 'GLP') };
+    };
+    afterEach(() => jest.restoreAllMocks());
+
+    it('stops with a clear message and touches nothing else when the identity is not accepted', async () => {
+      const { urls, call } = run({ ...me, online: false, identityAccepted: false });
+      await expect(call()).rejects.toThrow(/cannot be matched[\s\S]*identity/);
+      expect(urls.map((u) => u.replace(/^.*\/lp/, '/lp'))).toEqual(['/lp/me', '/lp/eligibility']);
+    });
+
+    it('goes on to go online and beat for a provider the matching accepts', async () => {
+      const { urls, call } = run({ ...me, online: false });
+      const stop = await call();
+      stop();
+      expect(urls.map((u) => u.replace(/^.*\/lp/, '/lp'))).toEqual(['/lp/me', '/lp/eligibility', '/lp/availability', '/lp/heartbeat']);
+    });
+  });
+});
+
+describe('a failed withdrawal leg ends the run instead of writing a config without its fixture', () => {
+  const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+
+  it('does not catch the withdrawal leg, so the driver exits non-zero and writes nothing', () => {
+    expect(src).not.toContain('withdrawal leg failed');
+    expect(src).toContain('const withdrawal = await withdrawToCompleted(a);');
+  });
+
+  it('lets a refusal to sign out of the poll for a transaction, instead of reading it as a transient', async () => {
+    await expect(
+      waitForSep24(async () => { throw new RefusedToSign('foreign challenge'); }, 'tx-1', 'completed', { amountIn: '1', asset: 'iso4217:IDR' }, 1000),
+    ).rejects.toBeInstanceOf(RefusedToSign);
+  });
+});
+
+describe('the driver ends with a failing exit code when main rejects', () => {
+  it('sets process.exitCode to 1 in the final catch', () => {
+    const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+    expect(src).toMatch(/main\(\)\.catch\(\(err\) => \{\n    console\.error\([^\n]*\);\n    process\.exitCode = 1;\n  \}\);/);
   });
 });

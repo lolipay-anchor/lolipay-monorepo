@@ -91,6 +91,7 @@ export interface LpReputation {
   completion_rate: number | null
   member_since: string
   online: boolean
+  here_now?: boolean
 }
 
 export type UserTier = 'BRONZE' | 'SILVER' | 'TRUSTED' | 'GOLD'
@@ -152,6 +153,7 @@ export interface Lp {
   liquidityProof: string
   approvalNote: string | null
   online: boolean
+  hereNow?: boolean
 
   lastHeartbeatAt: string | null
   createdAt: string

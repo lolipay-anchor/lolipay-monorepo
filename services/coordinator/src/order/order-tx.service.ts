@@ -16,10 +16,14 @@ import { OrderStatusService } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute } from './dispute.util';
+import { providerStoodDown } from '../lp/lp-standing';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 
 export const RECOVERED_FIGURE_MOVED_SENTENCE =
   'Nothing was sent this time, because the recovered figure on the chain was not the one this page showed. This is usually because an earlier recovery went through. If the amount field is empty now, the figure below is the new one. Check it before you type again. If your amount is still there, this page has not read the new figure yet. Reload it before you try again.';
+
+export const NO_LOCK_TO_SIGN =
+  'This order has no lock to sign now, and nothing was signed this time. Reload the page. If the order is closed or no longer listed, do not lock USDC for it.';
 
 const CLOCK_SKEW_MARGIN_SECS = 900n;
 const ESCROW_INVALID_STATE_RE = /Error\(Contract,\s*#9\)/i;
@@ -116,10 +120,9 @@ export class OrderTxService {
 
     const preChainCreateStatuses = ['MATCHED', 'AWAITING_ONCHAIN'];
     if (!preChainCreateStatuses.includes(currentOrder.status)) {
-      throw new ConflictException(
-        `order must be in ${preChainCreateStatuses.join(' or ')} status to build create_trade`,
-      );
+      throw new ConflictException(NO_LOCK_TO_SIGN);
     }
+    if (await providerStoodDown(this.prisma, lp.id)) throw new ConflictException(NO_LOCK_TO_SIGN);
     if (signingCutoffSecs(Number(currentOrder.payDeadline)) * 1000 <= Date.now()) {
       throw new ConflictException('the signing window for this order has closed; it will expire on its own');
     }

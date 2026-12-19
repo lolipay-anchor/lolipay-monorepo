@@ -2,6 +2,7 @@ import express from 'express';
 import { NO_BRACKETED_FIELD_NAMES } from './multipart-limits';
 import { UPLOAD_OPTS } from './order.controller';
 import { SEP24_INTERACTIVE_LIMITS } from '../sep24/sep24.controller';
+import { SEP12_PUT_MULTIPART } from '../kyc/sep12.controller';
 
 const multer = require('multer');
 
@@ -35,6 +36,7 @@ describe('a bracketed field name is refused before it is parsed, on every route 
   it.each([
     ['the payment-proof and dispute-evidence routes', () => UPLOAD_OPTS.limits],
     ['the SEP-24 interactive routes', () => SEP24_INTERACTIVE_LIMITS.limits],
+    ['the SEP-12 customer PUT', () => SEP12_PUT_MULTIPART.limits],
   ])('%s refuse it', async (_label, limits) => {
     const res = await post(limits(), 'items[0]');
 
@@ -51,6 +53,7 @@ describe('a bracketed field name is refused before it is parsed, on every route 
   it.each([
     ['the payment-proof and dispute-evidence routes', () => UPLOAD_OPTS.limits],
     ['the SEP-24 interactive routes', () => SEP24_INTERACTIVE_LIMITS.limits],
+    ['the SEP-12 customer PUT', () => SEP12_PUT_MULTIPART.limits],
   ])('%s refuse a body of parts that carry no disposition, which busboy never counts as a field or a file', async (_label, limits) => {
     const res = await postBody(limits(), partsWithNoDisposition(20_000));
 
@@ -61,6 +64,7 @@ describe('a bracketed field name is refused before it is parsed, on every route 
   it.each([
     ['the payment-proof and dispute-evidence routes', () => UPLOAD_OPTS.limits],
     ['the SEP-24 interactive routes', () => SEP24_INTERACTIVE_LIMITS.limits],
+    ['the SEP-12 customer PUT', () => SEP12_PUT_MULTIPART.limits],
   ])('%s bound parts just above their own field ceiling, because fields and files do not bound the ones busboy skips', (_label, limits) => {
     const { parts, fields, fieldSize } = limits() as { parts?: number; fields?: number; fieldSize?: number };
 
@@ -77,5 +81,6 @@ describe('a bracketed field name is refused before it is parsed, on every route 
     expect(NO_BRACKETED_FIELD_NAMES).toEqual({ fieldNestingDepth: 0 });
     expect(UPLOAD_OPTS.limits).toMatchObject(NO_BRACKETED_FIELD_NAMES);
     expect(SEP24_INTERACTIVE_LIMITS.limits).toMatchObject(NO_BRACKETED_FIELD_NAMES);
+    expect(SEP12_PUT_MULTIPART.limits).toMatchObject(NO_BRACKETED_FIELD_NAMES);
   });
 });

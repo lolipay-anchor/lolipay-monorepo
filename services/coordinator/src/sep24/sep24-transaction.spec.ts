@@ -367,7 +367,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       );
       expect(out.status).toBe('refunded');
       expect(out.message).toBe(
-        'This deposit closed without completing, and the escrow sent no USDC to you. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
+        'This deposit closed without completing, and the escrow sent no USDC to you. If you sent no rupiah, there is nothing to do. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
       );
       expect(out.message).not.toMatch(/refunded to you|your money back|fully refunded/i);
     });
@@ -376,9 +376,20 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'REFUNDED', settledAt: new Date('2026-09-26T00:00:00.000Z') }) }), BASE);
       expect(out.status).toBe('refunded');
       expect(out.message).toBe(
-        'This deposit closed without completing, and the escrow sent no USDC to you. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
+        'This deposit closed without completing, and the escrow sent no USDC to you. If you sent no rupiah, there is nothing to do. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
       );
       expect(out).not.toHaveProperty('user_action_required_by');
+    });
+
+    it.each(['CANCELLED', 'EXPIRED'])('tells a depositor on a %s deposit not to send rupiah, and a withdrawing user to check the wallet', (status) => {
+      const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status }) }), BASE);
+      expect(out.message).toBe(
+        'This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app. A deposit can open again in rare cases. Open its page again to check, and send rupiah only if it then shows you an account to pay.',
+      );
+      expect(out).not.toHaveProperty('user_action_required_by');
+      expect(serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status }) }), BASE).message).toBe(
+        "This withdrawal was closed before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then open this withdrawal's page again and check your wallet before you start a new withdrawal. If the lock still reaches the network, the withdrawal opens again.",
+      );
     });
 
     it('says nothing before an order exists, where the popup itself is the message', () => {
@@ -438,6 +449,67 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       expect(done.stellar_transaction_id).toBe(SETTLE);
       const open = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'FUNDED', lockTxHash: LOCK }) }), BASE);
       expect(open).not.toHaveProperty('stellar_transaction_id');
+    });
+  });
+
+  describe('a refunded withdrawal names the transaction that returned the USDC to the person', () => {
+    const LOCK = 'a'.repeat(64);
+    const RETURN = 'c'.repeat(64);
+    const SETTLED = new Date('2026-12-19T00:00:00.000Z');
+    const refundedWithdrawal = (over: Record<string, unknown> = {}) =>
+      serializeSep24(
+        tx({ flow: 'WITHDRAW', order: order({ status: 'REFUNDED', lockTxHash: LOCK, settlementTxHash: RETURN, settledAt: SETTLED, ...over }) }),
+        BASE,
+      );
+    const units = (s: string) => BigInt(s.replace('.', ''));
+
+    it('carries the return transaction in refunds.payments, for the whole amount locked and no fee', () => {
+      const out = refundedWithdrawal();
+      expect(out.status).toBe('refunded');
+      expect(out.refunds).toEqual({
+        amount_refunded: '25.0000000',
+        amount_fee: '0.0000000',
+        payments: [{ id: RETURN, id_type: 'stellar', amount: '25.0000000', fee: '0.0000000' }],
+      });
+    });
+
+    it('adds up by the formulas of the spec', () => {
+      const out = refundedWithdrawal();
+      const r = out.refunds!;
+      expect(r.amount_refunded).toBe(out.amount_in);
+      expect(r.payments.reduce((n, p) => n + units(p.amount), 0n)).toBe(units(r.amount_refunded));
+      expect(r.payments.reduce((n, p) => n + units(p.fee), 0n)).toBe(units(r.amount_fee));
+      expect(units(out.amount_in!) - units(out.fee_details!.total) - units(r.amount_refunded) - units(r.amount_fee)).toBe(0n);
+      expect(out.amount_out).toBe('0');
+    });
+
+    it('still names the lock as stellar_transaction_id, and the return only inside refunds', () => {
+      const out = refundedWithdrawal();
+      expect(out.stellar_transaction_id).toBe(LOCK);
+      expect(out.completed_at).toBe(SETTLED.toISOString());
+    });
+
+    it('names no refund and leaves the amount as it was while the return transaction is not recorded', () => {
+      const out = refundedWithdrawal({ settlementTxHash: null });
+      expect(out).not.toHaveProperty('refunds');
+      expect(out.amount_out).toBe('4000000');
+    });
+
+    it('is withdrawal-only: a refunded deposit carries no refunds, because the escrow returns to the provider and not to the person', () => {
+      const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'REFUNDED', settlementTxHash: RETURN, settledAt: SETTLED }) }), BASE);
+      expect(out.status).toBe('refunded');
+      expect(out).not.toHaveProperty('refunds');
+    });
+  });
+
+  describe('a refunded deposit was not completed by any transfer', () => {
+    it('keeps the key and serves null, never the hash that returned the escrow to the provider', () => {
+      const out = serializeSep24(
+        tx({ flow: 'TOP_UP', order: order({ status: 'REFUNDED', lockTxHash: 'a'.repeat(64), settlementTxHash: 'c'.repeat(64), settledAt: new Date('2026-12-19T00:00:00.000Z') }) }),
+        BASE,
+      );
+      expect(out).toHaveProperty('stellar_transaction_id', null);
+      expect(out.completed_at).toBe('2026-12-19T00:00:00.000Z');
     });
   });
 

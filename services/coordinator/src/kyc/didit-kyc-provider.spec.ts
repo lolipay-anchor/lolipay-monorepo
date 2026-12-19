@@ -38,6 +38,10 @@ function leaves(value: unknown): unknown[] {
 
 const created = { session_id: 'sess-1', url: 'https://verify.didit.me/session/abc', status: 'Not Started' };
 
+const PARTNER_SENTENCE = 'lolipay could not start the check with Didit, our verification partner. Try again later.';
+const BUDGET_SENTENCE =
+  'lolipay can start only a limited number of identity checks in any 24 hours, and that limit has been reached, so yours was not started. Try again later. It can take up to a day.';
+
 describe('opening a verification a customer can actually complete', () => {
   it('reports the session as in flight, never as screened or accepted', async () => {
     const { p } = provider({ status: 201, body: created });
@@ -126,12 +130,13 @@ describe('opening a verification a customer can actually complete', () => {
     ['the provider is unwell', 502],
   ])('refuses to invent a session when %s', async (_n, status) => {
     const { p } = provider({ status, body: { detail: 'nope' } });
-    await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
   });
 
   it('refuses when the provider answers without a session to point the customer at', async () => {
-    const { p } = provider({ status: 201, body: { session_id: 'sess-1' } });
-    await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    const { p, refusals } = provider({ status: 201, body: { session_id: 'sess-1' } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(refusals.state().providerReason).toBe('identity verification returned no session');
   });
 
   it.each([
@@ -139,7 +144,7 @@ describe('opening a verification a customer can actually complete', () => {
     ['no workflow is configured', { diditWorkflowId: '' }],
   ])('refuses before calling anybody when %s', async (_n, cfg) => {
     const { p, fetcher } = provider({ status: 201, body: created }, cfg);
-    await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -147,10 +152,19 @@ describe('opening a verification a customer can actually complete', () => {
     const { p, fetcher, refusals } = provider({ status: 201, body: created }, { diditDailySessionBudget: 2 });
     await p.start(REF, fields);
     await p.start(REF, fields);
-    await expect(p.start(REF, fields)).rejects.toThrow(/budget/);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(refusals.state().overBudget).toBe(1);
+    expect(refusals.state().budgetReason).toBe(
+      'this anchor has already opened 2 verifications in the last day, which is its whole budget',
+    );
     expect(refusals.state().providerFailures).toBe(0);
+  });
+
+  it('says the plain partner sentence, not a wait of a day, when the budget is zero', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 0 });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('refuses a session the provider answered with an error status, however well formed the body', async () => {
@@ -179,6 +193,99 @@ describe('opening a verification a customer can actually complete', () => {
     await expect(p.start(REF, fields)).rejects.toThrow(
       expect.objectContaining({ message: expect.not.stringContaining('example-api-key') }),
     );
+  });
+});
+
+describe('a provider that cannot be reached is a refusal the operator hears about', () => {
+  const failed = (code: string, name = 'TypeError', message = 'fetch failed') =>
+    Object.assign(new Error(message), { name, cause: { code } });
+  const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+  const refused = () => failed('ECONNREFUSED');
+  const unresolved = () => failed('ENOTFOUND');
+
+  it.each([
+    ['a refused connection', refused],
+    ['a name that does not resolve', unresolved],
+    ['a timeout', timeout],
+  ])('ends in the plain 503 and counts a provider failure for %s', async (_n, make) => {
+    const { p, fetcher, refusals } = provider({ status: 201, body: created });
+    fetcher.mockRejectedValueOnce(make());
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(refusals.state().providerFailures).toBe(1);
+    expect(refusals.state().providerReason).toBe('identity verification could not reach the provider');
+  });
+
+  it('does the same when the answer arrives but its body cannot be read', async () => {
+    const { p, fetcher, refusals } = provider({ status: 201, body: created });
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(refusals.state().providerFailures).toBe(1);
+    expect(refusals.state().providerReason).toBe('identity verification could not read the provider answer');
+  });
+
+  it.each([
+    ['a refused connection', refused],
+    ['a name that does not resolve', unresolved],
+  ])('gives the budget slot back when the connection was never made: %s', async (_n, make) => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockRejectedValueOnce(make());
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['a timeout', timeout],
+    ['a connection reset after the request left', () => failed('ECONNRESET')],
+  ])('keeps the budget slot after %s, because the session may exist at the provider', async (_n, make) => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockRejectedValueOnce(make());
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+  });
+
+  it('keeps the budget slot after a 2xx answer that cannot be read', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => { throw new SyntaxError('x'); } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+  });
+
+  it('keeps the budget slot after a 2xx answer that names no session, because one may have been opened', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({}) });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+  });
+
+  it('logs the error name and code for the operator and never the message, which can carry the key', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const err = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    fetcher.mockRejectedValueOnce(failed('ECONNREFUSED', 'TypeError', 'Invalid value for header x-api-key: dummy-key-12345'));
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    const logged = [...warn.mock.calls, ...err.mock.calls].map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('TypeError');
+    expect(logged).toContain('ECONNREFUSED');
+    expect(logged).not.toContain('dummy-key-12345');
+    warn.mockRestore();
+    err.mockRestore();
+  });
+
+  it('logs the name of an unreadable answer the same way', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => { throw new SyntaxError('secret-body-text'); } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('SyntaxError');
+    expect(logged).not.toContain('secret-body-text');
+    warn.mockRestore();
+  });
+
+  it('does not swallow a programming error made before the request leaves', async () => {
+    const { p, refusals } = provider({ status: 201, body: created });
+    await expect(p.start(REF, {} as any)).rejects.toThrow(TypeError);
+    expect(refusals.state().providerFailures).toBe(0);
   });
 });
 
@@ -212,7 +319,7 @@ describe('a budget slot is held while the money is being spent', () => {
       fetcher,
     );
     const first = p.start(REF, fields);
-    await expect(p.start('GOTHER', fields)).rejects.toThrow(/budget/);
+    await expect(p.start('GOTHER', fields)).rejects.toThrow(BUDGET_SENTENCE);
     release(null);
     await first;
     expect(fetcher).toHaveBeenCalledTimes(1);

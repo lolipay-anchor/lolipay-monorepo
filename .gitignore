@@ -11,7 +11,7 @@ id_ed25519
 secrets/
 *.secret
 
-node_modules/
+node_modules
 dist/
 build/
 target/
@@ -27,5 +27,5 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
-services/coordinator/src/generated/
+services/coordinator/src/generated
 **/sep-config.local.json

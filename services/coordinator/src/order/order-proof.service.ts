@@ -1,3 +1,4 @@
+import { providerStoodDown } from '../lp/lp-standing';
 import {
   Injectable,
   Logger,
@@ -56,15 +57,15 @@ export class OrderProofService {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
     if (!order) throw new NotFoundException('order not found');
 
+    const lp = requireLp(order);
+    if (callerAddress !== lp.stellarAddress) {
+      throw new ForbiddenException('only the assigned LP may upload payment proof for this order');
+    }
+
     if (order.flow === 'TOP_UP') {
       throw new BadRequestException(
         'payment proof upload does not apply to TOP_UP orders — the user pays fiat there, not the LP',
       );
-    }
-
-    const lp = requireLp(order);
-    if (callerAddress !== lp.stellarAddress) {
-      throw new ForbiddenException('only the assigned LP may upload payment proof for this order');
     }
 
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
@@ -175,7 +176,7 @@ export class OrderProofService {
     const orderIsDisputed = order.disputeAt != null;
     const isPartyLp =
       order.lp?.stellarAddress === callerAddress &&
-      (order.lp.status === 'APPROVED' || orderIsDisputed);
+      (orderIsDisputed || !(await providerStoodDown(this.prisma, order.lp.id)));
     const isAdmin = this.cfg.adminAddresses.includes(callerAddress);
     if (role === 'resolver') {
       await this.admitResolver(order, callerAddress, 'dispute evidence');

@@ -1,19 +1,21 @@
 import 'reflect-metadata';
 import * as net from 'net';
-import { Controller, Post, HttpCode, Module, Global } from '@nestjs/common';
+import { Controller, Post, Get, HttpCode, Module, Global } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { configureHttp } from '../http-setup';
 import { Keypair } from '@stellar/stellar-sdk';
 import { Test } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { ThrottlerGuard, ThrottlerModule, ThrottlerStorageService } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard, ThrottlerModule, ThrottlerStorageService } from '@nestjs/throttler';
 import { AppConfigService } from '../config/app-config.service';
 import { ExecutionContext } from '@nestjs/common';
 import { AppModule, RATE_LIMIT_POLICY } from '../app.module';
 import { jwtSignOptions } from '../auth/jwt-options';
 import { LpController } from './lp.controller';
-import { HeartbeatThrottlerGuard } from './heartbeat-throttler.guard';
+import { HeartbeatThrottlerGuard, PARTY_COUNTED_ROUTES, WALLET_COUNTED_ROUTES } from './heartbeat-throttler.guard';
+import { PrismaService } from '../prisma/prisma.service';
+import { OrderController } from '../order/order.controller';
 
 const LP = `G${'A'.repeat(55)}`;
 const OTHER = `G${'B'.repeat(55)}`;
@@ -25,9 +27,23 @@ const sign = (sub: string, secret = cfg.jwtSecret, audience = cfg.jwtAudience, c
     { ...jwtSignOptions(cfg), audience, algorithm: 'HS256' },
   );
 
-async function makeGuard() {
+const USER = `G${'C'.repeat(55)}`;
+const ORDERS: Record<string, { user: string; lp: string }> = { o1: { user: USER, lp: LP } };
+
+function orderStore(orders = ORDERS) {
+  const findFirst = jest.fn(async ({ where }: any) => {
+    const o = orders[where.id];
+    if (!o) return null;
+    const matched = where.OR.some((c: any) => c.userAddress === o.user || c.lp?.stellarAddress === o.lp);
+    return matched ? { id: where.id } : null;
+  });
+  return { order: { findFirst } } as any;
+}
+
+async function makeGuard(prisma: any = orderStore()) {
   const guard = new HeartbeatThrottlerGuard(RATE_LIMIT_POLICY as any, new ThrottlerStorageService(), new Reflector());
   (guard as any).cfg = cfg;
+  (guard as any).prisma = prisma;
   await (guard as any).onModuleInit();
   return guard;
 }
@@ -38,7 +54,7 @@ function ctx(method: string, url: string, authorization?: string, handler = 'hea
     getHandler: () => (LpController.prototype as any)[handler],
     getClass: () => LpController,
     switchToHttp: () => ({
-      getRequest: () => ({ ip, method, originalUrl: url, headers, route: { path: routePath ?? url.split(/[?#]/)[0] } }),
+      getRequest: () => ({ ip, method, originalUrl: url, headers, params: { id: url.split('/')[2] }, route: { path: routePath ?? url.split(/[?#]/)[0] } }),
       getResponse: () => ({ header: () => undefined }),
     }),
   } as unknown as ExecutionContext;
@@ -124,12 +140,115 @@ describe('the heartbeat is counted by wallet when the token verifies, by address
   });
 });
 
+describe('the routes counted by wallet are the routes the controllers really serve', () => {
+  const methods: Record<number, string> = { 0: 'GET', 1: 'POST' };
+  const routeOf = (controller: any, handler: string) =>
+    `${methods[Reflect.getMetadata('method', controller.prototype[handler])]} /${Reflect.getMetadata('path', controller)}/${Reflect.getMetadata('path', controller.prototype[handler])}`;
+
+  it('lists exactly the heartbeat, each equal to the route built from its controller metadata', () => {
+    expect([...WALLET_COUNTED_ROUTES]).toEqual([routeOf(LpController, 'heartbeat')]);
+  });
+
+  it('lists exactly the four order routes a party uses, each equal to the route built from its controller metadata', () => {
+    expect([...PARTY_COUNTED_ROUTES].sort()).toEqual(
+      [
+        routeOf(OrderController, 'getOne'),
+        routeOf(OrderController, 'raiseDisputeTx'),
+        routeOf(OrderController, 'postDispute'),
+        routeOf(OrderController, 'uploadDisputeEvidence'),
+      ].sort(),
+    );
+  });
+});
+
+describe('a dispute, its evidence and the order reads are counted by wallet only for a party of that order', () => {
+  const at = (route: string, auth?: string, id = 'o1') => {
+    const [method, path] = route.split(' ');
+    return ctx(method, path.replace(':id', id), auth, 'heartbeat', path);
+  };
+  const routes = [...PARTY_COUNTED_ROUTES];
+
+  it.each(routes)('%s: the user and the provider of the order are tracked as their wallets', async (route) => {
+    const g = await makeGuard();
+    expect(await trackerOf(g, at(route, `Bearer ${sign(USER)}`))).toBe(`wallet:${USER}`);
+    expect(await trackerOf(g, at(route, `Bearer ${sign(LP)}`))).toBe(`wallet:${LP}`);
+  });
+
+  it.each(routes)('%s: a fresh wallet, and a party of another order, are counted by address', async (route) => {
+    const g = await makeGuard();
+    expect(await trackerOf(g, at(route, `Bearer ${sign(OTHER)}`))).toBe(IP);
+    expect(await trackerOf(g, at(route, `Bearer ${sign(USER)}`, 'o2'))).toBe(IP);
+  });
+
+  it.each(routes)('%s: no token and a junk token are counted by address without a database read', async (route) => {
+    const prisma = orderStore();
+    const g = await makeGuard(prisma);
+    expect(await trackerOf(g, at(route))).toBe(IP);
+    expect(await trackerOf(g, at(route, 'Bearer not.a.token'))).toBe(IP);
+    expect(await trackerOf(g, at(route, `Bearer ${sign(USER, 'x'.repeat(40))}`))).toBe(IP);
+    expect(await trackerOf(g, at(route, `Bearer ${sign(USER, cfg.jwtSecret, cfg.jwtAudience, 'sep10')}`))).toBe(IP);
+    expect(await trackerOf(g, at(route, `Bearer ${sign('not-an-address')}`))).toBe(IP);
+    expect(prisma.order.findFirst).not.toHaveBeenCalled();
+  });
+
+  it.each(routes)('%s: a failing read is counted by address', async (route) => {
+    const prisma = { order: { findFirst: jest.fn(async () => { throw new Error('db down'); }) } } as any;
+    const g = await makeGuard(prisma);
+    expect(await trackerOf(g, at(route, `Bearer ${sign(USER)}`))).toBe(IP);
+  });
+
+  it('asks about the order named in the path, by string, and for the wallet either as user or as provider', async () => {
+    const prisma = orderStore();
+    const g = await makeGuard(prisma);
+    await trackerOf(g, at('POST /orders/:id/dispute', `Bearer ${sign(USER)}`));
+    expect(prisma.order.findFirst).toHaveBeenCalledWith({
+      where: { id: 'o1', OR: [{ userAddress: USER }, { lp: { stellarAddress: USER } }] },
+      select: { id: true },
+    });
+  });
+
+  it('turns a missing id into a string so an undefined filter cannot match any order', async () => {
+    const prisma = orderStore();
+    const g = await makeGuard(prisma);
+    const c: any = at('POST /orders/:id/dispute', `Bearer ${sign(USER)}`);
+    const req = c.switchToHttp().getRequest();
+    delete req.params.id;
+    expect(await (g as any).getTracker(req)).toBe(IP);
+    expect(prisma.order.findFirst.mock.calls[0][0].where.id).toBe('undefined');
+  });
+
+  it('the evidence download and every other route stay counted by address', async () => {
+    const prisma = orderStore();
+    const g = await makeGuard(prisma);
+    const auth = `Bearer ${sign(USER)}`;
+    for (const r of ['GET /orders/:id/dispute-evidence', 'POST /orders/:id/proof', 'POST /orders/:id/cancel', 'GET /orders']) {
+      expect(await trackerOf(g, at(r, auth))).toBe(IP);
+    }
+    expect(prisma.order.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('the dispute and the order read keep separate counters for one party', async () => {
+    const g = await makeGuard();
+    const auth = `Bearer ${sign(USER)}`;
+    for (let i = 0; i < 60; i++) await g.canActivate(beat(auth));
+    await expect(g.canActivate(beat(auth))).rejects.toBeDefined();
+    const real = at('POST /orders/:id/dispute', auth);
+    const onOrders = {
+      ...real,
+      getHandler: () => (OrderController.prototype as any).postDispute,
+      getClass: () => OrderController,
+    } as unknown as ExecutionContext;
+    await expect(g.canActivate(onOrders)).resolves.toBe(true);
+  });
+});
+
 describe('the guard gets its configuration injected when Nest builds it', () => {
   it('gets its configuration injected and tracks a verified token as its wallet', async () => {
     const mod = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot(RATE_LIMIT_POLICY)],
       providers: [
         { provide: AppConfigService, useValue: cfg },
+        { provide: PrismaService, useValue: orderStore() },
         HeartbeatThrottlerGuard,
       ],
     }).compile();
@@ -146,6 +265,10 @@ class HeartbeatStub {
 @Controller('orders')
 class OrdersStub {
   @Post() @HttpCode(200) create() { return 'order'; }
+  @Post(':id/dispute') @Throttle({ default: { ttl: 60_000, limit: 10 } }) @HttpCode(200) dispute() { return 'dispute'; }
+  @Post(':id/dispute-evidence') @HttpCode(200) evidence() { return 'evidence'; }
+  @Get(':id') one() { return 'order'; }
+  @Get(':id/tx/raise-dispute') raiseTx() { return 'tx'; }
 }
 
 function rawPost(port: number, target: string, forwardedFor: string, auth?: string): Promise<string> {
@@ -163,7 +286,13 @@ function rawPost(port: number, target: string, forwardedFor: string, auth?: stri
 describe('over real HTTP with one trusted proxy', () => {
   async function boot() {
     @Global()
-    @Module({ providers: [{ provide: AppConfigService, useValue: cfg }], exports: [AppConfigService] })
+    @Module({
+      providers: [
+        { provide: AppConfigService, useValue: cfg },
+        { provide: PrismaService, useValue: orderStore() },
+      ],
+      exports: [AppConfigService, PrismaService],
+    })
     class ConfigStub {}
     const mod = await Test.createTestingModule({
       imports: [ConfigStub, ThrottlerModule.forRoot(RATE_LIMIT_POLICY)],
@@ -200,6 +329,72 @@ describe('over real HTTP with one trusted proxy', () => {
         }
       }
       expect(accepted).toBe(60);
+    } finally {
+      await app.close();
+    }
+  });
+
+  const rawGet = (port: number, target: string, forwardedFor: string, auth?: string) =>
+    new Promise<string>((resolve, reject) => {
+      const s = net.connect(port, '127.0.0.1', () =>
+        s.write(`GET ${target} HTTP/1.1\r\nHost: x\r\nX-Forwarded-For: ${forwardedFor}\r\n${auth ? `Authorization: ${auth}\r\n` : ''}Connection: close\r\n\r\n`),
+      );
+      let body = '';
+      s.on('data', (d) => (body += d));
+      s.on('end', () => resolve(body.split(' ')[1]));
+      s.on('error', reject);
+    });
+
+  const strangers = (n: number) => Array.from({ length: n }, () => `Bearer ${sign(Keypair.random().publicKey())}`);
+
+  it.each([
+    ['/orders/o1/dispute-evidence', 61, 60],
+    ['/orders/o1/dispute', 11, 10],
+  ])('%s: 10 fresh wallets from one address get no more than one address gets', async (target, each, allowed) => {
+    const { app, port } = await boot();
+    try {
+      let accepted = 0;
+      for (const auth of strangers(10)) {
+        for (let i = 0; i < each; i++) {
+          if ((await rawPost(port, target, '198.51.100.7', auth)) === '200') accepted++;
+        }
+      }
+      expect(accepted).toBe(allowed);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a party counts by wallet on the dispute route, so one party cannot use up the address of the other', async () => {
+    const { app, port } = await boot();
+    try {
+      let accepted = 0;
+      for (const who of [USER, LP]) {
+        for (let i = 0; i < 11; i++) {
+          if ((await rawPost(port, '/orders/o1/dispute', '198.51.100.7', `Bearer ${sign(who)}`)) === '200') accepted++;
+        }
+      }
+      expect(accepted).toBe(20);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ['GET', '/orders/o1'],
+    ['GET', '/orders/o1/tx/raise-dispute'],
+    ['POST', '/orders/o1/dispute'],
+    ['POST', '/orders/o1/dispute-evidence'],
+  ])('%s %s: after 61 anonymous requests the user and the provider still get through and a fresh wallet is refused', async (method, target) => {
+    const { app, port } = await boot();
+    try {
+      const call = (auth?: string) =>
+        method === 'GET' ? rawGet(port, target, '198.51.100.7', auth) : rawPost(port, target, '198.51.100.7', auth);
+      for (let i = 0; i < 61; i++) await call();
+      expect(await call()).toBe('429');
+      expect(await call(`Bearer ${sign(USER)}`)).toBe('200');
+      expect(await call(`Bearer ${sign(LP)}`)).toBe('200');
+      expect(await call(strangers(1)[0])).toBe('429');
     } finally {
       await app.close();
     }

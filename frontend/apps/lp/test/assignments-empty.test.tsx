@@ -2,6 +2,7 @@ import * as React from 'react'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
+import { onlineManager } from '@tanstack/react-query'
 import { queryClient } from '@/app/providers'
 import { provider } from './identity-fixtures'
 
@@ -94,17 +95,53 @@ describe('an old matchable true counts as could not check', () => {
     vi.mocked(apiClient.getAssignments).mockResolvedValue([])
   })
   afterEach(() => {
+    onlineManager.setOnline(true)
     vi.useRealTimers()
   })
 
-  it('A turns into C once the provider read is older than 120 seconds and no newer answer has arrived', async () => {
+  it('A turns into the short sentence once the provider read is older than 120 seconds and no read has failed', async () => {
     vi.mocked(apiClient.getLpMe).mockResolvedValueOnce(provider({ matchable: true }))
     vi.mocked(apiClient.getLpMe).mockReturnValue(new Promise(() => {}))
     mount()
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(empty()).toBe(A)
     for (let i = 0; i < 13; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(empty()).toBe(LOADING)
+  })
+
+  it('an old answer that said not matchable never repeats itself as B once it is old', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValueOnce(provider({ matchable: false }))
+    vi.mocked(apiClient.getLpMe).mockReturnValue(new Promise(() => {}))
+    mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(empty()).toBe(B)
+    for (let i = 0; i < 13; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    expect(empty()).toBe(LOADING)
+  })
+
+  it('C once the provider read has failed', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValueOnce(provider({ matchable: true }))
+    vi.mocked(apiClient.getLpMe).mockRejectedValue(new Error('down'))
+    mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(empty()).toBe(A)
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000) })
     expect(empty()).toBe(C)
+  })
+
+  it('D replaces the empty sentence while the browser is offline and polling is paused, and the page recovers by itself', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(provider({ matchable: true }))
+    mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(empty()).toBe(A)
+    onlineManager.setOnline(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000) })
+    expect(screen.getByRole('alert').textContent).toBe(D)
+    expect(screen.queryByTestId('assignments-empty')).toBeNull()
+    onlineManager.setOnline(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(8_000) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(empty()).toBe(A)
   })
 })
 

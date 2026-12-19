@@ -160,7 +160,7 @@ export class OrderController {
 
   @Post(':id/proof')
   @HttpCode(200)
-  @Roles('lp', 'admin')
+  @Roles('user', 'lp', 'admin')
   @UseInterceptors(FileInterceptor('file', UPLOAD_OPTS))
   async uploadProof(
     @Req() req: any,
@@ -235,7 +235,7 @@ export class LpAssignmentsController {
   constructor(private orders: OrderService) {}
 
   @Get('assignments')
-  @Roles('lp', 'admin')
+  @Roles('user', 'lp', 'admin')
   async assignments(@Req() req: any) {
     return this.orders.listLpAssignments(req.user.address);
   }

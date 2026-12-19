@@ -7,6 +7,7 @@ import { createHmac } from 'crypto';
 import request from 'supertest';
 import { RATE_LIMIT_POLICY } from '../app.module';
 import { AppConfigService } from '../config/app-config.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { DiditWebhookController } from './didit-webhook.controller';
 import { Sep12Service } from './sep12.service';
@@ -32,6 +33,7 @@ describe('the webhook route is not held to the per-address request limit, becaus
       providers: [
         { provide: APP_GUARD, useClass: HeartbeatThrottlerGuard },
         { provide: AppConfigService, useValue: { diditWebhookSecret: SECRET, kycRequireAml: true } },
+        { provide: PrismaService, useValue: { order: { findFirst: jest.fn() } } },
         { provide: Sep12Service, useValue: { applyDelivery } },
         DiditRefusalsService,
       ],
