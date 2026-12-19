@@ -64,7 +64,7 @@ describe('a missing DIDIT_ENVIRONMENT does not read as live', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('the public network refuses to start with the setting missing', async () => {
+  it('boot refuses a provider with the setting missing', async () => {
     const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
     const cfg = {
       priceDeviationMaxBps: 100,
@@ -82,6 +82,36 @@ describe('a missing DIDIT_ENVIRONMENT does not read as live', () => {
     } as any;
     const prisma = { config: { upsert: jest.fn(async () => ({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET })), update: jest.fn() } } as any;
     const stellar = { readEscrowPlatformDefaults: jest.fn(async () => ({ platformFeeBps: 30, platformWallet: WALLET })) } as any;
-    await expect(new ConfigBootService(prisma, cfg, stellar).onModuleInit()).rejects.toThrow(/DIDIT_ENVIRONMENT is not set while/);
+    await expect(new ConfigBootService(prisma, cfg, stellar).onModuleInit()).rejects.toThrow(/must be live or sandbox/);
+  });
+
+  const bootOnPublic = (env: string, over: Record<string, unknown>) => {
+    const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
+    const saved = process.env.DIDIT_ENVIRONMENT;
+    if (env === '') delete process.env.DIDIT_ENVIRONMENT;
+    else process.env.DIDIT_ENVIRONMENT = env;
+    const cfg = {
+      priceDeviationMaxBps: 100,
+      platformWallet: WALLET,
+      escrowContractId: 'CESCROW',
+      anchorBaseUrl: 'https://api.lolipay.app',
+      rpcUrl: 'https://soroban-testnet.stellar.org',
+      usdcAssetCode: 'USDC',
+      usdcAssetIssuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
+      networkPassphrase: Networks.PUBLIC,
+      diditEnvironment: env,
+      ...over,
+    } as any;
+    const prisma = { config: { upsert: jest.fn(async () => ({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET })), update: jest.fn() } } as any;
+    const stellar = { readEscrowPlatformDefaults: jest.fn(async () => ({ platformFeeBps: 30, platformWallet: WALLET })) } as any;
+    return new ConfigBootService(prisma, cfg, stellar).onModuleInit().finally(() => {
+      if (saved === undefined) delete process.env.DIDIT_ENVIRONMENT;
+      else process.env.DIDIT_ENVIRONMENT = saved;
+    });
+  };
+
+  it('the public-network sentence is reached with a valid sandbox setting', async () => {
+    const provider = { diditApiKey: 'k', diditWorkflowId: 'w', diditWebhookSecret: 's' };
+    await expect(bootOnPublic('sandbox', provider)).rejects.toThrow(/DIDIT_ENVIRONMENT is sandbox while the network is public/);
   });
 });
