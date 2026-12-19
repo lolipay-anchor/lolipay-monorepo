@@ -17,6 +17,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
 
 const { OrderStatus } = await import('@/components/OrderStatus')
 const { OutcomeUnknown } = await import('@/hooks/useSignOrderTx')
+type SubmitFn = import('@/hooks/useSignOrderTx').SubmitFn
 
 const ORDER = {
   id: 'ord-w', trade_id: 'tr-w', user_address: 'GDXXX', lp_wallet: 'GDYYY',
@@ -31,7 +32,7 @@ const ORDER = {
 
 const unknown = () => vi.fn().mockRejectedValue(new OutcomeUnknown('This has not been confirmed yet, and it may already have gone through.'))
 
-function mount(submit: ReturnType<typeof vi.fn>) {
+function mount(submit: SubmitFn) {
   render(
     <TestProviders>
       <OrderStatus id="ord-w" submitFn={submit} />
