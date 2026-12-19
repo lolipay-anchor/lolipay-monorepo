@@ -420,21 +420,28 @@ describe('OrderStatus: how often it reads the order', () => {
     expect(screen.queryByTestId('refresh-failed') !== null).toBe(warns)
   })
 
-  it('reads an open dispute again after 30 seconds and a live order after 5, on the clock', async () => {
+  it('reads an open dispute again after 30 seconds and shows the verdict by itself', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
     try {
-      mockGetOrder.mockResolvedValue({ ...ORDER, status: 'DISPUTED' } as Order)
+      mockGetOrder.mockResolvedValueOnce({ ...ORDER, status: 'DISPUTED' } as Order)
+      mockGetOrder.mockResolvedValue({ ...ORDER, status: 'REFUNDED' } as Order)
       mount()
-      await act(async () => {})
-      expect(mockGetOrder).toHaveBeenCalledTimes(1)
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(29_000)
+        await vi.advanceTimersByTimeAsync(50)
       })
       expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      expect(screen.getByText(/Dispute open/)).toBeTruthy()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(28_900)
+      })
+      expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText(/Refunded — escrow returned/)).toBeNull()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(2_000)
       })
       expect(mockGetOrder).toHaveBeenCalledTimes(2)
+      expect(screen.getByText(/Refunded — escrow returned/)).toBeTruthy()
+      expect(screen.queryByText(/Dispute open/)).toBeNull()
     } finally {
       vi.useRealTimers()
     }
