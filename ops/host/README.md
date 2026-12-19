@@ -114,9 +114,9 @@ One consequence follows, and it is wider than `/auth`. Every cross-zone Worker r
 rate-limit bucket, the /64 `2a06:98c0:3600::/64`, in nginx on `/auth` and in the coordinator on
 **every throttled route**: `HeartbeatThrottlerGuard`, which extends `ThrottlerGuard` and keeps its
 address grouping, is registered as the global `APP_GUARD` in `services/coordinator/src/app.module.ts`
-and only the Didit webhook route opts out (`SkipThrottle` appears
-in `services/coordinator/src/kyc/didit-webhook.controller.ts` and nowhere else). What matters is the routes a wallet's backend calls, which
-are the ones a Worker-hosted wallet reaches from that /64. The tightest are hourly: 60 an hour on
+and only the Didit webhook route opts out (`SkipThrottle` appears in
+`services/coordinator/src/kyc/didit-webhook.controller.ts` and nowhere else).
+What matters is the routes a wallet's backend calls, which are the ones a Worker-hosted wallet reaches from that /64. The tightest are hourly: 60 an hour on
 `POST /sep24/transactions/deposit/interactive` and `/sep24/transactions/withdraw/interactive`
 (`services/coordinator/src/sep24/sep24.controller.ts:88`, `:103`) and 40 an hour on SEP-12
 `PUT /customer` (`services/coordinator/src/kyc/sep12.controller.ts:67`). SEP-10 `/auth` is 120 a
