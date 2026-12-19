@@ -466,6 +466,14 @@ describe('a declined document is final when a person decided it or a fraud findi
     expect(res.rejectionReason).toBe(FINAL_DECLINE);
   });
 
+  it('refuses a session declined by hand even when a screening entry beside it is unreadable', () => {
+    const res = readDiditDecision(
+      declinedDocument({ aml_screenings: [{ status: 'Declined', total_hits: 0, hits: [], warnings: [] }], reviews: [{ new_status: 'Declined', comment: 'by hand' }] }),
+    );
+    expect(res.status).toBe('REJECTED');
+    expect(res.rejectionReason).toBe(FINAL_DECLINE);
+  });
+
   it('keeps a person who declined session one by hand refused after session two was accepted', () => {
     const accepted = readDiditDecision(payload({ session_id: 'sess-2' }));
     const declined = readDiditDecision(declinedDocument({ reviews: [{ new_status: 'Declined' }] }, { session_id: 'sess-1' }));

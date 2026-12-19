@@ -168,10 +168,10 @@ describe('opening a verification a customer can actually complete', () => {
     await expect(p.start(`${REF}:99`, fields)).rejects.toMatchObject({ status: 429, message: TOO_MANY_SESSIONS_SENTENCE });
     await expect(p.start(REF, fields)).rejects.toMatchObject({ status: 429 });
     expect(fetcher).toHaveBeenCalledTimes(5);
-    await p.start('GOTHERACCOUNT', fields);
-    expect(fetcher).toHaveBeenCalledTimes(6);
     expect(refusals.state().overBudget).toBe(0);
     expect(refusals.state().providerFailures).toBe(0);
+    await p.start('GOTHERACCOUNT', fields);
+    expect(fetcher).toHaveBeenCalledTimes(6);
   });
 
   it('says the limit sentence word for word', () => {

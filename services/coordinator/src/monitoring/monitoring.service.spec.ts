@@ -290,6 +290,7 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(raised[0].incomplete.has('didit_approval_overruled')).toBe(true);
     expect(raised[0].incomplete.has('didit_screening_unavailable')).toBe(true);
     expect(raised[0].incomplete.has('didit_refused_last_day')).toBe(true);
+    expect(raised[0].incomplete.has('didit_sanctions_match')).toBe(true);
   });
 
   it('reports customers whose screening the vendor could not run under its own key, apart from unreadable deliveries, so an outage at the vendor is never read as payload drift', async () => {
@@ -412,6 +413,21 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     const where = (count.mock.calls as any[]).map((c) => c[0].where).find((w: any) => w.rejectionReason === 'sanctions or watchlist match');
     expect(where.status).toBe('REJECTED');
     expect(where.updatedAt.gte).toBeInstanceOf(Date);
+  });
+
+  it('asks for the newest of the rows of the last 24 hours that were refused for the match', async () => {
+    const { svc, prisma } = quiet();
+    const now = Date.parse('2026-12-19T12:00:00.000Z');
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    prisma.kycVerification.count = jest.fn(async () => 1);
+    const findFirst = jest.fn(async () => ({ updatedAt: new Date(now) }));
+    prisma.kycVerification.findFirst = findFirst;
+    await svc.checkAndAlert();
+    clock.mockRestore();
+    const call = (findFirst.mock.calls as any[]).map((c) => c[0]).find((a: any) => a.where?.rejectionReason === 'sanctions or watchlist match');
+    expect(call.orderBy).toEqual({ updatedAt: 'desc' });
+    expect(call.where.status).toBe('REJECTED');
+    expect(call.where.updatedAt.gte.getTime()).toBe(now - 24 * 60 * 60 * 1000);
   });
 
   it('stays quiet when nobody was refused for the match', async () => {
