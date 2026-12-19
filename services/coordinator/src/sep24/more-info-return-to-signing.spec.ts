@@ -109,6 +109,7 @@ describe('the withdrawal more-info route sends a live session back to the page t
     ['no cookie', undefined],
     ['garbage as the cookie', `${sessionCookieName(ID)}=not-a-token`],
     ['another transaction token under this cookie name', cookieFor(OWNER, 'tx-2')],
+    ['an expired session under the right cookie name', `${sessionCookieName(ID)}=${encodeURIComponent(mintInteractiveToken(cfg, ID, OWNER, -60))}`],
     ['a session minted for a stranger account', cookieFor('GSTRANGER')],
   ])('serves the public page, with no control on it, for %s', async (_n, cookie) => {
     const { out, res } = await visit('WITHDRAW', 'FIAT_PAID', cookie);

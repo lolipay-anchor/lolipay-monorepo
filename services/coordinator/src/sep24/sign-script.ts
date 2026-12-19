@@ -9,6 +9,9 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   const expired = kind === 'fund'
     ? 'This page has expired, so it cannot finish this step. Nothing was signed. If your USDC was not locked by the time shown above, nothing left your wallet and this withdrawal expires. You can start a new one from your wallet.'
     : 'This page has expired, so it cannot finish this step. Nothing was signed, so this page released nothing. Release it only if the rupiah is in your bank account. Your USDC stays in escrow until you release it or a dispute is decided.';
+  const silent = kind === 'fund'
+    ? null
+    : 'Varial, formerly called Freighter, did not answer this page. Nothing was signed, so this page released nothing. If Varial is installed in this browser, turn it on and reload this page. Your USDC stays in escrow until you release it or a dispute is decided.';
   return `(function () {
   var out = document.getElementById('out');
   var go = document.getElementById('go');
@@ -55,7 +58,7 @@ export function renderSignScript(id: string, kind: 'fund' | 'release', rpcUrl: s
   say('Checking for a wallet in this browser…');
   ask('REQUEST_CONNECTION_STATUS', {}, 4000).then(function (reply) {
     if (!reply || !reply.isConnected) {
-      say('Varial, formerly called Freighter, did not answer this page. Install the Varial browser extension in this browser, add the account ' + short(expected) + ' to it, then reload this page.');
+      say(${JSON.stringify(silent)} || 'Varial, formerly called Freighter, did not answer this page. Install the Varial browser extension in this browser, add the account ' + short(expected) + ' to it, then reload this page.');
       go.disabled = true;
       return;
     }

@@ -188,12 +188,23 @@ describe('running the signing script, rather than reading it', () => {
     expect(h.go.disabled).toBe(true);
   });
 
-  it('says which account to add when no wallet answers, in the short form', async () => {
-    const h = run([{ status: 'SUCCESS' }], 'release', false);
+  it('says which account to add when no wallet answers on the lock, in the short form', async () => {
+    const h = run([{ status: 'SUCCESS' }], 'fund', false);
     for (let i = 0; i < 50; i += 1) await Promise.resolve();
     expect(h.said.join(' | ')).toContain(
       `Varial, formerly called Freighter, did not answer this page. Install the Varial browser extension in this browser, add the account ${short(ACCOUNT)} to it, then reload this page.`,
     );
+  });
+
+  it('tells a user at the release that nothing was released and the USDC stays in escrow, without asking them to add an account', async () => {
+    const h = run([{ status: 'SUCCESS' }], 'release', false);
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    const last = h.said[h.said.length - 1];
+    expect(last).toBe(
+      'Varial, formerly called Freighter, did not answer this page. Nothing was signed, so this page released nothing. If Varial is installed in this browser, turn it on and reload this page. Your USDC stays in escrow until you release it or a dispute is decided.',
+    );
+    expect(last).not.toContain(short(ACCOUNT));
+    expect(h.go.disabled).toBe(true);
   });
 });
 
