@@ -359,6 +359,32 @@ describe('DisputeForm', () => {
       expect(mockPostDispute).toHaveBeenLastCalledWith(expect.anything(), 'ord-d1', expect.objectContaining({ evidenceUrl: 'evidence/two.png' }))
     })
 
+    it('reopening the form forgets earlier uploads, so the same file object uploads again', async () => {
+      mockUploadDisputeEvidence.mockResolvedValue({ evidence_url: 'evidence/one.png' })
+      const submitFn = vi.fn().mockRejectedValue(new Error('wallet cancelled'))
+      const f = png()
+      const ui = (open: boolean) => (
+        <TestProviders>
+          <DisputeForm orderId="ord-d1" flow="TOP_UP" open={open} onClose={vi.fn()} onSubmitted={vi.fn()} submitFn={submitFn} />
+        </TestProviders>
+      )
+      const { rerender } = render(ui(true))
+      const fill = () => {
+        fireEvent.click(screen.getByTestId('dispute-reason-USDC_NOT_RELEASED'))
+        fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'It never arrived' } })
+        choose(f)
+      }
+      fill()
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.getByText(/wallet cancelled/)).toBeTruthy())
+
+      rerender(ui(false))
+      rerender(ui(true))
+      fill()
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(2))
+    })
+
     it('shows the 409 text as it is and keeps reason, text and file', async () => {
       mockUploadDisputeEvidence.mockRejectedValue(new Error(LIMIT_TEXT))
       const { onSubmitted } = setup()
