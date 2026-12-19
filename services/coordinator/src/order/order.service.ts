@@ -521,7 +521,7 @@ export class OrderService {
     }
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
 
-    const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
+    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
     const config = await this.getConfig();
     if (!canDispute(currentOrder)) {
       throw new ConflictException(
@@ -624,7 +624,7 @@ export class OrderService {
         lpId: lp.id,
         OR: [
           { status: { in: ['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID'] } },
-          { status: { in: ['RELEASED', 'REFUNDED'] }, settledAt: { gt: settledSince } },
+          { status: { in: ['RELEASED', 'REFUNDED'] }, settledAt: { gte: settledSince } },
         ],
       },
       orderBy: { createdAt: 'asc' },

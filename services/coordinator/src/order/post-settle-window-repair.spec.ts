@@ -94,7 +94,7 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
     expect(h.row().postSettleDeadline).toBe(BigInt(NOW - 4900 + DAY));
     expect(h.stellar.getTradeStatusStrict).toHaveBeenCalledWith(ORDER_CONTRACT, row.tradeId);
     expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalledWith(CURRENT_CONTRACT, expect.anything());
-    expect(h.prisma.order.updateMany.mock.calls.some((c: any) => c[0].where.postSettleDeadline === null)).toBe(true);
+    expect(h.prisma.order.updateMany).toHaveBeenCalledWith({ where: { id: 'order-1', postSettleDeadline: null }, data: { postSettleDeadline: BigInt(NOW - 4900 + DAY) } });
   });
 
   it.each(CALLERS)('%s: the chain says the window really closed, so the answer is that the dispute cannot be opened', async (_n, run) => {

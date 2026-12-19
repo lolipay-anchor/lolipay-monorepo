@@ -11,7 +11,6 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
-import { ConfigCache } from '../config/config-cache';
 import { OrderStatusService } from './order-status.service';
 import { requireLp } from './order.params';
 import {
@@ -267,10 +266,5 @@ export class OrderProofService {
       throw new BadRequestException('file content does not match its declared Content-Type');
     }
     return sniffed;
-  }
-
-  private configCache = new ConfigCache();
-  private config() {
-    return this.configCache.read(this.prisma, this.cfg.platformWallet);
   }
 }
