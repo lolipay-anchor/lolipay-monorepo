@@ -115,6 +115,7 @@ describe('the provider app shows the identity check as a row with an honest badg
     expect(ok()).toBe('true')
     expect(screen.queryByTestId('identity-form')).toBeNull()
     expect(screen.queryByTestId('identity-elsewhere')).toBeNull()
+    expect(screen.getByTestId('identity-testnet-note').textContent).toBe(TESTNET_NOTE)
   })
 
   it('accepted at /customer while the server says not accepted: never Done', async () => {
@@ -130,7 +131,7 @@ describe('the provider app shows the identity check as a row with an honest badg
     mount({ identityAccepted: false })
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toBe('The status of your identity check could not be loaded.')
-    expect(badge()).toBe('Unknown')
+    expect(badge()).toBe('—')
     expect(ok()).toBe('unknown')
   })
 

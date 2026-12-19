@@ -117,11 +117,11 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
             badge === 'Done' ? 'green' : badge === 'Refused' ? 'danger' : badge === 'Unknown' ? 'neutral' : 'amber'
           }
         >
-          <span data-testid="identity-badge">{badge}</span>
+          <span data-testid="identity-badge">{badge === 'Unknown' ? '—' : badge}</span>
         </StatusPill>
       </div>
 
-      {isError && !done && (
+      {isError && (
         <p role="alert" className="text-xs text-lp-danger">
           {LOAD_FAILED}
         </p>
@@ -151,7 +151,7 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
         </p>
       )}
 
-      {networkPassphrase === TESTNET_PASSPHRASE && !done && (
+      {networkPassphrase === TESTNET_PASSPHRASE && (
         <p data-testid="identity-testnet-note" className="text-xs leading-[1.45] text-lp-muted">
           {TESTNET_NOTE}
         </p>
