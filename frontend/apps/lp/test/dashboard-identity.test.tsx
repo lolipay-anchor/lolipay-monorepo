@@ -1,9 +1,9 @@
 import * as React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor, act } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
-import { NOT_STARTED, provider } from './identity-fixtures'
+import { NOT_STARTED, AT_DIDIT, ACCEPTED, provider } from './identity-fixtures'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
 vi.mock('next/link', () => ({
@@ -65,5 +65,84 @@ describe('the dashboard puts the identity row in the list and the reason under t
     await waitFor(() => expect(screen.getByTestId('availability-state').textContent).toBe('Offline'))
     await waitFor(() => expect(screen.getByTestId('identity-badge').textContent).toBe('To do'))
     expect(screen.queryByTestId('not-receiving-reason')).toBeNull()
+  })
+
+  const BANK = { id: 'pm-1', lpId: 'lp-1', rail: 'BANK' as const, label: 'BCA', details: '1234567890', currency: 'IDR', active: true }
+  const READY = { staked: '500000000', unbonding: '0', unbond_available_at: 0, min_stake: '100000000', eligible: true }
+  const LOW = { staked: '0', unbonding: '0', unbond_available_at: 0, min_stake: '5000000000', eligible: false }
+
+  function dashboard() {
+    return render(
+      <TestProviders kit={fakeKit}>
+        <DashboardPage />
+      </TestProviders>,
+    )
+  }
+
+  it('shows the stake reason on the dashboard when the stake is under the minimum', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(
+      provider({ online: true, identityAccepted: true, paymentMethods: [BANK], lastHeartbeatAt: new Date().toISOString() }),
+    )
+    vi.mocked(apiClient.getLpEligibility).mockResolvedValue(LOW)
+    dashboard()
+    await waitFor(() =>
+      expect(screen.getByTestId('not-receiving-reason').textContent).toBe(
+        'Orders are not sent to you while less than 500.00 USDC is staked. Stake more on the Stake tab.',
+      ),
+    )
+  })
+
+  it('shows the bank reason on the dashboard when no active bank method exists', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(
+      provider({ online: true, identityAccepted: true, paymentMethods: [], lastHeartbeatAt: new Date().toISOString() }),
+    )
+    vi.mocked(apiClient.getLpEligibility).mockResolvedValue(READY)
+    dashboard()
+    await waitFor(() => expect(screen.getByTestId('not-receiving-reason').textContent).toContain('no active bank payment method'))
+  })
+
+  it('shows the cannot-tell line on the dashboard when the stake read failed', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(
+      provider({ online: true, identityAccepted: true, paymentMethods: [BANK], lastHeartbeatAt: new Date().toISOString() }),
+    )
+    vi.mocked(apiClient.getLpEligibility).mockRejectedValue(new Error('down'))
+    dashboard()
+    await waitFor(() => expect(screen.getByTestId('not-receiving-reason').textContent).toContain('Your stake could not be read'))
+  })
+})
+
+describe('the identity row turns to Done on the dashboard without waiting for the 30 second poll', () => {
+  beforeEach(() => {
+    queryClient.clear()
+    vi.clearAllMocks()
+    sessionStorage.setItem('lp_jwt', 'jwt')
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('/customer goes from open at Didit to accepted, the lpMe read is refreshed, and the badge reads Done', async () => {
+    let confirmed = false
+    let customerReads = 0
+    vi.mocked(apiClient.getCustomer).mockImplementation(async () => {
+      customerReads += 1
+      if (customerReads > 1) {
+        confirmed = true
+        return ACCEPTED as never
+      }
+      return AT_DIDIT as never
+    })
+    vi.mocked(apiClient.getLpMe).mockImplementation(async () => provider({ online: true, identityAccepted: confirmed }))
+    vi.mocked(apiClient.getLpEligibility).mockResolvedValue({ staked: '0', unbonding: '0', unbond_available_at: 0, min_stake: '1', eligible: false })
+    render(
+      <TestProviders kit={fakeKit}>
+        <DashboardPage />
+      </TestProviders>,
+    )
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+    expect(screen.getByTestId('identity-badge').textContent).toBe('Not finished')
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_500) })
+    expect(screen.getByTestId('identity-badge').textContent).toBe('Done')
   })
 })
