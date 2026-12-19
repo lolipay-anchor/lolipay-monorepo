@@ -379,6 +379,14 @@ describe.each(KINDS)('the %s signing script checks the wallet before it signs an
     expect(types(h).filter((t) => t === 'REQUEST_ACCESS')).toHaveLength(1);
   });
 
+  it('locks the button on the first press, so a second press cannot start a second signature', async () => {
+    const h = run(ok, kind, true, { signReply: 'silent' });
+    for (let i = 0; i < 50; i += 1) await Promise.resolve();
+    expect(h.go.disabled).toBe(false);
+    h.click();
+    expect(h.go.disabled).toBe(true);
+  });
+
   it('refuses without a sentence of the wallet-switch kind when the page does not know the account', async () => {
     const h = run(ok, kind, true, { noAccountAttr: true });
     await settle(h);
