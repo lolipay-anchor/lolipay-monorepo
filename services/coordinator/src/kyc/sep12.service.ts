@@ -260,7 +260,7 @@ export class Sep12Service {
     const scope = person ? [{ customerRef }, { personId }] : [{ customerRef }];
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${personId}))`;
-      await tx.$queryRaw`SELECT id FROM "Order" WHERE "personId" = ${personId} AND status IN ('MATCHED'::"OrderStatus", 'AWAITING_ONCHAIN'::"OrderStatus") ORDER BY id FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE "personId" = ${personId} AND status IN ('CREATED'::"OrderStatus", 'MATCHED'::"OrderStatus", 'AWAITING_ONCHAIN'::"OrderStatus", 'EXPIRED'::"OrderStatus", 'CANCELLED'::"OrderStatus") ORDER BY id FOR UPDATE`;
       const open = await tx.order.findFirst({
         where: { personId, status: 'FUNDED', confirmDeadline: { gte: BigInt(Math.floor(Date.now() / 1000)) } },
         orderBy: { confirmDeadline: 'desc' },

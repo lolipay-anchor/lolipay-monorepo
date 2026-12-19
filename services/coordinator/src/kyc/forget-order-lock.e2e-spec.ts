@@ -18,7 +18,7 @@ describe('forgetting a customer and a write to FUNDED cannot interleave on a rea
     await app.close();
   });
 
-  async function matched() {
+  async function matched(status: 'CREATED' | 'MATCHED' | 'EXPIRED' | 'CANCELLED' = 'MATCHED') {
     const address = Keypair.random().publicKey();
     const person = await prisma.person.create({ data: {} });
     await prisma.walletLink.create({ data: { stellarAddress: address, personId: person.id, authMethod: 'SEP10' } });
@@ -39,7 +39,7 @@ describe('forgetting a customer and a write to FUNDED cannot interleave on a rea
         platformFeeBps: 30,
         lpFeeBps: 120,
         platformWallet: 'GPLATFORM',
-        status: 'MATCHED',
+        status,
         payDeadline: deadline,
         confirmDeadline: deadline,
         disputeDeadline: deadline,
@@ -77,8 +77,8 @@ describe('forgetting a customer and a write to FUNDED cannot interleave on a rea
     expect(await prisma.kycVerification.count({ where: { customerRef: address } })).toBe(1);
   }, 30_000);
 
-  it('makes a FUNDED write wait for a delete that is already under way, so the account is gone before the provider can be shown it', async () => {
-    const { address, order } = await matched();
+  it.each(['MATCHED', 'CREATED', 'EXPIRED', 'CANCELLED'] as const)('makes a FUNDED write wait for a delete that is already under way, so the account is gone before the provider can be shown it (from %s)', async (from) => {
+    const { address, order } = await matched(from);
     const sep12 = app.get(Sep12Service);
     const real = prisma.$transaction.bind(prisma) as any;
     let deleting!: () => void;
@@ -105,7 +105,7 @@ describe('forgetting a customer and a write to FUNDED cannot interleave on a rea
 
     let wrote = false;
     const writing = prisma.order
-      .updateMany({ where: { id: order.id, status: 'MATCHED' }, data: { status: 'FUNDED' } })
+      .updateMany({ where: { id: order.id, status: from }, data: { status: 'FUNDED' } })
       .then((r) => ((wrote = true), r));
     await sleep(600);
     expect(wrote).toBe(false);

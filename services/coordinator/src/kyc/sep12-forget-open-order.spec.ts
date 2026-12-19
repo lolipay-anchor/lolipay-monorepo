@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { ConflictException } from '@nestjs/common';
 import { Sep12Service } from './sep12.service';
 import { openOrderRefusalSentence } from './open-order-refusal';
@@ -73,7 +75,13 @@ describe('forgetting a customer is refused while a payment for an open order may
     expect(h.calls.slice(0, 4)).toEqual(['lock', 'rowlock', 'order', 'delete']);
   });
 
-  it('locks this person\'s MATCHED and AWAITING_ONCHAIN orders in id order and no others, so a write to FUNDED waits for the delete', async () => {
+  const INDEXER_FUNDS_FROM = (() => {
+    const src = readFileSync(join(__dirname, '../indexer/indexer.service.ts'), 'utf8');
+    const line = src.match(/FUNDED:\s*\[([^\]]*)\]/)![1];
+    return [...line.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort();
+  })();
+
+  it('locks this person\'s orders in every status the indexer moves to FUNDED from, in id order, and no others, so a write to FUNDED waits for the delete', async () => {
     const h = harness({ open: null });
     await h.svc.forget('GABC');
     const [strings, ...values] = h.tx.$queryRaw.mock.calls[0];
@@ -81,8 +89,9 @@ describe('forgetting a customer is refused while a payment for an open order may
     expect(values).toEqual(['person-1']);
     expect(text).toMatch(/FROM "Order"/);
     expect(text).toMatch(/"personId" = \?/);
-    expect(text).toContain("'MATCHED'");
-    expect(text).toContain("'AWAITING_ONCHAIN'");
+    const locked = [...text.matchAll(/'([A-Z_]+)'::"OrderStatus"/g)].map((m) => m[1]).sort();
+    expect(INDEXER_FUNDS_FROM).toEqual(['AWAITING_ONCHAIN', 'CANCELLED', 'CREATED', 'EXPIRED', 'MATCHED']);
+    expect(locked).toEqual(INDEXER_FUNDS_FROM);
     expect(text).not.toContain('FUNDED');
     expect(text).toMatch(/ORDER BY id\s+FOR UPDATE/);
   });
