@@ -43,7 +43,6 @@ function matches(r: any, where: any): boolean {
   return Object.entries(where).every(([k, v]: [string, any]) => {
     if (k === 'OR') return v.some((w: any) => matches(r, w));
     if (k === 'order') return matches(r.order, v);
-    if (v && typeof v === 'object' && 'not' in v) return r[k] !== v.not;
     return r[k] === v;
   });
 }
@@ -82,9 +81,20 @@ describe('finding a transaction by stellar_transaction_id', () => {
     await expect(find([refunded], SETTLE)).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('still finds a deposit disputed after its release by the settlement hash it always served the lookup', async () => {
-    const out = await find([row('TOP_UP', { status: 'DISPUTED' })], SETTLE);
+  it.each([
+    ['DISPUTED', 'RELEASED'],
+    ['RELEASED', null],
+  ])('still finds a deposit at %s settled as %s by its settlement hash', async (status, settledStatus) => {
+    const out = await find([row('TOP_UP', { status, settledStatus })], SETTLE);
     expect(out.transaction.id).toBe('TOP_UP-1');
+  });
+
+  it.each([
+    ['DISPUTED', 'REFUNDED'],
+    ['EXPIRED', null],
+    ['CANCELLED', null],
+  ])('does not find a deposit at %s settled as %s by a hash it does not serve', async (status, settledStatus) => {
+    await expect(find([row('TOP_UP', { status, settledStatus })], SETTLE)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('never finds another account\'s transaction, whichever hash is named', async () => {

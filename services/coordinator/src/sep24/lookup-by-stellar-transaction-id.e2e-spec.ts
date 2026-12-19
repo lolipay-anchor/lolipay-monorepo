@@ -26,7 +26,7 @@ describe('finding a SEP-24 transaction by stellar_transaction_id, against the re
   const http = () => request(app.getHttpServer());
   const hash = () => randomBytes(32).toString('hex');
 
-  async function transaction(flow: 'TOP_UP' | 'WITHDRAW', withOrder: boolean, recordedBeforeLockHash = false) {
+  async function transaction(flow: 'TOP_UP' | 'WITHDRAW', withOrder: boolean, recordedBeforeLockHash = false, over: { status: any; settledStatus: any } = { status: 'RELEASED', settledStatus: 'RELEASED' }) {
     const kp = Keypair.random();
     const jwt = await anchorToken(app, kp);
     const path = flow === 'WITHDRAW' ? 'withdraw' : 'deposit';
@@ -55,8 +55,8 @@ describe('finding a SEP-24 transaction by stellar_transaction_id, against the re
           platformWallet: 'GPLATFORM',
           lpPaymentDetails: 'BCA 999888777 THE PROVIDER',
           userPaymentDetails: 'BNI 111222333 THE USER',
-          status: 'RELEASED',
-          settledStatus: 'RELEASED',
+          status: over.status,
+          settledStatus: over.settledStatus,
           settledAt: new Date(),
           lockTxHash: recordedBeforeLockHash ? null : lock,
           settlementTxHash: settlement,
@@ -90,6 +90,39 @@ describe('finding a SEP-24 transaction by stellar_transaction_id, against the re
     expect(res.body.transaction.id).toBe(t.id);
     expect(res.body.transaction.stellar_transaction_id).toBe(t.settlement);
     await t.get(`stellar_transaction_id=${t.lock}`).expect(404);
+  });
+
+  it('does not find a refunded deposit by the hash that returned its escrow, and serves null for it by id', async () => {
+    const t = await transaction('TOP_UP', true, false, { status: 'REFUNDED', settledStatus: 'REFUNDED' });
+    await t.get(`stellar_transaction_id=${t.settlement}`).expect(404);
+    const res = await t.get(`id=${t.id}`).expect(200);
+    expect(res.body.transaction).toHaveProperty('stellar_transaction_id', null);
+  });
+
+  it('finds a refunded withdrawal by its lock hash, serves the return in refunds, and does not find it by the return hash', async () => {
+    const t = await transaction('WITHDRAW', true, false, { status: 'REFUNDED', settledStatus: 'REFUNDED' });
+    const res = await t.get(`stellar_transaction_id=${t.lock}`).expect(200);
+    expect(res.body.transaction.id).toBe(t.id);
+    expect(res.body.transaction.refunds.payments[0].id).toBe(t.settlement);
+    await t.get(`stellar_transaction_id=${t.settlement}`).expect(404);
+  });
+
+  it.each([
+    ['RELEASED', null],
+    ['DISPUTED', 'RELEASED'],
+  ])('still finds a deposit at %s settled as %s by its settlement hash', async (status, settledStatus) => {
+    const t = await transaction('TOP_UP', true, false, { status, settledStatus });
+    const res = await t.get(`stellar_transaction_id=${t.settlement}`).expect(200);
+    expect(res.body.transaction.id).toBe(t.id);
+  });
+
+  it.each([
+    ['DISPUTED', 'REFUNDED'],
+    ['EXPIRED', null],
+    ['CANCELLED', null],
+  ])('does not find a deposit at %s settled as %s by a hash it does not serve', async (status, settledStatus) => {
+    const t = await transaction('TOP_UP', true, false, { status, settledStatus });
+    await t.get(`stellar_transaction_id=${t.settlement}`).expect(404);
   });
 
   it('answers 404 for any hash on a transaction that has no order yet, and still finds it by id', async () => {
