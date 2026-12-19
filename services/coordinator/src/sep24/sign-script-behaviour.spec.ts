@@ -156,6 +156,7 @@ function run(
 }
 
 const settle = async (h: ReturnType<typeof run>) => {
+  for (let i = 0; i < 50; i += 1) await Promise.resolve();
   await h.click();
   for (let i = 0; i < 3000; i += 1) await Promise.resolve();
 };
