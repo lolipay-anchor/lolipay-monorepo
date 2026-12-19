@@ -264,7 +264,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
     );
   });
 
-  it('GET /admin/orders → post_settle_dispute_until is null once a dispute is on file', async () => {
+  it('GET /admin/orders → post_settle_dispute_until is still reported while only an unsigned filing is on file', async () => {
     const settledAt = new Date(Date.now() - 60_000);
     mockAdminService.config.mockResolvedValue({ postSettleDisputeWindowSecs: 3600 });
     mockAdminService.listOrders.mockResolvedValue([
@@ -298,7 +298,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
       .set('Authorization', `Bearer admin`)
       .expect(200);
 
-    expect(res.body[0].post_settle_dispute_until).toBeNull();
+    expect(res.body[0].post_settle_dispute_until).not.toBeNull();
   });
 
   const MARKET_ROW = {

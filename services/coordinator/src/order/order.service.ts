@@ -464,8 +464,10 @@ export class OrderService {
       );
     }
 
-    if (currentOrder.disputeBy) {
-      throw new ConflictException('a dispute has already been filed for this order');
+    if (role === 'lp' && currentOrder.disputeBy === 'user') {
+      throw new ConflictException(
+        'The other party has already filed an account of this dispute. You can still raise the dispute itself by signing it.',
+      );
     }
 
     const allowed = allowedDisputeReasons(currentOrder.flow);
@@ -495,17 +497,20 @@ export class OrderService {
     const dispute_tx = await this.tx.buildRaiseDisputeTx(orderId, callerAddress);
 
     const claimed = await this.prisma.order.updateMany({
-      where: { id: orderId, disputeBy: null },
+      where: {
+        id: orderId,
+        status: currentOrder.status,
+        ...(role === 'lp' ? { OR: [{ disputeBy: null }, { disputeBy: 'lp' }] } : {}),
+      },
       data: {
         disputeBy: role,
         disputeReason: reason,
         disputeNote: sanitizedNote,
         disputeEvidenceUrl: evidenceUrl ?? null,
-        disputeAt: new Date(),
       },
     });
     if (claimed.count === 0) {
-      throw new ConflictException('a dispute has already been filed for this order');
+      throw new ConflictException('This order changed while you were filing. Reload it and check its status.');
     }
 
     const updated = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });

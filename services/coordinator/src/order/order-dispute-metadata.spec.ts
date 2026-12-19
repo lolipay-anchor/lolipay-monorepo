@@ -72,7 +72,11 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
           const statusMatches = !('status' in where) || current.status === where.status;
           const disputeByMatches = !('disputeBy' in where) || current.disputeBy === where.disputeBy;
           const disputeReasonMatches = !('disputeReason' in where) || current.disputeReason === where.disputeReason;
-          const count = opts.updateManyCount ?? (statusMatches && disputeByMatches && disputeReasonMatches ? 1 : 0);
+          const orMatches =
+            !where.OR || where.OR.some((c: any) => Object.entries(c).every(([k, v]) => current[k] === v));
+          const count =
+            opts.updateManyCount ??
+            (statusMatches && disputeByMatches && disputeReasonMatches && orMatches ? 1 : 0);
           if (count > 0) current = { ...current, ...data };
           return Promise.resolve({ count });
         }),
@@ -232,7 +236,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('refuses a second filing even from the party the chain names, because one row cannot hold two accounts', async () => {
+  it('accepts a second filing from the party who filed before, because an unsigned filing is only a draft', async () => {
     const { svc } = makeSvc({
       status: 'FIAT_PAID',
       disputeBy: 'lp',
@@ -240,41 +244,84 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       disputeNote: null,
       disputeEvidenceUrl: null,
     });
-    await expect(
-      svc.postDispute('ord-1', 'GLP', 'WRONG_AMOUNT', 'my account', undefined),
-    ).rejects.toBeInstanceOf(ConflictException);
+    const result = await svc.postDispute('ord-1', 'GLP', 'WRONG_AMOUNT', 'my account', undefined);
+    expect(result.order.dispute_reason).toBe('WRONG_AMOUNT');
+    expect(result.order.dispute_note).toBe('my account');
   });
 
-  it('the OTHER party (not the reconciled role) still gets 409 even though disputeReason is null', async () => {
-    const { svc, tx } = makeSvc({
+  it('the user may replace a draft the provider left, even though disputeReason is null', async () => {
+    const { svc } = makeSvc({
       status: 'FIAT_PAID',
       disputeBy: 'lp',
       disputeReason: null,
     });
-    await expect(
-      svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'not my dispute to refill', undefined),
-    ).rejects.toBeInstanceOf(ConflictException);
+    const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'my account stands', undefined);
+    expect(result.order.dispute_by).toBe('user');
+    expect(result.order.dispute_note).toBe('my account stands');
   });
 
-  it('the SAME party retrying once a reason is already on file (no reconciliation happened) still gets 409', async () => {
-    const { svc, tx } = makeSvc({
+  it('the SAME party filing again, with a reason already on file, replaces the draft', async () => {
+    const { svc } = makeSvc({
       status: 'FIAT_PAID',
       disputeBy: 'user',
       disputeReason: 'PAYMENT_NOT_RECEIVED',
     });
-    await expect(
-      svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'trying to change my mind', undefined),
-    ).rejects.toBeInstanceOf(ConflictException);
+    const result = await svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'trying again', undefined);
+    expect(result.order.dispute_reason).toBe('WRONG_AMOUNT');
   });
 
-  it('a refill race (two concurrent refill attempts) → only one wins, the loser gets 409 (write-time guard)', async () => {
-    const { svc, tx } = makeSvc(
-      { status: 'FIAT_PAID', disputeBy: 'lp', disputeReason: null },
-      { updateManyCount: 0 },
-    );
+  it.each([
+    ['FIAT_PAID', {}],
+    ['RELEASED', { settledAt: new Date(Date.now() - 60_000) }],
+  ])('filing without signing and filing again stores the second filing (%s)', async (status, extra) => {
+    const { svc } = makeSvc({ status, ...extra });
+    await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'first try', undefined);
+    const second = await svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'second try', undefined);
+    expect(second.order.dispute_reason).toBe('WRONG_AMOUNT');
+    expect(second.order.dispute_note).toBe('second try');
+  });
+
+  it('the provider files and then the user files: the user text is the one stored', async () => {
+    const { svc, prisma } = makeSvc({ status: 'FIAT_PAID' });
+    await svc.postDispute('order-1', LP_ADDR, 'WRONG_AMOUNT', 'provider text', undefined);
+    const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'user text', undefined);
+    expect(result.order.dispute_by).toBe('user');
+    expect(result.order.dispute_note).toBe('user text');
+    expect(prisma.order.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('the user files and then the provider files: 409, the user text stays, and the provider can still sign', async () => {
+    const { svc, tx, prisma } = makeSvc({ status: 'FIAT_PAID' });
+    await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'user text', undefined);
     await expect(
-      svc.postDispute('order-1', LP_ADDR, 'PAYMENT_NOT_RECEIVED', 'raced refill', undefined),
-    ).rejects.toBeInstanceOf(ConflictException);
+      svc.postDispute('order-1', LP_ADDR, 'WRONG_AMOUNT', 'provider text', undefined),
+    ).rejects.toThrow(/other party has already filed/i);
+    const stored = await prisma.order.findUnique({ where: { id: 'order-1' } });
+    expect(stored.disputeNote).toBe('user text');
+    expect(stored.disputeBy).toBe('user');
+    const signing = await tx.buildRaiseDisputeTx('order-1', LP_ADDR);
+    expect(signing.xdr).toBe('DISPUTE_XDR');
+  });
+
+  it('the write names the status it read and lets a provider replace only an empty filing or its own', async () => {
+    const { svc, prisma } = makeSvc({ status: 'FIAT_PAID' });
+    await svc.postDispute('order-1', LP_ADDR, 'WRONG_AMOUNT', 'provider text', undefined);
+    const where = prisma.order.updateMany.mock.calls[0][0].where;
+    expect(where.status).toBe('FIAT_PAID');
+    expect(where.OR).toEqual([{ disputeBy: null }, { disputeBy: 'lp' }]);
+  });
+
+  it('the row turns DISPUTED between the read and the write: 409 and the filing is untouched', async () => {
+    const { svc, prisma } = makeSvc({ status: 'FIAT_PAID' });
+    prisma.order.updateMany.mockImplementationOnce(({ where }: any) => {
+      expect(where.status).toBe('FIAT_PAID');
+      return Promise.resolve({ count: 0 });
+    });
+    await expect(
+      svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'too late', undefined),
+    ).rejects.toThrow(/changed/i);
+    const stored = await prisma.order.findUnique({ where: { id: 'order-1' } });
+    expect(stored.disputeBy).toBeNull();
   });
 
   it('evidenceUrl that does not match the CALLER\'s own deterministic path (e.g. the OTHER party\'s file) → 400', async () => {
@@ -321,12 +368,11 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     expect(stellar.buildRaiseDisputeTx).toHaveBeenCalledWith('CTEST', USER_ADDR, FAKE_TRADE_ID);
   });
 
-  it('disputeAt is stamped now on first filing', async () => {
-    const before = Date.now();
-    const { svc, tx } = makeSvc({ status: 'FIAT_PAID' });
+  it('disputeAt stays null on filing, because only the chain makes a dispute real', async () => {
+    const { svc, prisma } = makeSvc({ status: 'FIAT_PAID' });
     const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'see notes', undefined);
-    expect(result.order.dispute_at).toBeInstanceOf(Date);
-    expect((result.order.dispute_at as Date).getTime()).toBeGreaterThanOrEqual(before);
+    expect(result.order.dispute_at).toBeNull();
+    expect(prisma.order.updateMany.mock.calls[0][0].data).not.toHaveProperty('disputeAt');
   });
 
   it('a party whose post-settlement shot the escrow refuses is turned away before the row is claimed', async () => {
@@ -341,9 +387,8 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     expect(claims).toHaveLength(0);
   });
 
-  it('a filing after a closed round is accepted and stamped now, not with the earlier round\'s time', async () => {
+  it('a filing after a closed round is accepted and leaves the earlier round\'s time unchanged', async () => {
     const earlier = new Date(Date.now() - 86_400_000);
-    const before = Date.now();
     const { svc } = makeSvc({
       status: 'RELEASED',
       settledAt: new Date(),
@@ -353,7 +398,8 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
 
     const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'again', undefined);
 
-    expect((result.order.dispute_at as Date).getTime()).toBeGreaterThanOrEqual(before);
+    expect(result.order.dispute_by).toBe('user');
+    expect(result.order.dispute_at).toEqual(earlier);
   });
 
   it('evidence uploaded for the new round, at the marked key, is accepted as the caller\'s own', async () => {
@@ -416,7 +462,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       expect(result.post_settle_dispute_until).toBeNull();
     });
 
-    it('reports no window once a dispute is on file, matching what postDispute will accept', async () => {
+    it('still reports the window while only an unsigned filing is on file, matching what postDispute will accept', async () => {
       const settledAt = new Date(Date.now() - 60_000);
       const { svc, tx } = makeSvc({
         status: 'RELEASED',
@@ -425,7 +471,9 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
         disputeReason: 'PAYMENT_NOT_RECEIVED',
       });
       const result = await svc.getOrder('order-1', USER_ADDR);
-      expect(result.post_settle_dispute_until).toBeNull();
+      expect(result.post_settle_dispute_until).toBe(
+        new Date(settledAt.getTime() + CONFIG.postSettleDisputeWindowSecs * 1000).toISOString(),
+      );
       const _ = tx;
     });
 
