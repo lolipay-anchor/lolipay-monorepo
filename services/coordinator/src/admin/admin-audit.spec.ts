@@ -62,7 +62,7 @@ describe('LpService.apply — a provider must not be able to clear its own sanct
     await service.apply(LP_ADDR, 'x@y.z', 'proof');
     const data = prisma.lp.update.mock.calls[0][0].data;
     expect(data).not.toHaveProperty('approvalNote');
-    expect(data.status).toBe('PENDING');
+    expect(prisma.lp.update.mock.calls[0][0].where.status).toBe('PENDING');
   });
 
   it('never clears an already-recorded personId when the wallet link cannot be resolved (e.g. revoked)', async () => {

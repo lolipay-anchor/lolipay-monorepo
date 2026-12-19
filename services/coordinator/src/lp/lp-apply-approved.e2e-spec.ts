@@ -27,7 +27,9 @@ async function mintJwt(app: INestApplication, kp: Keypair): Promise<string> {
   return res.body.jwt as string;
 }
 
-import { APPROVED_PROVIDER_APPLIED_AGAIN } from '../lp/lp.service';
+import { APPROVED_PROVIDER_APPLIED_AGAIN, LP_NOT_ELIGIBLE_TO_APPLY } from '../lp/lp.service';
+let trustline: (address?: string) => Promise<boolean> = async () => true;
+
 describe('POST /lp/apply through the real guards and a real row', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -39,7 +41,7 @@ describe('POST /lp/apply through the real guards and a real row', () => {
       .overrideProvider(PRICE_ADAPTER)
       .useValue({ name: 'fake', fetchPrices: jest.fn().mockResolvedValue({ IDR: '16000' }) })
       .overrideProvider(StellarReadService)
-      .useValue({ hasUsdcTrustline: jest.fn().mockResolvedValue(true) })
+      .useValue({ hasUsdcTrustline: (...a: any[]) => trustline(...a) })
       .overrideProvider(ThrottlerStorage)
       .useValue(noopStorage)
       .compile();
@@ -68,5 +70,57 @@ describe('POST /lp/apply through the real guards and a real row', () => {
     expect(after.status).toBe('APPROVED');
     expect(after.approvedAt?.getTime()).toBe(before.approvedAt?.getTime());
     expect(after.contact).toBe('before@e2e.test');
+  });
+
+  it.each([
+    ['APPROVED', APPROVED_PROVIDER_APPLIED_AGAIN],
+    ['SUSPENDED', LP_NOT_ELIGIBLE_TO_APPLY],
+    ['REVOKED', LP_NOT_ELIGIBLE_TO_APPLY],
+  ] as const)('a decision of %s that lands during the trustline call is not overwritten with PENDING', async (decision, sentence) => {
+    const kp = Keypair.random();
+    await prisma.lp.create({ data: { stellarAddress: kp.publicKey(), contact: 'c@e2e.test', liquidityProof: 'p' } });
+    const jwt = await mintJwt(app, kp);
+    trustline = async () => {
+      await prisma.lp.update({
+        where: { stellarAddress: kp.publicKey() },
+        data: { status: decision, approvedAt: decision === 'APPROVED' ? new Date() : null },
+      });
+      return true;
+    };
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/lp/apply')
+        .set('Authorization', `Bearer ${jwt}`)
+        .send({ contact: 'late@e2e.test', liquidityProof: 'late' })
+        .expect(409);
+      expect(res.body.message).toBe(sentence);
+    } finally {
+      trustline = async () => true;
+    }
+    const after = await prisma.lp.findUniqueOrThrow({ where: { stellarAddress: kp.publicKey() } });
+    expect(after.status).toBe(decision);
+    expect(after.contact).toBe('c@e2e.test');
+  });
+
+  it('two first applications at once give one row and no 500', async () => {
+    const kp = Keypair.random();
+    const jwt = await mintJwt(app, kp);
+    trustline = async () => {
+      await new Promise((r) => setTimeout(r, 150));
+      return true;
+    };
+    try {
+      const send = () =>
+        request(app.getHttpServer())
+          .post('/lp/apply')
+          .set('Authorization', `Bearer ${jwt}`)
+          .send({ contact: 'twice@e2e.test', liquidityProof: 'p' });
+      const [a, b] = await Promise.all([send(), send()]);
+      expect([a.status, b.status].filter((c) => c >= 500)).toEqual([]);
+      expect([a.status, b.status].some((c) => c === 201)).toBe(true);
+    } finally {
+      trustline = async () => true;
+    }
+    expect(await prisma.lp.count({ where: { stellarAddress: kp.publicKey() } })).toBe(1);
   });
 });
