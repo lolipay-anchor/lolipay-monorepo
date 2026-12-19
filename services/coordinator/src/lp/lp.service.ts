@@ -67,6 +67,9 @@ export interface LpEarnings {
   allTimeEarnedUsdc: number;
 }
 
+export const APPROVED_PROVIDER_APPLIED_AGAIN =
+  'This wallet is already an approved provider, so nothing was changed. Reload the provider app.';
+
 @Injectable()
 export class LpService {
   constructor(
@@ -83,6 +86,10 @@ export class LpService {
       throw new ConflictException(
         'This wallet is not eligible to apply. Contact support if you believe this is a mistake.',
       );
+    }
+
+    if (existing?.status === 'APPROVED') {
+      throw new ConflictException(APPROVED_PROVIDER_APPLIED_AGAIN);
     }
 
     const hasTrustline = await this.stellar.hasUsdcTrustline(address);
