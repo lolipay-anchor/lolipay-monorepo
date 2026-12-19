@@ -311,6 +311,16 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(dropped.text).not.toContain('late refusal lands');
   });
 
+  it('names the session of the most recent dropped refusal, so an operator can compare it with the sessions opened before signing began', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('x', true, 'sess-old');
+    refusals.droppedOutOfSession('x', true, '7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47');
+    await svc.checkAndAlert();
+    const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(dropped.text).toContain('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47');
+    expect(dropped.text).not.toContain('sess-old');
+  });
+
   it('keeps the threshold of three for drops that are not refusals', async () => {
     const { svc, raised, refusals } = quiet();
     refusals.droppedOutOfSession('x');

@@ -127,7 +127,11 @@ export class Sep12Service {
         this.log.warn(
           `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: this anchor cannot show it opened that session`,
         );
-        this.refusals.droppedOutOfSession('a delivery named a session this anchor cannot show it opened', refusing);
+        this.refusals.droppedOutOfSession(
+          'a delivery named a session this anchor cannot show it opened',
+          refusing,
+          String(conclusion.providerRef ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),
+        );
         return;
       }
       if (standing) {

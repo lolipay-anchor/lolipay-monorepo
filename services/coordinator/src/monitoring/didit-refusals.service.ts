@@ -9,6 +9,7 @@ export class DiditRefusalsService {
   private outOfSessionAt: number[] = [];
   private outOfSessionRefusalsAt: number[] = [];
   private outOfSessionReason?: string;
+  private outOfSessionRefusalSession?: string;
   private providerFailures = 0;
   private providerReason?: string;
   private unauthenticated = 0;
@@ -27,9 +28,12 @@ export class DiditRefusalsService {
     this.lastReason = undefined;
   }
 
-  droppedOutOfSession(reason: string, refusing = false): void {
+  droppedOutOfSession(reason: string, refusing = false, session?: string): void {
     this.outOfSessionAt.push(Date.now());
-    if (refusing) this.outOfSessionRefusalsAt.push(Date.now());
+    if (refusing) {
+      this.outOfSessionRefusalsAt.push(Date.now());
+      this.outOfSessionRefusalSession = session;
+    }
     this.outOfSessionReason = reason;
   }
 
@@ -72,6 +76,7 @@ export class DiditRefusalsService {
     this.outOfSessionAt = this.outOfSessionAt.filter((t) => t > since);
     this.outOfSessionRefusalsAt = this.outOfSessionRefusalsAt.filter((t) => t > since);
     if (this.outOfSessionAt.length === 0) this.outOfSessionReason = undefined;
+    if (this.outOfSessionRefusalsAt.length === 0) this.outOfSessionRefusalSession = undefined;
     return this.outOfSessionAt.length;
   }
 
@@ -80,6 +85,7 @@ export class DiditRefusalsService {
     lastReason?: string;
     outOfSession: number;
     outOfSessionRefusals: number;
+    outOfSessionRefusalSession?: string;
     outOfSessionReason?: string;
     providerFailures: number;
     providerReason?: string;
@@ -95,6 +101,7 @@ export class DiditRefusalsService {
       lastReason: this.lastReason,
       outOfSession,
       outOfSessionRefusals: this.outOfSessionRefusalsAt.length,
+      outOfSessionRefusalSession: this.outOfSessionRefusalSession,
       outOfSessionReason: this.outOfSessionReason,
       providerFailures: this.providerFailures,
       providerReason: this.providerReason,

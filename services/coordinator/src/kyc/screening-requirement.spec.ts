@@ -65,6 +65,7 @@ describe('whether a customer may move funds depends on one predicate that reads 
       'async applyDelivery(conclusion: DiditConclusion, deliveredAt: Date): Promise<void> {',
       '(!!standing?.providerRef && standing.providerRef === conclusion.providerRef);',
       "`dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: this anchor cannot show it opened that session`,",
+      "String(conclusion.providerRef ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),",
       'standing.providerRef &&',
       'standing.providerRef !== conclusion.providerRef',
       'if (!refusing && standing.deliveredAt && standing.deliveredAt > deliveredAt) return;',

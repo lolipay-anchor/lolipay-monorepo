@@ -502,7 +502,7 @@ export class MonitoringService {
     if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
       const refusalsNote =
         refusals.outOfSessionRefusals > 0
-          ? ` including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'}`
+          ? ` including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (the most recent for session ${refusals.outOfSessionRefusalSession ?? 'none'})`
           : '';
       alerts.push({
         key: 'didit_out_of_session_deliveries',

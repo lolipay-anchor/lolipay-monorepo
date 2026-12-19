@@ -291,6 +291,14 @@ describe('only a delivery this anchor can show it opened is applied', () => {
     expect(refusals.state()).toMatchObject({ outOfSession: 1, outOfSessionRefusals: 1 });
   });
 
+  it('records the session of a dropped refusal, stripped to what a session id can contain', async () => {
+    const { s, refusals } = svc(following());
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, providerRef: 'ab-12_CD <script>"x' + 'z'.repeat(80) }), AT);
+    const id = refusals.state().outOfSessionRefusalSession!;
+    expect(id).toMatch(/^[A-Za-z0-9_-]{1,40}$/);
+    expect(id.startsWith('ab-12_CDscriptx')).toBe(true);
+  });
+
   it('drops a refusal signed for another customer', async () => {
     const { s, store, refusals } = svc(following());
     await s.applyDelivery(refused({ providerRef: 'sess-stranger', customerTag: customerTag(SECRET, OTHER) }), AT);
