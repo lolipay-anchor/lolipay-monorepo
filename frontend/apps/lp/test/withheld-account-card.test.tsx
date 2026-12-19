@@ -137,4 +137,15 @@ describe('AssignmentCard: a FUNDED withdrawal that carries no account', () => {
     render(card(order({ flow: 'TOP_UP' })))
     expect(screen.queryByText('Do not pay this order')).toBeNull()
   })
+
+  it('a tick given for "the account above" does not carry over when the account disappears', () => {
+    const o = order({ payment_instructions: 'BCA 999 a/n Seller' })
+    const view = render(card(o))
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    view.rerender(card({ ...o, payment_instructions: undefined }))
+    expect(screen.getByText(CHECKBOX)).toBeTruthy()
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByRole('button', { name: 'Mark fiat paid — sign' }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

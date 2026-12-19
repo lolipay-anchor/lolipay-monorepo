@@ -195,4 +195,39 @@ describe('a FUNDED withdrawal, where the provider pays the rupiah, when the list
       vi.useRealTimers()
     }
   })
+
+  it('a list that is old when the page opens is warned about at once, and the warning goes when the answer arrives', async () => {
+    vi.useFakeTimers()
+    try {
+      queryClient.setQueryData(['assignments'], [{ order: order() }], { updatedAt: Date.now() - 60_000 })
+      let answer!: (v: unknown) => void
+      vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise((r) => (answer = r)) as never)
+      page()
+      expect(screen.getByText('BCA 999 a/n Seller')).toBeTruthy()
+      expect(shown()).toBe(WARNING)
+      await act(async () => {
+        answer([{ order: order() }])
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(shown()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a fresh list becomes stale when no answer comes for about twenty seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      queryClient.setQueryData(['assignments'], [{ order: order() }], { updatedAt: Date.now() - 2_000 })
+      vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise(() => {}))
+      page()
+      expect(shown()).toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(35_000)
+      })
+      expect(shown()).toBe(WARNING)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

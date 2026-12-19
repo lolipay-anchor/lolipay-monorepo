@@ -222,6 +222,32 @@ describe('a stood-down provider (suspended or revoked) finishes the orders it al
     }
   })
 
+  it.each(['SUSPENDED', 'REVOKED'] as const)('%s: asks for the provider again every twenty seconds and leaves the screen once approved', async (status) => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(apiClient.getLpMe).mockResolvedValueOnce(me(status)).mockResolvedValue({ ...me('SUSPENDED'), status: 'APPROVED' })
+      render(
+        <TestProviders kit={fakeKit}>
+          <AppGate>
+            <div data-testid="lp-shell">LP SHELL</div>
+          </AppGate>
+        </TestProviders>,
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(screen.getByTestId('stood-down-notice')).toBeTruthy()
+      expect(screen.queryByTestId('lp-shell')).toBeNull()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_100)
+      })
+      expect(screen.getByTestId('lp-shell')).toBeTruthy()
+      expect(screen.queryByTestId('stood-down-notice')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('still offers Disconnect', async () => {
     mount('REVOKED')
     await waitFor(() => expect(screen.getByText('Disconnect')).toBeTruthy())

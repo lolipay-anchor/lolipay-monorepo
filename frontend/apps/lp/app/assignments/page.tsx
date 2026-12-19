@@ -435,6 +435,7 @@ export function AssignmentCard({
     !order.payment_instructions &&
     order.payment_instructions_withheld !== 'kyc_required'
   const canMarkPaid = !accountWithheld || windowOpen
+  React.useEffect(() => setPaidChecked(false), [accountWithheld])
 
   const DisputeLink = (
     <div>
@@ -769,6 +770,8 @@ export function AssignmentCard({
   )
 }
 
+const LIST_OLD_MS = 20_000
+
 const NO_ASSIGNMENTS = 'No assignments right now.'
 
 function emptyAssignmentsSentence(me: LpMe | null | undefined, meFailed: boolean, meFresh: boolean): string {
@@ -789,6 +792,7 @@ export default function AssignmentsPage() {
     isError,
     errorUpdateCount,
     fetchStatus,
+    dataUpdatedAt,
   } = useQuery({
     queryKey: ['assignments'],
     queryFn: () => getAssignments(client),
@@ -805,6 +809,7 @@ export default function AssignmentsPage() {
   const { now } = useBeatHealth()
   const emptyText = emptyAssignmentsSentence(me, meFailed, meIsFresh(meUpdatedAt, now))
 
+  const listIsOld = assignments !== undefined && now - dataUpdatedAt > LIST_OLD_MS
   const assignmentsFailed = isError || fetchStatus === 'paused' || (assignments === undefined && errorUpdateCount > 0)
 
   function refetch() {
@@ -842,7 +847,7 @@ export default function AssignmentsPage() {
                 key={a.order.id}
                 assignment={a}
                 onRefetch={refetch}
-                stale={assignmentsFailed}
+                stale={assignmentsFailed || listIsOld}
               />
             ))}
           </div>
