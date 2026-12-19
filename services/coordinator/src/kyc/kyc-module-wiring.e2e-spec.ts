@@ -86,6 +86,11 @@ describe('the application resolves the provider its configuration names', () => 
     });
     await expect(boot()).rejects.toThrow(/DIDIT_WEBHOOK_SECRET/);
   });
+
+  it('refuses to start in production without the provider key, instead of falling back to the stub', async () => {
+    set({ NODE_ENV: 'production', DIDIT_API_KEY: '', DIDIT_WORKFLOW_ID: 'wf-1' });
+    await expect(boot()).rejects.toThrow(/DIDIT_API_KEY is empty in production/);
+  });
 });
 
 describe('the boot-time screening check is actually reached by the container', () => {
