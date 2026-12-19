@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen, fireEvent, renderHook, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, renderHook, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
@@ -296,5 +296,112 @@ describe('the clock line is not shown over a list that cannot be trusted', () =>
     serverIs(-600_000)
     render(card(order({ flow: 'TOP_UP', payment_instructions: undefined, refund_opens_at: nowSecs() - 270 }), true))
     expect(screen.queryByText(/The clock on this device/)).toBeNull()
+  })
+})
+
+describe('the same cases on the real assignments page', () => {
+  type Note = (date: string | null, sent: number, received: number) => void
+  const answer = (list: Order[], note?: [string, number, number]) =>
+    async (_c: unknown, cb?: Note) => {
+      if (note) cb?.(note[0], note[1], note[2])
+      return list.map((o) => ({ order: o }))
+    }
+  const page = () =>
+    render(
+      <TestProviders kit={fakeKit}>
+        <AssignmentsPage />
+      </TestProviders>,
+    )
+  const poll = () => act(async () => { await queryClient.invalidateQueries({ queryKey: ['assignments'] }) })
+  afterEach(() => vi.useRealTimers())
+
+  it('H-1: a 30 minute pause after the answer was stamped, three minutes after the end: no account, do not pay, no clock line', async () => {
+    const now = Date.now()
+    const o = order({ refund_opens_at: nowSecs() - 186 })
+    vi.mocked(apiClient.getAssignments).mockImplementation(answer([o], [new Date(now - 1_800_000).toUTCString(), now - 1_800_000, now]) as never)
+    page()
+    await screen.findByTestId('closed-heading')
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+    expect(clockOffsetMs()).toBe(0)
+  })
+
+  it('H-2: the request reached the server after a 30 minute pause, with 14 minutes left the button and the tick stay', async () => {
+    const o = order({ refund_opens_at: nowSecs() + 894 })
+    vi.mocked(apiClient.getAssignments).mockImplementationOnce(answer([o]) as never)
+    page()
+    fireEvent.click(await screen.findByRole('checkbox'))
+    const now = Date.now()
+    vi.mocked(apiClient.getAssignments).mockImplementation(answer([o], [new Date(now).toUTCString(), now - 1_800_000, now]) as never)
+    await poll()
+    await waitFor(() => expect(vi.mocked(apiClient.getAssignments).mock.calls.length).toBeGreaterThan(1))
+    expect(clockOffsetMs()).toBe(0)
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByRole('button', MARK)).toBeTruthy()
+    expect(screen.queryByText(/ended at/)).toBeNull()
+  })
+
+  it('a device 30 minutes fast is repaired and the next poll hangs: stale warning, no clock line; a good poll clears it', async () => {
+    const real = Date.now()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(real + 1_800_000)
+    const fast = Date.now()
+    const o = order({ refund_opens_at: Math.floor(real / 1000) + 720 })
+    vi.mocked(apiClient.getAssignments).mockImplementationOnce(answer([o], [new Date(real).toUTCString(), fast, fast]) as never)
+    page()
+    await screen.findByText(ACCOUNT)
+    expect(screen.getByText(/The clock on this device is about 30 min fast/)).toBeTruthy()
+    vi.setSystemTime(real)
+    vi.mocked(apiClient.getAssignments).mockImplementation(() => new Promise(() => {}) as never)
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await waitFor(() => expect(screen.getByTestId('stale-order-warning')).toBeTruthy())
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+    vi.mocked(apiClient.getAssignments).mockImplementation(answer([o], [new Date(real).toUTCString(), real, real]) as never)
+    await act(async () => {
+      await queryClient.cancelQueries({ queryKey: ['assignments'] })
+    })
+    await poll()
+    await waitFor(() => expect(screen.queryByTestId('stale-order-warning')).toBeNull())
+  })
+})
+
+describe('when the tick is cleared: only when the account on the card changes', () => {
+  const ticked = (o: Order) => {
+    const view = render(card(o))
+    fireEvent.click(screen.getByRole('checkbox'))
+    return view
+  }
+  const isTicked = () => (screen.getByRole('checkbox') as HTMLInputElement).checked
+
+  it('time passing into the ten-minute hide clears it (the sentence changes)', () => {
+    const view = ticked(order({ refund_opens_at: nowSecs() + 660 }))
+    expect(isTicked()).toBe(true)
+    view.rerender(card(order({ refund_opens_at: nowSecs() + 540 })))
+    expect(isTicked()).toBe(false)
+  })
+  it('an offset that stays on the same side of the hide boundary keeps it', () => {
+    const view = ticked(order({ refund_opens_at: nowSecs() + 3600 }))
+    serverIs(-300_000)
+    view.rerender(card(order({ refund_opens_at: nowSecs() + 3600 })))
+    expect(isTicked()).toBe(true)
+  })
+  it('an offset that crosses the hide boundary clears it', () => {
+    const o = order({ refund_opens_at: nowSecs() + 660 })
+    const view = ticked(o)
+    serverIs(120_000)
+    view.rerender(card(o))
+    expect(isTicked()).toBe(false)
+  })
+  it('one answer with no parseable Date resets the offset, and that can cross the boundary too', () => {
+    serverIs(-600_000)
+    const o = order({ refund_opens_at: nowSecs() - 300 })
+    const view = ticked(o)
+    expect(isTicked()).toBe(true)
+    const t = Date.now()
+    noteServerTime(null, t, t)
+    view.rerender(card(o))
+    expect(screen.queryByRole('checkbox')).toBeNull()
   })
 })
