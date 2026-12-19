@@ -128,9 +128,10 @@ describe('AssignmentCard: a FUNDED withdrawal that carries no account', () => {
   })
 
   it('an account that disappeared because the seller lost verification gets the same do-not-pay card', () => {
-    render(card(order({ payment_instructions_withheld: 'kyc_required' })))
+    const o = order({ payment_instructions_withheld: 'kyc_required' })
+    render(card(o))
     expect(screen.getByText('Do not pay this order')).toBeTruthy()
-    expect(screen.getByText(BEFORE(windowEnd(order({ payment_instructions_withheld: 'kyc_required' }))))).toBeTruthy()
+    expect(screen.getByText(BEFORE(windowEnd(o)))).toBeTruthy()
     expect(screen.queryByText(/Withheld until the customer finishes identity verification/)).toBeNull()
   })
 

@@ -11,21 +11,29 @@ export class ApiClient {
 
   get baseUrl() { return this.o.baseUrl }
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return (await this.requestWithDate<T>(method, path, body)).data
+  }
+
+  async requestWithDate<T>(method: string, path: string, body?: unknown, cache?: RequestCache): Promise<{ data: T; date: string | null; sentAt: number; receivedAt: number }> {
     const token = this.o.getToken()
 
     const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
     const headers: Record<string,string> = isFormData ? {} : { 'Content-Type': 'application/json' }
     if (token) headers.Authorization = `Bearer ${token}`
+    const sentAt = Date.now()
     const res = await fetch(this.o.baseUrl + path, {
       method,
       headers,
       body: isFormData ? (body as FormData) : body ? JSON.stringify(body) : undefined,
+      ...(cache ? { cache } : {}),
     })
+    const receivedAt = Date.now()
     if (!res.ok) await this.refuse(res, token, method, path)
 
-    if (res.status === 204) return undefined as T
+    const date = res.headers?.get?.('date') ?? null
+    if (res.status === 204) return { data: undefined as T, date, sentAt, receivedAt }
     try {
-      return (await res.json()) as T
+      return { data: (await res.json()) as T, date, sentAt, receivedAt }
     } catch {
       throw new ApiError(res.status, `${method} ${path} → ${res.status}`)
     }
