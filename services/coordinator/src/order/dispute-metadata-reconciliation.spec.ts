@@ -174,7 +174,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       disputeReason: 'PAYMENT_NOT_RECEIVED',
       disputeNote: 'genuinely mine',
       disputeEvidenceUrl: null,
-      disputeAt: new Date(),
+      disputeAt: null,
       resolution: null,
       payDeadline: BigInt(Math.floor(Date.now() / 1000) + 1800),
       confirmDeadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
@@ -197,5 +197,6 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     const result = await orderService.postDispute(ORDER_ID, USER_ADDR, 'WRONG_AMOUNT', 'trying again', undefined);
     expect(result.order.dispute_note).toBe('trying again');
     expect(result.order.dispute_reason).toBe('WRONG_AMOUNT');
+    expect(result.order.dispute_at).toBeNull();
   });
 });
