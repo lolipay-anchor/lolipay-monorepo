@@ -42,10 +42,21 @@ describe('an order carries the hash of the transaction that settled it', () => {
     expect(serializeOrderBase({ ...order }).settlement_tx_hash).toBeNull();
   });
 
-  it('publishes exactly the keys it published before plus the settlement hash and the refund-opens-at instant', () => {
+  it('publishes exactly the keys it published before plus the settlement hash, the refund-opens-at instant and the settled status', () => {
     expect(KEYS_BEFORE).toHaveLength(34);
     expect(Object.keys(serializeOrderBase(order)).sort()).toEqual(
-      [...KEYS_BEFORE, 'settlement_tx_hash', 'refund_opens_at'].sort(),
+      [...KEYS_BEFORE, 'settlement_tx_hash', 'refund_opens_at', 'settled_status'].sort(),
     );
+  });
+});
+
+describe('serializeOrderBase — settled_status', () => {
+  it.each(['RELEASED', 'REFUNDED'])('reports where the USDC went on a settled order (%s)', (settled) => {
+    expect(serializeOrderBase({ ...order, status: 'DISPUTED', settledStatus: settled }).settled_status).toBe(settled);
+  });
+
+  it('is null for an order that never settled, never undefined', () => {
+    expect(serializeOrderBase({ ...order }).settled_status).toBeNull();
+    expect(serializeOrderBase({ ...order, settledStatus: null }).settled_status).toBeNull();
   });
 });

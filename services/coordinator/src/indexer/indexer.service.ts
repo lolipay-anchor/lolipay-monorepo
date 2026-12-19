@@ -133,7 +133,7 @@ export class IndexerService {
     return Math.max(1, latest.sequence - LOOKBACK_LEDGERS);
   }
 
-  private async applyEvent(ev: { id?: string; topic: any[]; value: any; contractId?: any; txHash?: string }): Promise<number> {
+  private async applyEvent(ev: { id?: string; topic: any[]; value: any; contractId?: any; txHash?: string; ledgerClosedAt?: string }): Promise<number> {
     if (!ev.topic || ev.topic.length < 2) return 0;
     const toScVal = (t: any) =>
       typeof t === 'string' ? xdr.ScVal.fromXdr(t, 'base64') : t;
@@ -278,8 +278,8 @@ export class IndexerService {
   }
 
   private async applyDisputedEvent(
-    ev: { value: any; contractId?: any },
-    order: { id: string; tradeId: string; status: string; disputeAt?: Date | null; disputeBy?: string | null },
+    ev: { value: any; contractId?: any; ledgerClosedAt?: string },
+    order: { id: string; tradeId: string; status: string },
     toScVal: (t: any) => any,
   ): Promise<number> {
     let disputedBy: string | undefined;
@@ -299,7 +299,7 @@ export class IndexerService {
 
       const res = await this.prisma.order.updateMany({
         where: { id: order.id, status: { in: ['RELEASED', 'REFUNDED'] } },
-        data: { status: 'DISPUTED', disputeAt: disputeStampFor(order) },
+        data: { status: 'DISPUTED', disputeAt: disputeStampFor(ev) },
       });
       if (res.count === 0) return 0;
       await this.reconcileDisputeMetadata(order.id, disputedBy);
@@ -310,7 +310,7 @@ export class IndexerService {
     const target = 'DISPUTED';
     const res = await this.prisma.order.updateMany({
       where: { id: order.id, status: { in: STATUS_BEFORE[target] as any[] } },
-      data: { status: target as any, disputeAt: disputeStampFor(order) },
+      data: { status: target as any, disputeAt: disputeStampFor(ev) },
     });
     if (res.count === 0) return 0;
     await this.reconcileDisputeMetadata(order.id, disputedBy);
@@ -531,8 +531,9 @@ export class IndexerService {
   }
 }
 
-function disputeStampFor(order: { disputeAt?: Date | null; disputeBy?: string | null }): Date {
-  return order.disputeBy ? (order.disputeAt ?? new Date()) : new Date();
+function disputeStampFor(ev: { ledgerClosedAt?: string }): Date {
+  const closed = ev.ledgerClosedAt ? new Date(ev.ledgerClosedAt) : null;
+  return closed && !Number.isNaN(closed.getTime()) ? closed : new Date();
 }
 
 function eventContractId(ev: { contractId?: any }): string | undefined {

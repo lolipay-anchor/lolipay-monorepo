@@ -73,7 +73,7 @@ describe('the window a trade settled under is the window it is judged by', () =>
     const open = BigInt(Math.floor(Date.now() / 1000) + 1800);
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt, disputeBy: null, postSettleDeadline: open },
+        { status: 'RELEASED', settledAt, postSettleDeadline: open },
         { postSettleDisputeWindowSecs: 1 },
       ),
     ).toBe(new Date(Number(open) * 1000).toISOString());
@@ -83,7 +83,7 @@ describe('the window a trade settled under is the window it is judged by', () =>
     const recent = new Date(Date.now() - 60 * 1000);
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt: recent, disputeBy: null },
+        { status: 'RELEASED', settledAt: recent },
         { postSettleDisputeWindowSecs: 3600 },
       ),
     ).toBe(new Date(recent.getTime() + 3600 * 1000).toISOString());
@@ -129,32 +129,32 @@ describe('a latched zero is the pre-settlement sentinel, not a closed window', (
   });
 });
 
-describe('a filing closes the post-settlement window for everyone', () => {
+describe('an unsigned filing does not close the post-settlement window', () => {
   const config = { postSettleDisputeWindowSecs: 7200 };
   const settled = new Date(Date.now() - 60_000);
 
-  it('reports no window once anyone has filed, because there is no second filing', () => {
+  it('still reports the window once someone has filed, because an unsigned filing can be replaced', () => {
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt: settled, disputeBy: 'lp', disputeReason: 'WRONG_AMOUNT' },
+        { status: 'RELEASED', settledAt: settled, ...({ disputeBy: 'lp', disputeReason: 'WRONG_AMOUNT' } as object) },
         config,
       ),
-    ).toBeNull();
+    ).not.toBeNull();
   });
 
-  it('reports no window even when the filing carries no reason, since it cannot be refilled', () => {
+  it('still reports the window when the filing carries no reason', () => {
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt: settled, disputeBy: 'lp', disputeReason: null },
+        { status: 'RELEASED', settledAt: settled, ...({ disputeBy: 'lp', disputeReason: null } as object) },
         config,
       ),
-    ).toBeNull();
+    ).not.toBeNull();
   });
 
   it('still reports the window while nobody has filed', () => {
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt: settled, disputeBy: null, disputeReason: null },
+        { status: 'RELEASED', settledAt: settled },
         config,
       ),
     ).not.toBeNull();

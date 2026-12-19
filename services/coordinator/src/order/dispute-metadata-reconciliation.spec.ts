@@ -18,7 +18,9 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     for (const key of Object.keys(where)) {
       if (key === 'id') continue;
       const cond = where[key];
-      if (cond && typeof cond === 'object' && 'in' in cond) {
+      if (key === 'OR') {
+        if (!(cond as any[]).some((c) => whereMatches(c, current))) return false;
+      } else if (cond && typeof cond === 'object' && 'in' in cond) {
         if (!(cond.in as any[]).includes(current[key])) return false;
       } else if (current[key] !== cond) {
         return false;
@@ -51,7 +53,10 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       quote: {},
       config: { upsert: jest.fn().mockResolvedValue({ ...CONFIG }) },
       lp: { findUnique: jest.fn() },
+      adminAudit: { create: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn(),
     } as any;
+    prisma.$transaction.mockImplementation((fn: any) => fn(prisma));
     return { prisma, getCurrent: () => current };
   }
 
@@ -150,7 +155,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     expect(adminView.disputeNote).toContain('this is a lie');
   });
 
-  it('same-party double POST still 409 when a reason is already present (no reconciliation happened)', async () => {
+  it('same-party second POST replaces the unsigned filing, and disputeAt stays null', async () => {
     const initialOrder = {
       id: ORDER_ID,
       tradeId: FAKE_TRADE_ID,
@@ -172,7 +177,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       disputeReason: 'PAYMENT_NOT_RECEIVED',
       disputeNote: 'genuinely mine',
       disputeEvidenceUrl: null,
-      disputeAt: new Date(),
+      disputeAt: null,
       resolution: null,
       payDeadline: BigInt(Math.floor(Date.now() / 1000) + 1800),
       confirmDeadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
@@ -192,8 +197,9 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
     const orderService = new OrderService(prisma, stellar, matching, cfg, markets, notifications, fakeStorage, makeUserReputationStub(), orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg));
 
-    await expect(
-      orderService.postDispute(ORDER_ID, USER_ADDR, 'WRONG_AMOUNT', 'trying again', undefined),
-    ).rejects.toBeInstanceOf(ConflictException);
+    const result = await orderService.postDispute(ORDER_ID, USER_ADDR, 'WRONG_AMOUNT', 'trying again', undefined);
+    expect(result.order.dispute_note).toBe('trying again');
+    expect(result.order.dispute_reason).toBe('WRONG_AMOUNT');
+    expect(result.order.dispute_at).toBeNull();
   });
 });

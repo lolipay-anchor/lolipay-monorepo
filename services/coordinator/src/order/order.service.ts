@@ -33,6 +33,7 @@ import { MarketsService } from '../market/markets.service';
 import { NotificationService } from '../notification/notification.service';
 import { mapRoles, newTradeId, Flow, getFiatPayer } from './order.params';
 import { serializeOrderBase } from './order.serialize';
+import { recordAudit } from '../admin/admin-audit';
 import { lpExposure, LP_CAPACITY_LOCK_NAMESPACE } from './lp-exposure';
 import { PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
 import { ConfigCache } from '../config/config-cache';
@@ -407,12 +408,25 @@ export class OrderService {
         );
       }
       if (onChain && this.status.tradeBindsToOrder(onChain, order) && isAhead(onChain.status, order.status)) {
-        const updated = await this.prisma.order.update({
-          where: { id },
-          data: { status: onChain.status as any, ...settlementFieldsFrom(onChain) },
-          include: { lp: true },
+        const written = await this.prisma.order.updateMany({
+          where: { id, status: order.status },
+          data: {
+            status: onChain.status as any,
+            ...(onChain.status === 'DISPUTED' && !order.disputeAt ? { disputeAt: new Date() } : {}),
+            ...settlementFieldsFrom(onChain),
+          },
         });
-        currentStatus = updated.status;
+        const updated = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
+        if (updated) currentStatus = updated.status;
+        if (written.count > 0 && updated) {
+          try {
+            await this.notifications.notifyOrderStatus(order as any, onChain.status);
+          } catch (err) {
+            this.log.warn(
+              `cancelOrder: notify failed for order ${id}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
       }
     }
 
@@ -460,12 +474,14 @@ export class OrderService {
     const config = await this.getConfig();
     if (!canDispute(currentOrder, config)) {
       throw new ConflictException(
-        'a dispute can only be opened while FIAT_PAID or within the post-settlement dispute window',
+        'A dispute cannot be opened on this order now. Reload the page to see its status.',
       );
     }
 
-    if (currentOrder.disputeBy) {
-      throw new ConflictException('a dispute has already been filed for this order');
+    if (role === 'lp' && currentOrder.disputeBy === 'user') {
+      throw new ConflictException(
+        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on the Assignments page of the provider app.',
+      );
     }
 
     const allowed = allowedDisputeReasons(currentOrder.flow);
@@ -494,18 +510,50 @@ export class OrderService {
 
     const dispute_tx = await this.tx.buildRaiseDisputeTx(orderId, callerAddress);
 
-    const claimed = await this.prisma.order.updateMany({
-      where: { id: orderId, disputeBy: null },
-      data: {
-        disputeBy: role,
-        disputeReason: reason,
-        disputeNote: sanitizedNote,
-        disputeEvidenceUrl: evidenceUrl ?? null,
-        disputeAt: new Date(),
-      },
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const prior = await tx.order.findUnique({
+        where: { id: orderId },
+        select: {
+          disputeBy: true,
+          disputeReason: true,
+          disputeNote: true,
+          disputeEvidenceUrl: true,
+          disputeAt: true,
+        },
+      });
+      if (!prior) return false;
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          status: currentOrder.status,
+          disputeBy: prior.disputeBy,
+          disputeReason: prior.disputeReason,
+          disputeNote: prior.disputeNote,
+          disputeEvidenceUrl: prior.disputeEvidenceUrl,
+          ...(role === 'lp' ? { OR: [{ disputeBy: null }, { disputeBy: 'lp' }] } : {}),
+        },
+        data: {
+          disputeBy: role,
+          disputeReason: reason,
+          disputeNote: sanitizedNote,
+          disputeEvidenceUrl: evidenceUrl ?? null,
+        },
+      });
+      if (claimed.count === 0) return false;
+      if (prior.disputeBy && (prior.disputeBy !== role || prior.disputeAt)) {
+        await recordAudit(tx as any, {
+          actorAddress: callerAddress,
+          action: 'order.disputeFilingReplaced',
+          targetType: 'Order',
+          targetId: orderId,
+          before: prior,
+          after: null,
+        });
+      }
+      return true;
     });
-    if (claimed.count === 0) {
-      throw new ConflictException('a dispute has already been filed for this order');
+    if (!saved) {
+      throw new ConflictException('This order changed before your dispute was sent, so what you wrote was not saved and nothing was signed. Reload the order page. If you can still open a dispute there, try again.');
     }
 
     const updated = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });

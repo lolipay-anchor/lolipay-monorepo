@@ -11,6 +11,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { PRICE_ADAPTER } from '../rate/rate.module';
 import { IndexerService } from './indexer.service';
+import { OrderService } from '../order/order.service';
+import { NotificationService } from '../notification/notification.service';
 
 const noopStorage = {
   increment: async () => ({ totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
@@ -236,14 +238,13 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
     );
 
     const jwt = await mintJwt(app, userKp);
-    const before = Date.now();
     const res = await request(app.getHttpServer())
       .post(`/orders/${order.id}/dispute`)
       .set('Authorization', `Bearer ${jwt}`)
       .send({ reason: 'USDC_NOT_RELEASED', note: 'still nothing after the verdict' });
     expect(res.status).toBeLessThan(300);
     expect(res.body.order.dispute_by).toBe('user');
-    expect(new Date(res.body.order.dispute_at).getTime()).toBeGreaterThanOrEqual(before);
+    expect(new Date(res.body.order.dispute_at).getTime()).toBe(FILED_AT.getTime());
     expect(res.body.dispute_tx.xdr).toBe('raise-dispute-xdr');
   });
 
@@ -314,5 +315,166 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
     expect(
       await prisma.adminAudit.count({ where: { targetId: order.id, action: 'order.disputeRoundClosed' } }),
     ).toBe(1);
+  });
+
+  describe('an unsigned filing is a draft until the chain says Disputed (row 710)', () => {
+    async function seedFiatPaid(status: 'FIAT_PAID' | 'RELEASED' = 'FIAT_PAID') {
+      const lp = await prisma.lp.upsert({
+        where: { stellarAddress: lpKp.publicKey() },
+        update: {},
+        create: {
+          stellarAddress: lpKp.publicKey(),
+          status: 'APPROVED',
+          contact: 'draft@lp.test',
+          liquidityProof: 'proof',
+          approvedAt: new Date(),
+        },
+      });
+      const base = await seedDisputedOrder();
+      return prisma.order.update({
+        where: { id: base.id },
+        data: {
+          status,
+          lpId: lp.id,
+          settledAt: status === 'RELEASED' ? new Date(Date.now() - 60_000) : null,
+          settledStatus: status === 'RELEASED' ? 'RELEASED' : null,
+          disputeBy: null,
+          disputeReason: null,
+          disputeNote: null,
+          disputeAt: null,
+          onChainDisputedBy: null,
+        },
+      });
+    }
+
+    async function file(kp: Keypair, id: string, note: string) {
+      const jwt = await mintJwt(app, kp);
+      return request(app.getHttpServer())
+        .post(`/orders/${id}/dispute`)
+        .set('Authorization', `Bearer ${jwt}`)
+        .send({ reason: 'OTHER', note });
+    }
+
+    it.each(['FIAT_PAID', 'RELEASED'] as const)('filing twice without signing stores the second filing and never sets dispute_at (%s)', async (status) => {
+      const order = await seedFiatPaid(status);
+      expect((await file(userKp, order.id, 'first try')).status).toBe(200);
+      const second = await file(userKp, order.id, 'second try');
+      expect(second.status).toBe(200);
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ disputeBy: 'user', disputeNote: 'second try', disputeAt: null });
+    });
+
+    it('the provider files and then the user files: the user text is stored', async () => {
+      const order = await seedFiatPaid();
+      expect((await file(lpKp, order.id, 'provider text')).status).toBe(200);
+      expect((await file(userKp, order.id, 'user text')).status).toBe(200);
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ disputeBy: 'user', disputeNote: 'user text' });
+    });
+
+    it('the user files and then the provider files: 409, the user text is intact, and the provider can still sign', async () => {
+      const order = await seedFiatPaid();
+      expect((await file(userKp, order.id, 'user text')).status).toBe(200);
+      expect((await file(lpKp, order.id, 'provider text')).status).toBe(409);
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ disputeBy: 'user', disputeNote: 'user text' });
+      const jwt = await mintJwt(app, lpKp);
+      const sign = await request(app.getHttpServer())
+        .get(`/orders/${order.id}/tx/raise-dispute`)
+        .set('Authorization', `Bearer ${jwt}`);
+      expect(sign.status).toBe(200);
+    });
+
+    function raceTheFiling(orderId: string, meanwhile: Record<string, unknown>) {
+      const state = { raced: false };
+      const originalTx = prisma.$transaction.bind(prisma) as any;
+      const spy = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: any, ...rest: any[]) =>
+        originalTx((tx: any) => {
+          const wrapped = {
+            adminAudit: tx.adminAudit,
+            order: {
+              findUnique: tx.order.findUnique.bind(tx.order),
+              updateMany: async (args: any) => {
+                if (!state.raced && args?.where?.id === orderId && args?.data && 'disputeBy' in args.data) {
+                  state.raced = true;
+                  await prisma.order.update({ where: { id: orderId }, data: meanwhile as any });
+                }
+                return tx.order.updateMany(args);
+              },
+            },
+          };
+          return fn(wrapped);
+        }, ...rest)) as any);
+      return { state, spy };
+    }
+
+    it('cancelOrder keeps the event time and sends one notice when the indexer records the dispute between its chain read and its write', async () => {
+      const EVENT = '2026-12-19T09:00:00.000Z';
+      const order = await seedFiatPaid();
+      const orders = app.get(OrderService);
+      const notify = jest.spyOn(app.get(NotificationService), 'notifyOrderStatus');
+      stellar.getTradeStatusStrict.mockImplementation(async () => {
+        await indexer.applyEvent({
+          id: `cancel-race-${order.tradeId.slice(0, 12)}`,
+          ledgerClosedAt: EVENT,
+          topic: [nativeToScVal('disputed', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
+          value: nativeToScVal(null),
+          contractId: escrow,
+        });
+        return { status: 'DISPUTED', settledAt: 0 };
+      });
+      await expect(orders.cancelOrder(order.id, userKp.publicKey())).rejects.toThrow(/cannot cancel order at this stage/);
+      const calls = notify.mock.calls.filter((c: any[]) => c[0]?.id === order.id && c[1] === 'DISPUTED');
+      notify.mockRestore();
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row.status).toBe('DISPUTED');
+      expect(row.disputeAt?.toISOString()).toBe(EVENT);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('a user replacing a provider account that was already judged leaves the provider text in the audit log', async () => {
+      const order = await seedFiatPaid();
+      expect((await file(lpKp, order.id, 'provider judged words')).status).toBe(200);
+      await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          status: 'RELEASED',
+          settledStatus: 'RELEASED',
+          resolution: 'released',
+          settledAt: new Date(Date.now() - 60_000),
+          disputeAt: new Date(Date.now() - 120_000),
+        },
+      });
+      expect((await file(userKp, order.id, 'user rewrite')).status).toBe(200);
+      const audits = await prisma.adminAudit.findMany({ where: { targetId: order.id, action: 'order.disputeFilingReplaced' } });
+      expect(audits).toHaveLength(1);
+      expect(audits[0].before).toMatchObject({ disputeBy: 'lp', disputeNote: 'provider judged words' });
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ disputeBy: 'user', disputeNote: 'user rewrite' });
+    });
+
+    it('a replaced account that changes between the read and the write is refused and nothing is audited', async () => {
+      const order = await seedFiatPaid();
+      expect((await file(lpKp, order.id, 'provider words')).status).toBe(200);
+      const { state, spy } = raceTheFiling(order.id, { disputeNote: 'provider edited it meanwhile' });
+      const res = await file(userKp, order.id, 'user words');
+      spy.mockRestore();
+      expect(state.raced).toBe(true);
+      expect(res.status).toBe(409);
+      expect(await prisma.adminAudit.count({ where: { targetId: order.id, action: 'order.disputeFilingReplaced' } })).toBe(0);
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ disputeBy: 'lp', disputeNote: 'provider edited it meanwhile' });
+    });
+
+    it('a row that turns DISPUTED between the read and the write refuses the filing and keeps it untouched', async () => {
+      const order = await seedFiatPaid();
+      const { state, spy } = raceTheFiling(order.id, { status: 'DISPUTED', disputeAt: new Date() });
+      const res = await file(userKp, order.id, 'raced');
+      spy.mockRestore();
+      expect(state.raced).toBe(true);
+      expect(res.status).toBe(409);
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ status: 'DISPUTED', disputeBy: null, disputeNote: null });
+    });
   });
 });
