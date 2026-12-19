@@ -374,3 +374,46 @@ describe('OrderStatus: a failed refresh', () => {
     })
   })
 })
+
+describe('OrderStatus: how often it reads the order', () => {
+  beforeEach(() => {
+    sessionStorage.setItem('lp_jwt', 'fake-jwt-token')
+    queryClient.clear()
+    mockIo.mockReset()
+    mockGetOrder.mockReset()
+    mockIo.mockImplementation(() => makeFakeSocket())
+  })
+
+  const intervalFor = async (status: string, settled_at?: string) => {
+    mockGetOrder.mockResolvedValue({ ...ORDER, status, settled_at } as Order)
+    mount()
+    await waitFor(() => expect(mockGetOrder).toHaveBeenCalled())
+    const query = queryClient.getQueryCache().find({ queryKey: ['order', 'ord-rf-1'] })!
+    const fn = query.observers[0].options.refetchInterval as (q: unknown) => number | false
+    return fn({ state: { data: { status } } })
+  }
+
+  it('keeps reading an open dispute, slower than a live order', async () => {
+    expect(await intervalFor('DISPUTED')).toBe(30_000)
+  })
+
+  it('keeps reading a dispute opened after settlement', async () => {
+    expect(await intervalFor('DISPUTED', new Date().toISOString())).toBe(30_000)
+  })
+
+  it('reads a live order every 5 seconds', async () => {
+    expect(await intervalFor('FUNDED')).toBe(5000)
+  })
+
+  it.each(['RELEASED', 'REFUNDED', 'CANCELLED', 'EXPIRED'])('stops reading a %s order', async (status) => {
+    expect(await intervalFor(status)).toBe(false)
+  })
+
+  it('does not warn about the age of an open dispute', async () => {
+    queryClient.setQueryData(['order', 'ord-rf-1'], { ...ORDER, status: 'DISPUTED' }, { updatedAt: Date.now() - 600_000 })
+    mockGetOrder.mockReturnValue(new Promise(() => {}))
+    mount()
+    await screen.findByText(/Dispute open/)
+    expect(screen.queryByTestId('refresh-failed')).toBeNull()
+  })
+})

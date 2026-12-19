@@ -150,7 +150,9 @@ export function OrderStatus({ id, submitFn }: Props) {
     queryFn: () => getOrder(client, id),
     refetchInterval: (q) => {
       const status = q.state?.data?.status
-      if (!status || isTerminal(status)) return false
+      if (!status) return false
+      if (status === 'DISPUTED') return 30_000
+      if (isTerminal(status)) return false
       return 5000
     },
   })
