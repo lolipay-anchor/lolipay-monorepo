@@ -59,6 +59,28 @@ describe('ObjectStorageService', () => {
     });
   });
 
+  describe('what reaches the log never carries the endpoint or the bucket name', () => {
+    const SEED = `S${'B'.repeat(55)}`;
+    const lines = (spies: jest.SpyInstance[]) => spies.flatMap((s) => s.mock.calls.map((c) => String(c[0]))).join('\n');
+
+    it.each([
+      ['exists', async () => mockBucketExists.mockResolvedValue(true)],
+      ['created', async () => { mockBucketExists.mockResolvedValue(false); mockMakeBucket.mockResolvedValue(undefined); }],
+      ['failed', async () => mockBucketExists.mockRejectedValue(new Error(`getaddrinfo ENOTFOUND ${SEED} Invalid bucket name: ${SEED}`))],
+    ])('bucket %s', async (_n, arrange) => {
+      await arrange();
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const err = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const svc = new ObjectStorageService(makeCfg({ minioBucket: SEED, minioEndpoint: SEED }));
+      await svc.ensureBucket().catch(() => undefined);
+      const text = lines([log, err]);
+      log.mockRestore();
+      err.mockRestore();
+      expect(text).not.toContain(SEED);
+      expect(text).toContain('MinIO bucket');
+    });
+  });
+
   describe('ensureBucket', () => {
     it('creates the bucket when bucketExists reports false', async () => {
       mockBucketExists.mockResolvedValue(false);

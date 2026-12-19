@@ -198,9 +198,13 @@ export class MaintenanceService {
   private async run_alertOnEscrowConfigDrift(): Promise<void> {
     const found: Alert[] = [];
     const incomplete = new Set<string>();
+    let why = 'the contract could not be read';
     try {
       const row = await this.prisma.config.findUnique({ where: { id: 1 } });
-      if (!row) throw new Error('the Config row is missing');
+      if (!row) {
+        why = 'the Config row is missing';
+        throw new Error(why);
+      }
       const chain = await this.stellar.readEscrowPlatformDefaults(this.cfg.escrowContractId);
       if (row.platformFeeBps !== chain.platformFeeBps) {
         found.push({
@@ -219,13 +223,13 @@ export class MaintenanceService {
         });
       }
     } catch (err) {
-      this.log.warn(`alertOnEscrowConfigDrift: could not compare the row with the contract: ${errMsg(err)}`);
+      this.log.warn(`alertOnEscrowConfigDrift: could not compare the row with the contract`);
       incomplete.add('escrow_config_drift');
       found.push({
         key: 'escrow_config_drift:unreadable',
         fingerprint: 'unreadable',
         urgency: 'urgent',
-        text: `Config.platformFeeBps and platformWallet are unchecked against the escrow contract because the comparison could not run: ${errMsg(err)}`,
+        text: `Config.platformFeeBps and platformWallet are unchecked against the escrow contract because the comparison could not run: ${why}`,
       });
     }
     await this.alerts.raise(['escrow_config_drift'], found, incomplete);

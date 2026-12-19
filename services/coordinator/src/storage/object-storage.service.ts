@@ -25,12 +25,12 @@ export class ObjectStorageService {
       const exists = await this.client.bucketExists(this.bucket);
       if (!exists) {
         await this.client.makeBucket(this.bucket);
-        this.logger.log(`created MinIO bucket "${this.bucket}"`);
+        this.logger.log('created the MinIO bucket');
       } else {
-        this.logger.log(`MinIO bucket "${this.bucket}" is ready`);
+        this.logger.log('the MinIO bucket is ready');
       }
     } catch (err) {
-      this.logger.error(`MinIO bucket check/create failed: ${errorMessage(err)}`);
+      this.logger.error('MinIO bucket check/create failed');
       throw err;
     }
   }

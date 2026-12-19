@@ -119,7 +119,7 @@ export class ConfigBootService implements OnModuleInit {
     }
     if (!/^G[A-Z2-7]{55}$/.test(this.cfg.usdcAssetIssuer)) {
       throw new Error(
-        `refusing to start: USDC_ASSET_ISSUER must be the Stellar address that issues ${this.cfg.usdcAssetCode} — every trustline check compares issuer as well as code, so an unset one silently refuses every order`,
+        `refusing to start: USDC_ASSET_ISSUER must be the Stellar address that issues the settlement asset — every trustline check compares issuer as well as code, so an unset one silently refuses every order`,
       );
     }
 

@@ -1040,7 +1040,20 @@ describe('the escrow config drift tick tells a human when the row and the contra
     expect(incomplete.has('escrow_config_drift')).toBe(true);
     expect(found.map((a: any) => a.key)).toEqual(['escrow_config_drift:unreadable']);
     expect(found[0].urgency).toBe('urgent');
-    expect(found[0].text).toMatch(/rpc down/);
+    expect(found[0].text).not.toMatch(/rpc down/);
+  });
+
+  it('keeps what the failure said out of the log line and the alert, because it can carry a setting', async () => {
+    const SEED = `S${'B'.repeat(55)}`;
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { svc, raise } = drift({ platformFeeBps: 30, platformWallet: 'GPLATFORM' }, { readEscrowPlatformDefaults: jest.fn(async () => { throw new Error(`Unsupported address type: ${SEED}`); }) });
+    await svc.alertOnEscrowConfigDrift();
+    const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    warn.mockRestore();
+    const text = (raise.mock.calls[0] as any[])[1][0].text;
+    expect(logged).not.toContain(SEED);
+    expect(text).not.toContain(SEED);
+    expect(logged).toContain('alertOnEscrowConfigDrift');
   });
 
   it('a missing Config row is blindness, not agreement: it pages and clears nothing', async () => {
