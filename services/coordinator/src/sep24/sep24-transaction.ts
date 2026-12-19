@@ -52,6 +52,11 @@ export interface Sep24TransactionJson {
   amount_out_asset?: string;
   fee_details?: { total: string; asset: string };
   stellar_transaction_id?: string | null;
+  refunds?: {
+    amount_refunded: string;
+    amount_fee: string;
+    payments: Array<{ id: string; id_type: 'stellar'; amount: string; fee: string }>;
+  };
   external_transaction_id?: string;
   completed_at?: string | null;
   user_action_required_by?: string;
@@ -114,8 +119,21 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
   if (order.ref) json.external_transaction_id = order.ref;
   if (withdrawing && order.lockTxHash) json.stellar_transaction_id = order.lockTxHash;
   if (status === 'completed' || status === 'refunded') {
-    json.stellar_transaction_id = withdrawing ? (order.lockTxHash ?? null) : (order.settlementTxHash ?? null);
+    json.stellar_transaction_id = withdrawing
+      ? (order.lockTxHash ?? null)
+      : status === 'completed'
+        ? (order.settlementTxHash ?? null)
+        : null;
     json.completed_at = order.settledAt?.toISOString() ?? null;
+  }
+  if (withdrawing && status === 'refunded' && order.settlementTxHash) {
+    const none = baseUnitsToUsdcString(0n);
+    json.amount_out = '0';
+    json.refunds = {
+      amount_refunded: grossUsdc,
+      amount_fee: none,
+      payments: [{ id: order.settlementTxHash, id_type: 'stellar', amount: grossUsdc, fee: none }],
+    };
   }
   return json;
 }
