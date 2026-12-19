@@ -169,7 +169,8 @@ export function OrderStatus({ id, submitFn }: Props) {
   useElapsed(cd && !cd.expired ? cd.deadline * 1000 : null)
   useElapsed(order?.post_settle_dispute_until ? Date.parse(order.post_settle_dispute_until) : null)
 
-  const oldAtMs = order && !isTerminal(order.status) ? dataUpdatedAt + 20_000 : null
+  const oldAfterMs = order?.status === 'DISPUTED' ? 90_000 : order && !isTerminal(order.status) ? 20_000 : null
+  const oldAtMs = oldAfterMs === null ? null : dataUpdatedAt + oldAfterMs
   const wentOld = useElapsed(oldAtMs)
 
   if (isLoading) {
@@ -273,7 +274,7 @@ export function OrderStatus({ id, submitFn }: Props) {
         )}
 
         {}
-        {!(!lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed) && (
+        {!(!lpPaysFiat && order.status === 'FUNDED' && (paymentWindowClosed || cannotRefresh)) && (
           <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
             <Stepper
               steps={steps.map((s, i) => ({

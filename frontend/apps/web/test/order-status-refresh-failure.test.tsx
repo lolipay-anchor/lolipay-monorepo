@@ -409,11 +409,50 @@ describe('OrderStatus: how often it reads the order', () => {
     expect(await intervalFor(status)).toBe(false)
   })
 
-  it('does not warn about the age of an open dispute', async () => {
-    queryClient.setQueryData(['order', 'ord-rf-1'], { ...ORDER, status: 'DISPUTED' }, { updatedAt: Date.now() - 600_000 })
+  it.each([
+    [60_000, false],
+    [120_000, true],
+  ])('an open dispute read %i ms ago warns: %s', async (ageMs, warns) => {
+    queryClient.setQueryData(['order', 'ord-rf-1'], { ...ORDER, status: 'DISPUTED' }, { updatedAt: Date.now() - ageMs })
     mockGetOrder.mockReturnValue(new Promise(() => {}))
     mount()
     await screen.findByText(/Dispute open/)
-    expect(screen.queryByTestId('refresh-failed')).toBeNull()
+    expect(screen.queryByTestId('refresh-failed') !== null).toBe(warns)
+  })
+
+  it('reads an open dispute again after 30 seconds and a live order after 5, on the clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      mockGetOrder.mockResolvedValue({ ...ORDER, status: 'DISPUTED' } as Order)
+      mount()
+      await act(async () => {})
+      expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(29_000)
+      })
+      expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000)
+      })
+      expect(mockGetOrder).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads a live order again after 5 seconds on the clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      mockGetOrder.mockResolvedValue({ ...ORDER, status: 'FUNDED' } as Order)
+      mount()
+      await act(async () => {})
+      expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_500)
+      })
+      expect(mockGetOrder).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

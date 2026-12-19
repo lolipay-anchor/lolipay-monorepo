@@ -147,4 +147,18 @@ describe('OrderStatus: withdrawal FUNDED', () => {
     lastSocket.__trigger('order:update', { id: 'ord-wf-1', status: 'FIAT_PAID', flow: 'TOP_UP', updated_at: new Date().toISOString() })
     expect(await screen.findByText('Pay the merchant')).toBeTruthy()
   })
+
+  it('a top-up that cannot refresh shows no step list that says to pay, even before the deadline', async () => {
+    mockGetOrder.mockResolvedValueOnce({ ...ORDER, flow: 'TOP_UP', payment_instructions: '1234567890' } as Order)
+    render(
+      <TestProviders kit={fakeKit}>
+        <OrderStatus id="ord-wf-1" />
+      </TestProviders>,
+    )
+    await screen.findByText('Pay the merchant')
+    mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+    lastSocket.__trigger('order:update', { id: 'ord-wf-1', status: 'FUNDED', flow: 'TOP_UP', updated_at: new Date().toISOString() })
+    await screen.findByTestId('stale-do-not-send')
+    expect(screen.queryByText('Pay the merchant')).toBeNull()
+  })
 })
