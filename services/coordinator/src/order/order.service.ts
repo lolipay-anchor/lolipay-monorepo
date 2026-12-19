@@ -37,6 +37,7 @@ import { serializeOrderBase } from './order.serialize';
 import { recordAudit } from '../admin/admin-audit';
 import { lpExposure } from './lp-exposure';
 import { lockProviderCapacity } from '../lp/lp-stand-down';
+import { providerStoodDown } from '../lp/lp-standing';
 import { PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
 import { ConfigCache } from '../config/config-cache';
 import {
@@ -377,8 +378,18 @@ export class OrderService {
       : undefined;
     const refusedProvider = isLp && (await this.providerRefused(currentOrder.lp!));
     const providerStandsDown = isLp && (currentOrder.lp!.status !== 'APPROVED' || refusedProvider);
+    const refundedFromStoodDown =
+      !isLp &&
+      currentOrder.flow === 'TOP_UP' &&
+      currentOrder.status === 'REFUNDED' &&
+      !!currentOrder.lpId &&
+      (await providerStoodDown(this.prisma, currentOrder.lpId));
     const mayReveal =
-      isFundedOrLater && fiatPayer !== undefined && callerAddress === fiatPayer && !providerStandsDown;
+      isFundedOrLater &&
+      fiatPayer !== undefined &&
+      callerAddress === fiatPayer &&
+      !providerStandsDown &&
+      !refundedFromStoodDown;
     const shouldReveal =
       mayReveal &&
       (await this.identityVerified(currentOrder.personId, this.prisma));

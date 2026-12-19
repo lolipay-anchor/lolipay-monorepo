@@ -381,13 +381,15 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       expect(out).not.toHaveProperty('user_action_required_by');
     });
 
-    it.each(['CANCELLED', 'EXPIRED'])('tells a depositor on a %s deposit not to send rupiah, and says nothing to a withdrawing user', (status) => {
+    it.each(['CANCELLED', 'EXPIRED'])('tells a depositor on a %s deposit not to send rupiah, and a withdrawing user to check the wallet', (status) => {
       const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status }) }), BASE);
       expect(out.message).toBe(
         'This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app. A deposit can open again in rare cases. Open its page again to check, and send rupiah only if it then shows you an account to pay.',
       );
       expect(out).not.toHaveProperty('user_action_required_by');
-      expect(serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status }) }), BASE)).not.toHaveProperty('message');
+      expect(serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status }) }), BASE).message).toBe(
+        'This withdrawal was closed before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then check this page and your wallet before you start a new withdrawal. If the lock still reaches the network, the withdrawal opens again.',
+      );
     });
 
     it('says nothing before an order exists, where the popup itself is the message', () => {

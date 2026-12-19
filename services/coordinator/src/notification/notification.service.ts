@@ -80,7 +80,10 @@ function messageFor(
       if (role === 'user')
         return isBuy
           ? { title: 'Order expired', body: `Case ${caseNo}: this order was not completed in time and was closed. ${USER_DO_NOT_PAY}` }
-          : { title: 'Order expired', body: 'Your order was not completed on-chain in time and was cancelled.' };
+          : {
+              title: 'Order expired',
+              body: `Case ${caseNo}: this order was not completed in time and was closed before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then check this order and your wallet before you start a new one. If the lock still reaches the network, the order opens again and you get a new notice.`,
+            };
       return lpPenalized
         ? {
             title: 'Assignment expired — you have been set unavailable',
@@ -94,7 +97,10 @@ function messageFor(
       return role === 'user'
         ? isBuy
           ? { title: 'Order cancelled', body: `Case ${caseNo}: this order was cancelled. ${USER_DO_NOT_PAY}` }
-          : { title: 'Order cancelled', body: 'Your order was cancelled before it was funded on-chain.' }
+          : {
+              title: 'Order cancelled',
+              body: `Case ${caseNo}: this order was cancelled before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then check this order and your wallet before you start a new one. If the lock still reaches the network, the order opens again and you get a new notice.`,
+            }
         : {
             title: 'Assignment cancelled',
             body: isBuy
@@ -107,15 +113,15 @@ function messageFor(
           ? { title: 'USDC locked', body: 'The merchant locked the USDC — pay now to receive it.' }
           : { title: 'You locked USDC', body: 'USDC is locked in escrow for your order.' };
       return role === 'user'
-        ? { title: 'USDC locked', body: 'Your USDC is locked — waiting for the merchant to pay.' }
-        : { title: 'Seller locked USDC', body: `Case ${caseNo}: the seller's USDC is locked. Open the Assign tab in the provider app. Send rupiah only while the order card shows you the account to pay, then mark the order as paid there. If the card shows no account, do not send rupiah. If you cannot find the order, do not send any either, and write to support@lolipay.app.` };
+        ? { title: 'USDC locked', body: `Case ${caseNo}: your USDC is locked. The provider has not marked the rupiah as sent yet. If that does not happen in time, your USDC can go back to your wallet. The order page shows until when.` }
+        : { title: 'Seller locked USDC', body: `Case ${caseNo}: the seller's USDC is locked. Open the provider app and find the order. Send rupiah only while the order card shows you the account to pay, then mark the order as paid there. If the card shows no account, do not send rupiah. If you cannot find the order, do not send any either, and write to support@lolipay.app.` };
     case 'FIAT_PAID':
       if (isBuy)
         return role === 'user'
           ? { title: 'Payment marked', body: 'Waiting for the merchant to release your USDC.' }
           : {
               title: 'Marked as paid on chain',
-              body: 'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it from Assignments. If it is not, open a dispute there.',
+              body: 'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it in the provider app. If it is not, open a dispute there.',
             };
       return role === 'user'
         ? { title: 'Merchant paid', body: 'Confirm you received it to release the USDC.' }
@@ -146,7 +152,7 @@ function messageFor(
           }
         : {
             title: 'Order refunded',
-            body: 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute from your assignments now — the window to do it is short.',
+            body: 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.',
           };
     case 'DISPUTED':
       if (settledAt) {

@@ -174,6 +174,28 @@ describe('a provider whose own identity check was refused gets no bank account, 
     expect(serialized.payment_instructions).toBe(LP_BANK);
   });
 
+  it.each([['refused', 'APPROVED', [LP_PERSON]], ['suspended', 'SUSPENDED', []]])(
+    'a refunded top-up of a %s provider no longer hands its account to the depositor',
+    async (_n, status, refused) => {
+      const { svc } = build(makeOrder({ flow: 'TOP_UP', status: 'REFUNDED' }, lpRow(status)), refused as string[]);
+      const serialized = await svc.getOrder('order-1', USER_ADDR);
+      expect(serialized.payment_instructions).toBeUndefined();
+      expect(serialized.payment_instructions_withheld).toBeUndefined();
+      expect(JSON.stringify(serialized)).not.toContain(LP_BANK);
+    },
+  );
+
+  it('a refunded top-up of a provider in good standing still shows the depositor the account', async () => {
+    const { svc } = build(makeOrder({ flow: 'TOP_UP', status: 'REFUNDED' }), []);
+    expect((await svc.getOrder('order-1', USER_ADDR)).payment_instructions).toBe(LP_BANK);
+  });
+
+  it('a refunded withdrawal is not touched by it', async () => {
+    const { svc } = build(makeOrder({ flow: 'WITHDRAW', status: 'REFUNDED' }), [LP_PERSON]);
+    const serialized = await svc.getOrder('order-1', USER_ADDR);
+    expect(serialized.id).toBe('order-1');
+  });
+
   it('still lets the refused provider read the order itself, so a dispute stays arguable', async () => {
     const { svc } = build(makeOrder(), [LP_PERSON]);
     const serialized = await svc.getOrder('order-1', LP_ADDR);

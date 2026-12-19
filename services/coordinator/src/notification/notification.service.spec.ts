@@ -359,6 +359,28 @@ describe('NotificationService', () => {
     );
   });
 
+  it.each([
+    ['CANCELLED', 'Order cancelled', 'this order was cancelled before lolipay saw your USDC locked.'],
+    ['MATCHED_EXPIRED', 'Order expired', 'this order was not completed in time and was closed before lolipay saw your USDC locked.'],
+  ])('%s, withdrawal: the user who may have signed is told to wait five minutes and check', async (status, title, head) => {
+    const { svc, prisma } = make();
+    await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, status);
+    const user = prisma.notification.createMany.mock.calls[0][0].data.find((r: any) => r.address === 'GU');
+    expect(user.title).toBe(title);
+    expect(user.body).toBe(
+      `Case #ABC123: ${head} If you signed the lock, wait five minutes, then check this order and your wallet before you start a new one. If the lock still reaches the network, the order opens again and you get a new notice.`,
+    );
+  });
+
+  it('FUNDED withdrawal: the user is told the provider has not marked the rupiah as sent, and that the USDC can go back', async () => {
+    const { svc, prisma } = make();
+    await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'FUNDED');
+    const user = prisma.notification.createMany.mock.calls[0][0].data.find((r: any) => r.address === 'GU');
+    expect(user.body).toBe(
+      'Case #ABC123: your USDC is locked. The provider has not marked the rupiah as sent yet. If that does not happen in time, your USDC can go back to your wallet. The order page shows until when.',
+    );
+  });
+
   it('FUNDED withdrawal: every provider gets the one text that promises no account', async () => {
     const { svc, prisma } = make();
     await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'FUNDED');
@@ -366,7 +388,7 @@ describe('NotificationService', () => {
     const lp = rows.find((r: any) => r.address === 'GL');
     expect(lp.title).toBe('Seller locked USDC');
     expect(lp.body).toBe(
-      "Case #ABC123: the seller's USDC is locked. Open the Assign tab in the provider app. Send rupiah only while the order card shows you the account to pay, then mark the order as paid there. If the card shows no account, do not send rupiah. If you cannot find the order, do not send any either, and write to support@lolipay.app.",
+      "Case #ABC123: the seller's USDC is locked. Open the provider app and find the order. Send rupiah only while the order card shows you the account to pay, then mark the order as paid there. If the card shows no account, do not send rupiah. If you cannot find the order, do not send any either, and write to support@lolipay.app.",
     );
     expect(lp.body).not.toContain('Pay the seller');
   });
@@ -479,7 +501,7 @@ describe('NotificationService', () => {
       await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'REFUNDED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GL').body).toBe(
-        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute from your assignments now — the window to do it is short.',
+        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.',
       );
     });
   });
@@ -642,7 +664,7 @@ describe('NotificationService', () => {
   describe('FIAT_PAID on a top-up — the provider is told the order is marked as paid on chain, a sentence that is true whoever marked it', () => {
     const TITLE = 'Marked as paid on chain';
     const BODY =
-      'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it from Assignments. If it is not, open a dispute there.';
+      'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it in the provider app. If it is not, open a dispute there.';
     const order = { id: 'o1', userAddress: 'GU', lpWallet: 'GL', lpId: 'lp1', flow: 'TOP_UP' };
 
     it('writes the provider the pinned title and body, in the in-app row addressed to the provider', async () => {
