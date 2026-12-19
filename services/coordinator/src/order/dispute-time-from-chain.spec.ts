@@ -70,6 +70,35 @@ describe('a dispute the page or a cancel sees first is dated by the chain, never
     expect(prisma.row().disputeAt).toEqual(new Date(RAISED_AT * 1000));
   });
 
+  it('refreshOrderStatus stores settledAt when the chain says DISPUTED after a settlement (601-pd point 4)', async () => {
+    const settledAt = NOW - 3600;
+    const order = orderRow();
+    const prisma = prismaFor(order);
+    const stellar: any = {
+      getTradeStatus: jest.fn().mockResolvedValue(onChainTradeFor(order, 'DISPUTED', { resolverDeadline: RESOLVER_DEADLINE, settledAt })),
+    };
+    const svc = new OrderStatusService(prisma, stellar, { escrowContractId: 'CESCROW' } as any);
+
+    await svc.refreshOrderStatus('order-1', order);
+
+    expect(prisma.row().status).toBe('DISPUTED');
+    expect(prisma.row().settledAt).toEqual(new Date(settledAt * 1000));
+    expect(prisma.row().settledStatus).toBeUndefined();
+  });
+
+  it('refreshOrderStatus leaves settledAt empty when the chain says DISPUTED and never settled', async () => {
+    const order = orderRow();
+    const prisma = prismaFor(order);
+    const stellar: any = {
+      getTradeStatus: jest.fn().mockResolvedValue(onChainTradeFor(order, 'DISPUTED', { resolverDeadline: RESOLVER_DEADLINE, settledAt: 0 })),
+    };
+    const svc = new OrderStatusService(prisma, stellar, { escrowContractId: 'CESCROW' } as any);
+
+    await svc.refreshOrderStatus('order-1', order);
+
+    expect(prisma.row().settledAt).toBeNull();
+  });
+
   it('refreshOrderStatus writes no time at all rather than the server clock when the trade carries no resolver deadline', async () => {
     const order = orderRow();
     const prisma = prismaFor(order);

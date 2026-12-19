@@ -470,6 +470,62 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       expect(notices.map((n) => n.address).sort()).toEqual([userKp.publicKey(), lpKp.publicKey()].sort());
     });
 
+    it('events delivered twice leave a live post-settlement dispute alone, on a real database (B1)', async () => {
+      const order = await seedFiatPaid();
+      const topic = (name: string) => [nativeToScVal(name, { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))];
+      const released = (n: number) => ({
+        id: `b1-released-${n}`, ledgerClosedAt: '2026-12-19T08:00:00.000Z', ledger: 5101, transactionIndex: 0, operationIndex: 0,
+        topic: topic('released'), value: nativeToScVal(null), contractId: escrow,
+      });
+      const disputed = (n: number) => ({
+        id: `b1-disputed-${n}`, ledgerClosedAt: '2026-12-19T08:30:00.000Z', ledger: 5103, transactionIndex: 0, operationIndex: 0,
+        topic: topic('disputed'), value: nativeToScVal({ by: userKp.publicKey() }), contractId: escrow,
+      });
+      await indexer.applyEvent(released(1));
+      await indexer.applyEvent(disputed(1));
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('DISPUTED');
+      await indexer.applyEvent(released(2));
+      await indexer.applyEvent(disputed(2));
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row.status).toBe('DISPUTED');
+      expect(row.eventPos).toBe(eventPosOf({ ledger: 5103, transactionIndex: 0, operationIndex: 0 }));
+    });
+
+    describe('a refund and its pre-settlement verdict share one operation (B1)', () => {
+      const SAME = { ledger: 6200, transactionIndex: 3, operationIndex: 1 };
+      async function run(order: any, verdictFirst: boolean) {
+        const tid = nativeToScVal(Buffer.from(order.tradeId, 'hex'));
+        const refund = () =>
+          indexer.applyEvent({ id: `same-op-refund-${order.id}`, ledgerClosedAt: '2026-12-19T08:00:00.000Z', ...SAME, topic: [nativeToScVal('refunded', { type: 'symbol' }), tid], value: nativeToScVal(null), contractId: escrow });
+        const verdict = () =>
+          indexer.applyEvent({ id: `same-op-verdict-${order.id}`, ledgerClosedAt: '2026-12-19T08:00:00.000Z', ...SAME, topic: [nativeToScVal('resolved', { type: 'symbol' }), tid], value: nativeToScVal({ released: false, post_settle: false }), contractId: escrow });
+        if (verdictFirst) { await verdict(); await refund(); } else { await refund(); await verdict(); }
+        return prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      }
+      it.each([['refund first', false], ['verdict first', true]])('%s: the row ends REFUNDED, settled and positioned', async (_l, verdictFirst) => {
+        const row = await run(await seedDisputedOrder(), verdictFirst);
+        expect(row.status).toBe('REFUNDED');
+        expect(row.settledStatus).toBe('REFUNDED');
+        expect(row.settledAt).not.toBeNull();
+        expect(row.resolution).toBe('refunded');
+        expect(row.eventPos).toBe(eventPosOf(SAME));
+      });
+    });
+
+    it('a replayed settling event at exactly the position of a live dispute row: is refused and the dispute stays (B1 edge)', async () => {
+      const order = await seedFiatPaid();
+      const pos = { ledger: 6300, transactionIndex: 0, operationIndex: 0 };
+      await prisma.order.update({ where: { id: order.id }, data: { status: 'DISPUTED', disputeAt: new Date(), eventPos: eventPosOf(pos) } });
+      await indexer.applyEvent({
+        id: 'equal-pos-released', ledgerClosedAt: '2026-12-19T08:00:00.000Z', ...pos,
+        topic: [nativeToScVal('released', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
+        value: nativeToScVal(null), contractId: escrow,
+      });
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row.status).toBe('DISPUTED');
+      expect(row.eventPos).toBe(eventPosOf(pos));
+    });
+
     it('a user replacing a provider account that was already judged leaves the provider text in the audit log', async () => {
       const order = await seedFiatPaid();
       expect((await file(lpKp, order.id, 'provider judged words')).status).toBe(200);

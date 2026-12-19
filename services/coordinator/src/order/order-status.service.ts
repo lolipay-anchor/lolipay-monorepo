@@ -41,6 +41,9 @@ export function isAhead(newStatus: string, currentStatus: string): boolean {
 }
 
 export function settlementFieldsFrom(onChain: TradeOnChain): Record<string, unknown> {
+  if (onChain.status === 'DISPUTED') {
+    return onChain.settledAt > 0 ? { settledAt: new Date(onChain.settledAt * 1000) } : {};
+  }
   if (onChain.status !== 'RELEASED' && onChain.status !== 'REFUNDED') return {};
   return {
     settledStatus: onChain.status,

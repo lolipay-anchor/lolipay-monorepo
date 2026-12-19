@@ -201,7 +201,7 @@ export class IndexerService {
     const target = EVENT_STATUS[name];
     const settling = target === 'RELEASED' || target === 'REFUNDED';
     const pos = settling ? eventPosOf(ev) : null;
-    const advanced = await this.applyStatusEvent(ev, order, evContractId, target, settling);
+    const advanced = await this.applyStatusEvent(ev, order, evContractId, target, settling, pos);
     if (pos !== null) await this.seedPosition(order.id, pos);
     return advanced;
   }
@@ -219,6 +219,7 @@ export class IndexerService {
     evContractId: string,
     target: string,
     settling: boolean,
+    pos: bigint | null,
   ): Promise<number> {
     const hash = settlementHashOf(ev);
 
@@ -249,7 +250,11 @@ export class IndexerService {
         };
       }
       const res = await this.prisma.order.updateMany({
-        where: { id: order.id, status: { in: STATUS_BEFORE[target] as any[] } },
+        where: {
+          id: order.id,
+          status: { in: STATUS_BEFORE[target] as any[] },
+          ...(pos === null ? {} : { eventPos: { lt: pos } }),
+        },
         data: { status: target as any, ...extra },
       });
       if (res.count === 0) {
@@ -323,13 +328,15 @@ export class IndexerService {
     }
 
     const pos = eventPosOf(ev);
+    const raisedAt = disputeStampFor(ev);
     const res = await this.prisma.order.updateMany({
       where: { id: order.id, eventPos: { lt: pos } },
-      data: { status: 'DISPUTED', disputeAt: disputeStampFor(ev), eventPos: pos },
+      data: { status: 'DISPUTED', disputeAt: raisedAt, eventPos: pos },
     });
     if (res.count === 0) return 0;
     await this.reconcileDisputeMetadata(order.id, disputedBy);
-    await this.notifySafely(order, 'DISPUTED');
+    const settledAt = (order as { settledAt?: Date | null }).settledAt;
+    if (!settledAt || raisedAt.getTime() >= settledAt.getTime()) await this.notifySafely(order, 'DISPUTED');
     return 1;
   }
 
@@ -550,7 +557,8 @@ export class IndexerService {
 
 function disputeStampFor(ev: { ledgerClosedAt?: string }): Date {
   const closed = ev.ledgerClosedAt ? new Date(ev.ledgerClosedAt) : null;
-  return closed && !Number.isNaN(closed.getTime()) ? closed : new Date();
+  if (!closed || Number.isNaN(closed.getTime())) throw new Error('dispute event: the ledger close time is missing or unreadable');
+  return closed;
 }
 
 function eventContractId(ev: { contractId?: any }): string | undefined {

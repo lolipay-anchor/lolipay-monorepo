@@ -133,6 +133,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       topic: [disputedTopic, tradeIdTopic],
       value: eventValue,
       contractId: 'CTEST',
+      ledgerClosedAt: '2026-01-01T00:00:00.000Z',
       ledger: 100,
       transactionIndex: 0,
       operationIndex: 0,

@@ -87,6 +87,13 @@ describe('migration 033 starts every settled order at the indexer cursor, in the
     expect(pos).toBe(eventPosOf({ ledger, transactionIndex: tx, operationIndex: op }));
   });
 
+  it('a cursor in the form the RPC returns when a page is not full stays below the next ledger', async () => {
+    const ledger = 6_335_170;
+    const [pos] = await runWith('0027209352259567615-4294967295', [{ settledStatus: 'RELEASED' }]);
+    expect(pos).toBe(eventPosOf({ ledger, transactionIndex: 65_535, operationIndex: 4095 }));
+    expect(pos < eventPosOf({ ledger: ledger + 1, transactionIndex: 0, operationIndex: 0 })).toBe(true);
+  });
+
   it('reads a live-shaped event id the way the ledger note says: ledger above bit 32, transaction in bits 12 to 31, operation in the low 12', async () => {
     const live = '0019635731483852800-0000000000';
     const n = BigInt(live.split('-')[0]);
