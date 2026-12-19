@@ -33,7 +33,7 @@ export async function seedVerifiedProvider(
   const fields = {
     status: 'APPROVED' as const,
     online: true,
-    lastHeartbeatAt: new Date(),
+    lastHeartbeatAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     contact,
     liquidityProof: 'proof',
     approvedAt: new Date(),

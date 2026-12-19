@@ -4,7 +4,7 @@ import { StellarReadService } from '../stellar/stellar-read.service';
 import { OrderStatus, Prisma, Rail } from '../generated/prisma/client';
 import { applyBps, baseUnitsToUsdc } from '../money/money';
 import { AppConfigService } from '../config/app-config.service';
-import { matchableLpWhere } from '../matching/matching.service';
+import { matchableLpWhere, providerIdentity } from '../matching/matching.service';
 import {
   checkPaymentDestination,
   type PaymentDestinationProblem,
@@ -125,11 +125,14 @@ export class LpService {
     });
     if (!lp) return null;
 
+    const requireAml = this.cfg.kycRequireAml;
     const counted = await this.prisma.lp.count({
-      where: { ...matchableLpWhere(), id: lp.id },
+      where: { ...matchableLpWhere(requireAml), id: lp.id },
     });
+    const identityAccepted =
+      (await this.prisma.lp.count({ where: { id: lp.id, person: providerIdentity(requireAml) } })) > 0;
     const { alertEmail, ...rest } = lp;
-    return { ...rest, matchable: counted > 0, reachable: alertEmail != null };
+    return { ...rest, matchable: counted > 0, reachable: alertEmail != null, identityAccepted };
   }
 
   async heartbeat(address: string) {

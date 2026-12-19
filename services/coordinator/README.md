@@ -69,7 +69,7 @@ not exist, so without a funded key every such simulation fails),
 `SEP24_WITHDRAW_ENABLED` (`false`; `true` in production), `KYC_REQUIRE_AML`
 (`true`), `HORIZON_URL` (the public testnet Horizon), `PORT` (3000),
 `CORS_ORIGINS` (unioned with lolipay's own four origins), `ALERT_WEBHOOK_URL`,
-`HEARTBEAT_STALE_SECONDS`, `RESEND_API_KEY` and `RESEND_FROM`, the three key
+`RESEND_API_KEY` and `RESEND_FROM`, the three key
 seeds `ATTESTOR_SECRET`, `REFUND_SIGNER_SECRET` and `SEP10_SIGNING_KEY`, and the
 rest of the template's names that the service reads.
 
