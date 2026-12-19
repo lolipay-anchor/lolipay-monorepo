@@ -23,6 +23,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
 })
 
 const { DisputeForm } = await import('@/components/DisputeForm')
+const { ApiError, TOO_MANY_ATTEMPTS } = await import('@lolipay/api-client')
 
 describe('DisputeForm', () => {
   beforeEach(() => {
@@ -339,7 +340,7 @@ describe('DisputeForm', () => {
         .mockResolvedValueOnce({ evidence_url: 'evidence/two.png' })
       mockPostDispute
         .mockRejectedValueOnce(new Error('wallet step failed'))
-        .mockRejectedValueOnce(new Error('evidence not found'))
+        .mockRejectedValueOnce(new ApiError(400, 'evidenceUrl does not reference an uploaded file'))
         .mockResolvedValue({
           order: { id: 'ord-d1', status: 'FIAT_PAID', dispute_by: 'user' },
           dispute_tx: { xdr: 'AAAADISPUTE==', networkPassphrase: 'Test SDF Network ; September 2015' },
@@ -350,7 +351,7 @@ describe('DisputeForm', () => {
       fireEvent.click(screen.getByTestId('dispute-submit'))
       await waitFor(() => expect(screen.getByText(/wallet step failed/)).toBeTruthy())
       fireEvent.click(screen.getByTestId('dispute-submit'))
-      await waitFor(() => expect(screen.getByText(/evidence not found/)).toBeTruthy())
+      await waitFor(() => expect(screen.getByText(/does not reference an uploaded file/)).toBeTruthy())
       expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(1)
 
       fireEvent.click(screen.getByTestId('dispute-submit'))
@@ -383,6 +384,49 @@ describe('DisputeForm', () => {
       fill()
       fireEvent.click(screen.getByTestId('dispute-submit'))
       await waitFor(() => expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(2))
+    })
+
+    it('a 429 shows the too-many-attempts sentence, not the raw throttler text', async () => {
+      mockUploadDisputeEvidence.mockRejectedValue(new ApiError(429, 'ThrottlerException: Too Many Requests'))
+      setup()
+      choose(png())
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.getByText(TOO_MANY_ATTEMPTS)).toBeTruthy())
+      expect(screen.queryByText(/ThrottlerException/)).toBeNull()
+    })
+
+    it.each([
+      ['a network error', () => new TypeError('Failed to fetch')],
+      ['a 429', () => new ApiError(429, 'ThrottlerException: Too Many Requests')],
+      ['a 503', () => new ApiError(503, 'POST /orders/ord-d1/dispute → 503')],
+    ])('keeps the uploaded path after %s on a reused submit', async (_n, makeError) => {
+      mockUploadDisputeEvidence.mockResolvedValue({ evidence_url: 'evidence/one.png' })
+      mockPostDispute
+        .mockRejectedValueOnce(new Error('wallet cancelled'))
+        .mockRejectedValueOnce(makeError())
+        .mockResolvedValue({
+          order: { id: 'ord-d1', status: 'FIAT_PAID', dispute_by: 'user' },
+          dispute_tx: { xdr: 'AAAADISPUTE==', networkPassphrase: 'Test SDF Network ; September 2015' },
+        })
+      const { onSubmitted } = setup()
+      choose(png())
+      for (let i = 0; i < 2; i++) {
+        fireEvent.click(screen.getByTestId('dispute-submit'))
+        await waitFor(() => expect(mockPostDispute).toHaveBeenCalledTimes(i + 1))
+        await waitFor(() => expect(screen.getByTestId('dispute-submit')).not.toBeDisabled())
+      }
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+      expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(1)
+      expect(mockPostDispute).toHaveBeenLastCalledWith(expect.anything(), 'ord-d1', expect.objectContaining({ evidenceUrl: 'evidence/one.png' }))
+    })
+
+    it('the attached name wraps and the remove button does not shrink', () => {
+      setup()
+      choose(png())
+      expect(screen.getByText('Attached: proof.png').className).toMatch(/min-w-0/)
+      expect(screen.getByText('Attached: proof.png').className).toMatch(/break-all/)
+      expect(screen.getByRole('button', { name: /remove file/i }).className).toMatch(/shrink-0/)
     })
 
     it('shows the 409 text as it is and keeps reason, text and file', async () => {

@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
-import type { DisputeReason, Flow } from '@lolipay/api-client'
+import { isTooManyAttempts, TOO_MANY_ATTEMPTS, type DisputeReason, type Flow } from '@lolipay/api-client'
 import { useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
 
 const NOTE_MAX_LEN = 500
@@ -151,14 +151,14 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
       />
       {file && !fileError && (
         <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="text-xs text-lp-muted">Attached: {file.name}</p>
+          <p className="min-w-0 break-all text-xs text-lp-muted">Attached: {file.name}</p>
           <button
             type="button"
             data-testid="dispute-remove-file"
             aria-label={`Remove file ${file.name}`}
             onClick={handleRemoveFile}
             disabled={isPending}
-            className="min-h-[44px] px-3 text-xs font-semibold text-lp-danger disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-[44px] shrink-0 px-3 text-xs font-semibold text-lp-danger disabled:cursor-not-allowed disabled:opacity-50"
           >
             Remove file
           </button>
@@ -172,7 +172,7 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
 
       {error && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {error.message}
+          {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : error.message}
         </p>
       )}
 

@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { postDispute, uploadDisputeEvidence } from '@lolipay/api-client'
+import { ApiError, postDispute, uploadDisputeEvidence } from '@lolipay/api-client'
 import type { DisputeReason } from '@lolipay/api-client'
 import { useWallet } from '@lolipay/wallet'
 import { client } from '@/lib/client'
@@ -41,7 +41,7 @@ export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
       try {
         dispute = await postDispute(client, orderId, { reason, note, evidenceUrl })
       } catch (e) {
-        if (reused) uploaded.current = null
+        if (reused && e instanceof ApiError && e.status === 400) uploaded.current = null
         throw e
       }
       const { dispute_tx } = dispute
