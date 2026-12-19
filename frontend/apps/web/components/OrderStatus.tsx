@@ -28,7 +28,7 @@ import { DarkHeroCard, StatusPill, Stepper, Countdown, HoldToRelease, SkeletonLi
 import { client } from '@/lib/client'
 import { formatIDR, formatUSDC, effectiveIdrPerUsdc } from '@/lib/money'
 import { stepsFor, isTerminal, activeCountdown } from '@/lib/steps'
-import type { Flow, Rail } from '@lolipay/api-client'
+import type { Flow, Order, Rail } from '@lolipay/api-client'
 import { pillFor } from '@/lib/format'
 import { IvePaidSheet } from '@/components/IvePaidSheet'
 import { EscrowLocked } from '@/components/EscrowLocked'
@@ -40,6 +40,13 @@ import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
+
+type DisputePhase = 'open' | 'disputed' | 'settled'
+
+function disputePhase(status: Order['status']): DisputePhase {
+  if (status === 'DISPUTED') return 'disputed'
+  return status === 'RELEASED' || status === 'REFUNDED' ? 'settled' : 'open'
+}
 
 const RAIL_WORDS: Record<Rail, string> = {
   BANK: 'bank account',
@@ -131,7 +138,8 @@ export function OrderStatus({ id, submitFn }: Props) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const [sheetOpen, setSheetOpen] = React.useState(false)
-  const [disputeOpen, setDisputeOpen] = React.useState(false)
+  const [openedIn, setOpenedIn] = React.useState<DisputePhase | null>(null)
+  const [formEpoch, setFormEpoch] = React.useState(0)
 
   const lockTx = useSignOrderTx(getCreateTradeTx, submitFn)
   const releaseTx = useSignOrderTx(getConfirmReleaseTx, submitFn)
@@ -202,6 +210,11 @@ export function OrderStatus({ id, submitFn }: Props) {
   const usdcAmount = formatUSDC(BigInt(order.usdc_amount))
   const fiatAmount = parseInt(order.fiat_amount, 10)
   const effectiveRate = effectiveIdrPerUsdc(fiatAmount, order.usdc_amount)
+
+  if (openedIn !== null && openedIn !== disputePhase(order.status)) {
+    setOpenedIn(null)
+    setFormEpoch(formEpoch + 1)
+  }
 
   const lpPaysFiat = order.flow !== 'TOP_UP'
   const steps = stepsFor(order.status, order.flow)
@@ -452,7 +465,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={() => setOpenedIn(disputePhase(order.status))}
             >
               Open dispute
             </button>
@@ -553,7 +566,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={() => setOpenedIn(disputePhase(order.status))}
             >
               Didn&apos;t receive it? Open dispute
             </button>
@@ -597,7 +610,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={() => setOpenedIn(disputePhase(order.status))}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -645,7 +658,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={() => setOpenedIn(disputePhase(order.status))}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -694,10 +707,11 @@ export function OrderStatus({ id, submitFn }: Props) {
       <DisputeForm
         orderId={order.id}
         flow={order.flow}
-        open={disputeOpen && order.status !== 'DISPUTED'}
-        onClose={() => setDisputeOpen(false)}
+        key={formEpoch}
+        open={openedIn !== null}
+        onClose={() => setOpenedIn(null)}
         onSubmitted={() => {
-          setDisputeOpen(false)
+          setOpenedIn(null)
           invalidate()
         }}
         onUnconfirmed={invalidate}

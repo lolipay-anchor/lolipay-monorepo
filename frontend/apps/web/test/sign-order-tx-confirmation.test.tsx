@@ -182,4 +182,24 @@ describe('useSignOrderTx with the real submit', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.error).toBeNull()
   })
+
+  it('a resend that hangs does not stop the polling', async () => {
+    rpcState.send.mockResolvedValueOnce({ status: 'PENDING', hash: 'h1' }).mockReturnValue(new Promise(() => {}))
+    rpcState.poll.mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValueOnce({ status: 'SUCCESS' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+  })
+
+  it('a 429 on the first send says nothing was taken, with the try-again sentence', async () => {
+    rpcState.send.mockRejectedValue(Object.assign(new Error('Request failed with status code 429'), { response: { status: 429 } }))
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.error?.message).toBe(TRY_AGAIN_LATER))
+    expect(result.current.isUnconfirmed).toBe(false)
+  })
 })

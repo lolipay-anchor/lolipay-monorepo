@@ -158,4 +158,31 @@ describe('DisputeForm: the chain decides, not the network taking the transaction
     fill(vi.fn())
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(shown))
   })
+
+  it('keeps reason, text and file after a refusal until it succeeds', async () => {
+    rpcState.send.mockResolvedValue({ status: 'TRY_AGAIN_LATER' })
+    const onSubmitted = vi.fn()
+    const view = render(
+      <TestProviders>
+        <DisputeForm orderId="ord-d1" flow="WITHDRAW" open onClose={vi.fn()} onSubmitted={onSubmitted} />
+      </TestProviders>,
+    )
+    fireEvent.click(screen.getByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+    fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: NOTE } })
+    fireEvent.click(screen.getByTestId('dispute-submit'))
+    await screen.findByRole('alert')
+    const again = (open: boolean) => (
+      <TestProviders>
+        <DisputeForm orderId="ord-d1" flow="WITHDRAW" open={open} onClose={vi.fn()} onSubmitted={onSubmitted} />
+      </TestProviders>
+    )
+    view.rerender(again(false))
+    view.rerender(again(true))
+    expect(screen.getByTestId('dispute-note')).toHaveValue(NOTE)
+    rpcState.send.mockResolvedValue({ status: 'PENDING', hash: 'h1' })
+    rpcState.poll.mockResolvedValue({ status: 'SUCCESS' })
+    fireEvent.click(screen.getByTestId('dispute-submit'))
+    await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
+    expect(screen.getByTestId('dispute-note')).toHaveValue('')
+  })
 })

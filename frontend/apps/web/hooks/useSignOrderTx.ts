@@ -64,6 +64,7 @@ export async function defaultSubmit(signedXdr: string, networkPassphrase: string
 
   const run = async () => {
     const res = await server.sendTransaction(tx).catch((err: unknown) => {
+      if ((err as { response?: { status?: number } }).response?.status === 429) throw new Error(TRY_AGAIN_LATER)
       if (unanswered(err)) throw new OutcomeUnknown(maxTime)
       throw err
     })
@@ -77,7 +78,7 @@ export async function defaultSubmit(signedXdr: string, networkPassphrase: string
       if (final?.status === 'SUCCESS') return final
       if (final && final.status !== 'NOT_FOUND') throw refusal({ status: final.status, errorResult: final.resultXdr })
       await pause(submitTiming.pauseMs)
-      if (final && !over) await server.sendTransaction(tx).catch(() => null)
+      if (final && !over) void server.sendTransaction(tx).catch(() => null)
     }
     throw new OutcomeUnknown(maxTime)
   }

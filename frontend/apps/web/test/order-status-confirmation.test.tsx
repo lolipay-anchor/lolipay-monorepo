@@ -2,6 +2,8 @@ import * as React from 'react'
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders } from './helpers'
+import { queryClient } from '@/app/providers'
+import { act } from '@testing-library/react'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
@@ -86,5 +88,83 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
     fireEvent.click(screen.getByTestId('dispute-submit'))
     await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
     expect(screen.queryByTestId('dispute-unconfirmed')).toBeNull()
+  })
+
+  describe('the dispute form follows the phase of the order', () => {
+    let status = 'FIAT_PAID'
+    const settled = { post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString() }
+    const move = async (to: string) => {
+      status = to
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ['order', 'ord-w'] })
+      })
+    }
+    const typeAndSend = async (submit: boolean) => {
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.click(await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+      fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'never arrived' } })
+      if (submit) fireEvent.click(screen.getByTestId('dispute-submit'))
+    }
+    const reopenEmpty = async () => {
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      expect(await screen.findByTestId('dispute-note')).toHaveValue('')
+      expect(screen.queryByTestId('dispute-unconfirmed')).toBeNull()
+    }
+
+    beforeEach(() => {
+      status = 'FIAT_PAID'
+      queryClient.clear()
+      mockGetOrder.mockImplementation(async () => ({ ...ORDER, status, ...(status === 'RELEASED' ? settled : {}) }))
+      mockPostDispute.mockResolvedValue({ order: ORDER, dispute_tx: { xdr: 'X', networkPassphrase: 'np' } })
+    })
+
+    it('FIAT_PAID, not confirmed, DISPUTED, RELEASED: stays closed and opens empty by hand', async () => {
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      await move('DISPUTED')
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      await move('RELEASED')
+      expect(screen.queryByTestId('dispute-note')).toBeNull()
+      await reopenEmpty()
+    })
+
+    it('the same without DISPUTED (a background tab)', async () => {
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      await move('RELEASED')
+      expect(screen.queryByTestId('dispute-note')).toBeNull()
+      await reopenEmpty()
+    })
+
+    it('RELEASED, not confirmed, DISPUTED, RELEASED', async () => {
+      status = 'RELEASED'
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      await move('DISPUTED')
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      await move('RELEASED')
+      expect(screen.queryByTestId('dispute-note')).toBeNull()
+      await reopenEmpty()
+    })
+
+    it('the provider disputes while the customer types: the form closes and stays closed', async () => {
+      mount(unknown())
+      await typeAndSend(false)
+      await move('DISPUTED')
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      await move('RELEASED')
+      expect(screen.queryByTestId('dispute-note')).toBeNull()
+    })
+
+    it('a refresh that leaves the order in the same phase keeps the form and its text', async () => {
+      mount(unknown())
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.change(await screen.findByTestId('dispute-note'), { target: { value: 'writing' } })
+      await move('FIAT_PAID')
+      expect(screen.getByTestId('dispute-note')).toHaveValue('writing')
+    })
   })
 })

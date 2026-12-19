@@ -4,7 +4,7 @@ import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
 import { isTooManyAttempts, TOO_MANY_ATTEMPTS, type DisputeReason, type Flow } from '@lolipay/api-client'
 import { submitErrorText } from '@/lib/submit-text'
-import { OutcomeUnknown } from '@/hooks/useSignOrderTx'
+import { NetworkRefused, OutcomeUnknown, TRY_AGAIN_LATER } from '@/hooks/useSignOrderTx'
 import { useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
 
 const NOTE_MAX_LEN = 500
@@ -49,8 +49,8 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUncon
 
   const keepRef = React.useRef(false)
   React.useEffect(() => {
-    keepRef.current = isUnconfirmed
-  }, [isUnconfirmed])
+    keepRef.current = error instanceof OutcomeUnknown || error instanceof NetworkRefused || error?.message === TRY_AGAIN_LATER
+  }, [error])
 
   React.useEffect(() => {
     if (open && !keepRef.current) {
@@ -99,6 +99,11 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUncon
     if (!reason) return
     try {
       await submit({ orderId, reason, note: trimmedNote, file })
+      setReason(null)
+      setNote('')
+      setFile(null)
+      setFileError(null)
+      reset()
       onSubmitted()
     } catch (e) {
       if (e instanceof OutcomeUnknown) onUnconfirmed?.()
