@@ -828,6 +828,23 @@ describe('IndexerService.applyEvent', () => {
       expect(write[0].data.settledAt).toEqual(new Date('2020-01-02T03:04:05.000Z'));
     });
 
+    it.each([['null chain read', null], ['stale chain answer with settledAt 0', { status: 'DISPUTED', settledAt: 0 }]])(
+      'a pre-settlement verdict with a %s is dated by its ledger close time, in the past, and notifies (F1)',
+      async (_l, chain) => {
+        const { svc, prisma, notifications } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(chain) } });
+        await svc.applyEvent({
+          topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
+          value: nativeToScVal({ released: true, post_settle: false }),
+          contractId: 'CXXX',
+          ...at(830, 0, 0),
+          ledgerClosedAt: '2020-01-02T03:04:05.000Z',
+        });
+        const write = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.resolution === 'released');
+        expect(write[0].data.settledAt).toEqual(new Date('2020-01-02T03:04:05.000Z'));
+        expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'RELEASED');
+      },
+    );
+
     it('a fiat_paid event for an order a raise already moved to DISPUTED writes nothing (H1)', async () => {
       const { svc, prisma } = make('DISPUTED');
       expect(await svc.applyEvent({ topic: [TOPIC_FIAT_PAID, TOPIC_TRADE_ID], value: VALUE_EMPTY, contractId: 'CXXX', ...at(820, 0, 0) })).toBe(0);
@@ -846,7 +863,7 @@ describe('IndexerService.applyEvent', () => {
       expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
     });
 
-    it('a raise and its verdict in one ledger both apply (PIN 7)', async () => {
+    it('a raise and its pre-settlement verdict in one ledger both apply', async () => {
       const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
       expect(await svc.applyEvent(raised(at(700, 1, 0)))).toBe(1);
       await svc.applyEvent({
