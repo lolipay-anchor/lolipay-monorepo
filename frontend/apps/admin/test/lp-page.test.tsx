@@ -289,12 +289,13 @@ describe('LPs page', () => {
     expect(vi.mocked(apiClient.getLps).mock.calls.length).toBe(listReadsBefore)
   })
 
-  it('tags the provider own switch as Switched on and a recent check-in as Here now, each only when true', async () => {
-    vi.mocked(apiClient.getLps).mockResolvedValueOnce([
-      { ...MOCK_LP, id: 'lp-1', online: true, hereNow: false },
-      { ...MOCK_LP, id: 'lp-2', online: false, hereNow: true },
-      { ...MOCK_LP, id: 'lp-3', online: false, hereNow: false },
-    ])
+  it.each([
+    [true, false],
+    [false, true],
+    [true, true],
+    [false, false],
+  ])('with the switch %s and a recent check-in %s, each tag shows only when its own fact is true', async (online, hereNow) => {
+    vi.mocked(apiClient.getLps).mockResolvedValueOnce([{ ...MOCK_LP, online, hereNow }])
 
     render(
       <TestProviders kit={fakeKit}>
@@ -302,14 +303,12 @@ describe('LPs page', () => {
       </TestProviders>,
     )
 
-    await waitFor(() => expect(screen.getAllByText('Switched on')).toHaveLength(1))
-    expect(screen.getAllByText('Here now')).toHaveLength(2)
-    expect(screen.getByText('Switched on').getAttribute('title')).toBe(
-      'The provider\u2019s own switch. It does not say whether the app is open.',
-    )
-    expect(screen.getAllByText('Here now')[1].getAttribute('title')).toBe(
-      'The provider\u2019s app checked in within the last 2 minutes.',
-    )
+    await waitFor(() => expect(screen.getByText('lp@example.com')).toBeTruthy())
+    const SWITCH = 'The provider\u2019s own switch. It does not say whether the app is open.'
+    const HERE = 'The provider\u2019s app checked in within the last 2 minutes.'
+    expect(screen.queryByTitle(SWITCH) !== null).toBe(online)
+    expect(screen.queryByTitle(HERE) !== null).toBe(hereNow)
+    expect(screen.queryByText('Switched on') !== null).toBe(online)
     expect(screen.queryByText(/^Online/)).toBeNull()
   })
 
@@ -348,7 +347,7 @@ describe('LPs page', () => {
       { ...MOCK_LP, id: 'lp-1', status: 'APPROVED' as const, online: true, hereNow: true },
       { ...MOCK_LP, id: 'lp-2', status: 'APPROVED' as const, online: true, hereNow: false },
       { ...MOCK_LP, id: 'lp-3', status: 'PENDING' as const, online: false, hereNow: true },
-      { ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: false },
+      { ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: true, hereNow: false },
     ]
 
     const SUSPENDED_LPS = [{ ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: false }]
