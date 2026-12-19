@@ -1,4 +1,5 @@
 import { Controller, HttpCode, Logger, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { AppConfigService } from '../config/app-config.service';
 import { DIDIT_FRESHNESS_SECS, verifyDiditDelivery } from './didit-signature';
 import { readDiditDecision } from './didit-decision';
@@ -18,6 +19,7 @@ export class DiditWebhookController {
     private refusals: DiditRefusalsService,
   ) {}
 
+  @SkipThrottle()
   @Post('didit')
   @HttpCode(200)
   async receive(@Req() req: any): Promise<void> {
