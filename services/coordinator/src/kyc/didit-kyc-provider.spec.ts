@@ -190,6 +190,43 @@ describe('opening a verification a customer can actually complete', () => {
   });
 });
 
+describe('a provider that cannot be reached is a refusal the operator hears about', () => {
+  const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+
+  it.each([
+    ['a refused connection', () => new Error('connect ECONNREFUSED 127.0.0.1:443')],
+    ['a name that does not resolve', () => new Error('getaddrinfo ENOTFOUND verification.didit.me')],
+    ['a timeout', timeout],
+  ])('ends in the plain 503 and counts a provider failure for %s', async (_n, make) => {
+    const { p, fetcher, refusals } = provider({ status: 201, body: created });
+    fetcher.mockRejectedValueOnce(make());
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(refusals.state().providerFailures).toBe(1);
+    expect(refusals.state().providerReason).toBe('identity verification could not reach the provider');
+  });
+
+  it('does the same when the answer arrives but its body cannot be read', async () => {
+    const { p, fetcher, refusals } = provider({ status: 201, body: created });
+    fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } });
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    expect(refusals.state().providerFailures).toBe(1);
+    expect(refusals.state().providerReason).toBe('identity verification could not read the provider answer');
+  });
+
+  it('gives the budget slot back after an unreachable provider', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
+    fetcher.mockRejectedValueOnce(timeout());
+    await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    await expect(p.start(REF, fields)).resolves.toBeDefined();
+  });
+
+  it('does not swallow a programming error made before the request leaves', async () => {
+    const { p, refusals } = provider({ status: 201, body: created });
+    await expect(p.start(REF, {} as any)).rejects.toThrow(TypeError);
+    expect(refusals.state().providerFailures).toBe(0);
+  });
+});
+
 describe('a budget slot is held while the money is being spent', () => {
   it('gives the slot back when the provider refuses, so an outage does not eat the day', async () => {
     const { p, fetcher } = provider({ status: 502, body: { detail: 'nope' } }, {

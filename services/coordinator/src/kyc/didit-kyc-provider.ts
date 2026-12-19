@@ -137,7 +137,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
   private async open(customerRef: string, fields: Record<string, string>): Promise<KycDecision> {
     const apiKey = this.cfg.diditApiKey;
     const workflowId = this.cfg.diditWorkflowId;
-    const res = await this.fetcher(DIDIT_SESSION_URL, {
+    const init = {
       method: 'POST',
       headers: { 'x-api-key': apiKey, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -150,14 +150,25 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       }),
       redirect: 'error',
       signal: AbortSignal.timeout(DIDIT_TIMEOUT_MS),
-    });
+    };
+    let res: any;
+    try {
+      res = await this.fetcher(DIDIT_SESSION_URL, init);
+    } catch {
+      this.refuse('identity verification could not reach the provider');
+    }
 
     if (!res.ok) {
       await res.text?.().catch(() => undefined);
       this.refuse('identity verification could not be started');
     }
 
-    const session = await res.json();
+    let session: any;
+    try {
+      session = await res.json();
+    } catch {
+      this.refuse('identity verification could not read the provider answer');
+    }
     if (!session?.session_id || !session?.url) {
       this.refuse('identity verification returned no session');
     }
