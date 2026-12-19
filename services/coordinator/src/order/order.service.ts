@@ -523,7 +523,7 @@ export class OrderService {
 
     if (role === 'lp' && currentOrder.disputeBy === 'user') {
       throw new ConflictException(
-        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on the Assignments page of the provider app.',
+        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on this order in the provider app.',
       );
     }
 
