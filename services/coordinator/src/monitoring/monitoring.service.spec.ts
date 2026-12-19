@@ -607,6 +607,10 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     await svc.checkAndAlert();
     const alert = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_budget_exhausted');
     expect(alert).toBeDefined();
+    expect(alert.text).toBe(
+      '1 customers were turned away because this anchor has already opened 200 verifications in the last day, which is its whole budget. ' +
+        'This is the ceiling this anchor was configured with.',
+    );
     expect(alert.urgency).toBe('urgent');
   });
 });
