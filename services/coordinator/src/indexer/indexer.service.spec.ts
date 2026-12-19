@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common';
 import { nativeToScVal } from '@stellar/stellar-sdk';
 import { IndexerService } from './indexer.service';
+import { withDefaultPosition } from './indexer-test-kit';
+import { eventPosOf } from './event-position';
 
 const TOPIC_TRADE_CREATED = 'AAAADwAAAA10cmFkZV9jcmVhdGVkAAAA';
 const TOPIC_FIAT_PAID = 'AAAADwAAAAlmaWF0X3BhaWQAAAA=';
@@ -18,6 +20,9 @@ const eventLedger = () => {
     }),
   };
 };
+
+const nonSeedWrites = (prisma: any) =>
+  prisma.order.updateMany.mock.calls.filter((c: any) => c[0].data.eventPos === undefined);
 
 const TOPIC_RESOLVED = nativeToScVal('resolved', { type: 'symbol' });
 const TOPIC_DISPUTED = nativeToScVal('disputed', { type: 'symbol' });
@@ -79,12 +84,19 @@ describe('IndexerService.applyEvent', () => {
       disputeDeadline: 10_800n,
       ...opts.orderOverrides,
     };
+    let eventPos = BigInt(opts.orderOverrides?.eventPos ?? 0);
     const prisma = {
       indexedEvent: eventLedger(),
       order: {
         findUnique: jest.fn().mockResolvedValue(order),
         update: jest.fn().mockResolvedValue(order),
-        updateMany: jest.fn().mockResolvedValue({ count: opts.updateManyCount ?? 1 }),
+        updateMany: jest.fn(async ({ where, data }: any) => {
+          const lt = where?.eventPos?.lt;
+          if (lt !== undefined && !(eventPos < lt)) return { count: 0 };
+          const count = opts.updateManyCount ?? 1;
+          if (count > 0 && data?.eventPos !== undefined) eventPos = data.eventPos;
+          return { count };
+        }),
       },
       adminAudit: { create: jest.fn().mockResolvedValue(undefined) },
     } as any;
@@ -98,8 +110,9 @@ describe('IndexerService.applyEvent', () => {
     } as any;
     const userReputation = { recordDisputeLost: jest.fn().mockResolvedValue(undefined) } as any;
     return {
-      svc: new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any,
+      svc: withDefaultPosition(new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any),
       order,
+      eventPos: () => eventPos,
       prisma,
       notifications,
       stellar,
@@ -412,7 +425,7 @@ describe('IndexerService.applyEvent', () => {
       txHash: 'a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5d6e7f801',
     });
     expect(advanced).toBe(0);
-    expect(prisma.order.updateMany).toHaveBeenLastCalledWith({
+    expect(prisma.order.updateMany).toHaveBeenCalledWith({
       where: { id: 'ord-1', status: 'RELEASED', settlementTxHash: null },
       data: { settlementTxHash: 'a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5d6e7f801' },
     });
@@ -436,7 +449,7 @@ describe('IndexerService.applyEvent', () => {
       contractId: 'CXXX',
       txHash: 'not-a-hash',
     });
-    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(nonSeedWrites(prisma)).toEqual([]);
   });
 
   it('does not touch or re-notify a RELEASED row that already carries a hash', async () => {
@@ -453,7 +466,7 @@ describe('IndexerService.applyEvent', () => {
       contractId: 'CXXX',
       txHash: 'd4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5d6e7f801a1b2c3',
     });
-    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(nonSeedWrites(prisma)).toEqual([]);
     expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
   });
 
@@ -561,6 +574,85 @@ describe('IndexerService.applyEvent', () => {
     expect(prisma.order.updateMany).toHaveBeenCalledWith({
       where: { id: 'ord-1', status: { in: expect.arrayContaining(['MATCHED']) } },
       data: { status: 'FUNDED' },
+    });
+  });
+
+  describe('IndexerService.applyEvent — a settling event seeds the order position (ADR 0045 §2, step 3)', () => {
+    const TOPIC_EARLY = nativeToScVal('early_released', { type: 'symbol' });
+    const at = (ledger: number, transactionIndex = 0, operationIndex = 0) => ({ ledger, transactionIndex, operationIndex });
+    const settle = (topic: any, position: any, extra: Record<string, any> = {}) => ({
+      topic: [topic, tradeIdTopic(TRADE_ID_A)],
+      value: VALUE_EMPTY,
+      contractId: 'CXXX',
+      ...position,
+      ...extra,
+    });
+    const seedWrites = (prisma: any) =>
+      prisma.order.updateMany.mock.calls.filter((c: any) => c[0].where.eventPos !== undefined && c[0].data.status === undefined);
+
+    it.each([
+      ['released', TOPIC_RELEASED],
+      ['early_released', TOPIC_EARLY],
+      ['refunded', TOPIC_REFUNDED],
+    ])('a %s event records its position on the order, monotone and with no status in the write', async (_n, topic) => {
+      const { svc, prisma, eventPos } = make('FIAT_PAID', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      await svc.applyEvent(settle(topic, at(500, 3, 1)));
+      const pos = eventPosOf({ ledger: 500, transactionIndex: 3, operationIndex: 1 });
+      expect(eventPos()).toBe(pos);
+      expect(seedWrites(prisma)).toEqual([[{ where: { id: 'ord-1', eventPos: { lt: pos } }, data: { eventPos: pos } }]]);
+    });
+
+    it('records the position also when the row already sits at the event\'s target and the hash is already stored', async () => {
+      const { svc, eventPos } = make('RELEASED', { orderOverrides: { settlementTxHash: 'ab'.repeat(32) } });
+      expect(await svc.applyEvent(settle(TOPIC_RELEASED, at(500), { txHash: 'ab'.repeat(32) }))).toBe(0);
+      expect(eventPos()).toBe(eventPosOf(at(500)));
+    });
+
+    it('records the position when the row was settled by a page load before the event was indexed', async () => {
+      const { svc, eventPos } = make('REFUNDED', { orderOverrides: { settlementTxHash: null } });
+      await svc.applyEvent(settle(TOPIC_REFUNDED, at(700, 1, 0)));
+      expect(eventPos()).toBe(eventPosOf(at(700, 1, 0)));
+    });
+
+    it('never moves the position back when an older settling event is delivered after a newer one', async () => {
+      const { svc, eventPos } = make('RELEASED', { orderOverrides: { eventPos: eventPosOf(at(900)) } });
+      await svc.applyEvent(settle(TOPIC_RELEASED, at(800)));
+      expect(eventPos()).toBe(eventPosOf(at(900)));
+    });
+
+    it('refuses a settling event with no usable position instead of settling the order unordered', async () => {
+      const { svc, prisma } = make('FIAT_PAID');
+      await expect(svc.applyEvent(settle(TOPIC_RELEASED, { ledger: 5, transactionIndex: undefined, operationIndex: 0 }))).rejects.toThrow(/position/);
+      expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('a pre-settlement verdict records its position too, because it is a settlement', async () => {
+      const { svc, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      await svc.applyEvent({
+        id: 'verdict-1',
+        topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
+        value: nativeToScVal({ released: true, post_settle: false }),
+        contractId: 'CXXX',
+        ...at(600, 2, 0),
+      });
+      expect(eventPos()).toBe(eventPosOf(at(600, 2, 0)));
+    });
+
+    it('a refund and its verdict from one operation both land, because the verdict write is not guarded by the position', async () => {
+      const { svc, prisma, eventPos } = make('DISPUTED', { stellarOverrides: { getTradeStatus: jest.fn().mockResolvedValue(null) } });
+      const same = at(600, 2, 0);
+      await svc.applyEvent(settle(TOPIC_REFUNDED, same));
+      await svc.applyEvent({
+        id: 'verdict-2',
+        topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
+        value: nativeToScVal({ released: false, post_settle: false }),
+        contractId: 'CXXX',
+        ...same,
+      });
+      const verdict = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.resolution === 'refunded');
+      expect(verdict).toBeDefined();
+      expect(verdict[0].where.eventPos).toBeUndefined();
+      expect(eventPos()).toBe(eventPosOf(same));
     });
   });
 });
@@ -1300,7 +1392,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
       contractId: 'CXXX',
     });
     expect(advanced).toBe(1);
-    expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
+    expect(nonSeedWrites(prisma)).toHaveLength(1);
     expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'REFUNDED');
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('recordDisputeLost failed'));
     warnSpy.mockRestore();
@@ -1512,7 +1604,7 @@ describe('IndexerService.applyEvent — disputed metadata reconciliation (INERT-
     const stellar = { getTradeStatus: jest.fn(), getTradeStatusStrict: jest.fn() } as any;
     const userReputation = { recordDisputeLost: jest.fn().mockResolvedValue(undefined) } as any;
     return {
-      svc: new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any,
+      svc: withDefaultPosition(new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any),
       prisma,
       notifications,
       stellar,
@@ -1753,7 +1845,7 @@ describe('IndexerService.applyEvent — disputed/resolved split-replay window (s
         .mockResolvedValue({ status: 'RELEASED' }),
     } as any;
     const userReputation = { recordDisputeLost: jest.fn().mockResolvedValue(undefined) } as any;
-    const svc = new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any;
+    const svc = withDefaultPosition(new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any);
 
     const advancedDisputed = await svc.applyEvent({
       topic: [TOPIC_DISPUTED, tradeIdTopic(TRADE_ID_A)],
@@ -2003,7 +2095,7 @@ function makeBase(
   } as any;
   const userReputation = { recordDisputeLost: jest.fn().mockResolvedValue(undefined) } as any;
   return {
-    svc: new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any,
+    svc: withDefaultPosition(new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any),
     prisma,
     notifications,
     stellar,

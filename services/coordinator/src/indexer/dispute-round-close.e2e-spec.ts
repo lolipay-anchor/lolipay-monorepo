@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { PRICE_ADAPTER } from '../rate/rate.module';
 import { IndexerService } from './indexer.service';
+import { eventPosOf } from './event-position';
 import { OrderService } from '../order/order.service';
 import { NotificationService } from '../notification/notification.service';
 
@@ -144,6 +145,9 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
     topic: [nativeToScVal('resolved', { type: 'symbol' }), nativeToScVal(Buffer.from(tradeId, 'hex'))],
     value: nativeToScVal({ released: true, post_settle: false }),
     contractId: escrow,
+    ledger: 1000,
+    transactionIndex: 1,
+    operationIndex: 0,
   });
 
   const postSettleVerdictFor = (tradeId: string, released: boolean) => ({
@@ -476,5 +480,25 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
       expect(row).toMatchObject({ status: 'DISPUTED', disputeBy: null, disputeNote: null });
     });
+  });
+  it('a settling event sets eventPos, also when the order page already settled the row at its target (ADR 0045 RED 16)', async () => {
+    const order = await seedDisputedOrder();
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: new Date(), settlementTxHash: 'cd'.repeat(32) },
+    });
+    const at = { ledger: 2000, transactionIndex: 4, operationIndex: 0 };
+    const released = {
+      id: `rel-${order.tradeId.slice(0, 16)}`,
+      topic: [nativeToScVal('released', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
+      value: nativeToScVal(null),
+      contractId: escrow,
+      txHash: 'cd'.repeat(32),
+      ...at,
+    };
+
+    expect(await indexer.applyEvent(released)).toBe(0);
+
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).eventPos).toBe(eventPosOf(at));
   });
 });

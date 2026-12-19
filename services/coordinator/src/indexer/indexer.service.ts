@@ -12,6 +12,7 @@ import { userLostDispute, providerLostDispute } from '../reputation/dispute-outc
 import { UserReputationService } from '../reputation/user-reputation.service';
 import { recordAudit } from '../admin/admin-audit';
 import { Prisma } from '../generated/prisma/client';
+import { eventPosOf } from './event-position';
 
 export function attributeDisputer(
   by: string,
@@ -44,6 +45,18 @@ const STATUS_BEFORE: Record<string, string[]> = {
 
 export const LOOKBACK_LEDGERS = 17280;
 export const LEDGER_SECONDS = 5;
+
+type EscrowEvent = {
+  id?: string;
+  topic: any[];
+  value: any;
+  contractId?: any;
+  txHash?: string;
+  ledgerClosedAt?: string;
+  ledger?: number;
+  transactionIndex?: number;
+  operationIndex?: number;
+};
 
 function settlementHashOf(ev: { txHash?: string }): string | undefined {
   const h = ev.txHash;
@@ -133,7 +146,7 @@ export class IndexerService {
     return Math.max(1, latest.sequence - LOOKBACK_LEDGERS);
   }
 
-  private async applyEvent(ev: { id?: string; topic: any[]; value: any; contractId?: any; txHash?: string; ledgerClosedAt?: string }): Promise<number> {
+  private async applyEvent(ev: EscrowEvent): Promise<number> {
     if (!ev.topic || ev.topic.length < 2) return 0;
     const toScVal = (t: any) =>
       typeof t === 'string' ? xdr.ScVal.fromXdr(t, 'base64') : t;
@@ -187,8 +200,28 @@ export class IndexerService {
     if (name === 'disputed') return this.applyDisputedEvent(ev, order, toScVal);
 
     const target = EVENT_STATUS[name];
-    const hash = settlementHashOf(ev);
     const settling = target === 'RELEASED' || target === 'REFUNDED';
+    const pos = settling ? eventPosOf(ev) : null;
+    const advanced = await this.applyStatusEvent(ev, order, evContractId, target, settling);
+    if (pos !== null) await this.seedPosition(order.id, pos);
+    return advanced;
+  }
+
+  private async seedPosition(orderId: string, pos: bigint): Promise<void> {
+    await this.prisma.order.updateMany({
+      where: { id: orderId, eventPos: { lt: pos } },
+      data: { eventPos: pos },
+    });
+  }
+
+  private async applyStatusEvent(
+    ev: EscrowEvent,
+    order: any,
+    evContractId: string,
+    target: string,
+    settling: boolean,
+  ): Promise<number> {
+    const hash = settlementHashOf(ev);
 
     if (settling && hash && order.status === target && !order.settlementTxHash) {
       return this.backfillSettlementHash(order, target, hash);
@@ -341,7 +374,7 @@ export class IndexerService {
   }
 
   private async applyResolvedEvent(
-    ev: { id?: string; value: any; contractId?: any; txHash?: string },
+    ev: EscrowEvent,
     order: { id: string; tradeId: string; status: string; userAddress: string; flow: string },
     toScVal: (t: any) => any,
   ): Promise<number> {
@@ -364,6 +397,7 @@ export class IndexerService {
     const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
 
     if (val.post_settle !== true) {
+      const pos = eventPosOf(ev);
       let onChain;
       try {
         onChain = await this.stellar.getTradeStatus(contractId, order.tradeId);
@@ -392,6 +426,7 @@ export class IndexerService {
           data: { status: target as any, settledStatus: target as any, settledAt, resolution, ...latched, ...(hash ? { settlementTxHash: hash } : {}) },
         });
         if (written.count > 0) await this.closeDisputeRound(tx, order.id, contractId);
+        await tx.order.updateMany({ where: { id: order.id, eventPos: { lt: pos } }, data: { eventPos: pos } });
         return { replay: false, written: written.count };
       });
       if (res.replay) {
