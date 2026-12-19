@@ -97,8 +97,9 @@ export class AdminController {
     ]);
 
     const current = this.admin.currentEscrowId();
+    const viewer = req.user.role === 'admin' ? 'admin' : undefined;
     return orders.map((o) => ({
-      ...serializeOrderBase(o, config),
+      ...serializeOrderBase(o, config, viewer),
       contract_id: o.contractId ?? null,
       current_escrow_contract_id: current,
     }));

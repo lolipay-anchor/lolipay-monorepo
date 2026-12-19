@@ -60,3 +60,46 @@ describe('serializeOrderBase — settled_status', () => {
     expect(serializeOrderBase({ ...order, settledStatus: null }).settled_status).toBeNull();
   });
 });
+
+describe('an unsigned filing is hidden from the other party', () => {
+  const filed = {
+    ...order,
+    status: 'FIAT_PAID',
+    disputeBy: 'user',
+    disputeReason: 'WRONG_AMOUNT',
+    disputeNote: 'unsigned words',
+    disputeEvidenceUrl: 'evidence/o1-user.jpg',
+    disputeAt: new Date(),
+  };
+  const hidden = ['dispute_by', 'dispute_reason', 'dispute_note', 'dispute_evidence_url'];
+
+  it('hides the four fields from the other side, and when no viewer is given', () => {
+    for (const viewer of ['lp', undefined] as const) {
+      const json = serializeOrderBase(filed, null, viewer);
+      for (const k of hidden) expect(json[k]).toBeNull();
+    }
+  });
+
+  it('shows them to the author and to an admin', () => {
+    for (const viewer of ['user', 'admin'] as const) {
+      const json = serializeOrderBase(filed, null, viewer);
+      expect(json.dispute_note).toBe('unsigned words');
+      expect(json.dispute_evidence_url).toBe('evidence/o1-user.jpg');
+      expect(json.dispute_by).toBe('user');
+    }
+  });
+
+  it('shows them to both sides once the dispute is on chain', () => {
+    const json = serializeOrderBase({ ...filed, status: 'DISPUTED' }, null, 'lp');
+    expect(json.dispute_note).toBe('unsigned words');
+  });
+
+  it('hides a draft left behind on a settled order from the other side', () => {
+    const json = serializeOrderBase({ ...filed, status: 'RELEASED' }, null, 'lp');
+    expect(json.dispute_note).toBeNull();
+  });
+
+  it('keeps the filing time visible', () => {
+    expect(serializeOrderBase(filed, null, 'lp').dispute_at).not.toBeNull();
+  });
+});

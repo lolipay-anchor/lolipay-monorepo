@@ -56,7 +56,12 @@ describe('the contract ids the console is given', () => {
       ],
     })
       .overrideGuard(require('@nestjs/passport').AuthGuard('jwt'))
-      .useValue({ canActivate: () => true })
+      .useValue({
+        canActivate: (ctx: any) => {
+          ctx.switchToHttp().getRequest().user = { address: 'GADMIN', role: 'admin' };
+          return true;
+        },
+      })
       .overrideGuard(require('../auth/roles.guard').RolesGuard)
       .useValue({ canActivate: () => true })
       .compile();

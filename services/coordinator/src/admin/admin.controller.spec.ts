@@ -227,6 +227,38 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
     expect(order.dispute_at).toBe('2026-07-01T02:00:00.000Z');
   });
 
+  it('GET /admin/orders → the admin sees a filing that is not yet signed on chain', async () => {
+    mockAdminService.listOrders.mockResolvedValue([
+      {
+        id: 'order-1',
+        tradeId: 't'.repeat(64),
+        userAddress: 'GUSER',
+        lpWallet: 'GLP',
+        flow: 'TOP_UP',
+        rail: 'BANK',
+        usdcAmount: 100_000_000n,
+        fiatAmount: 1_600_000n,
+        fiatCurrency: 'IDR',
+        rateSnapshot: '16000',
+        platformFeeBps: 30,
+        lpFeeBps: 120,
+        status: 'FIAT_PAID',
+        payDeadline: BigInt(1000),
+        confirmDeadline: BigInt(2000),
+        disputeDeadline: BigInt(3000),
+        expiresAt: new Date('2026-07-01T00:00:00.000Z'),
+        createdAt: new Date('2026-07-01T00:00:00.000Z'),
+        disputeBy: 'user',
+        disputeReason: 'USDC_NOT_RELEASED',
+        disputeNote: 'unsigned words',
+        disputeEvidenceUrl: 'evidence/x.jpg',
+      },
+    ]);
+    const res = await request(app.getHttpServer()).get('/admin/orders').set('Authorization', `Bearer admin`).expect(200);
+    expect(res.body[0].dispute_note).toBe('unsigned words');
+    expect(res.body[0].dispute_evidence_url).toBe('evidence/x.jpg');
+  });
+
   it('GET /admin/orders → post_settle_dispute_until is an ISO deadline for a RELEASED order within the window, not yet disputed', async () => {
     const settledAt = new Date(Date.now() - 60_000);
     mockAdminService.config.mockResolvedValue({ postSettleDisputeWindowSecs: 3600 });
