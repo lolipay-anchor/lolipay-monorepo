@@ -103,7 +103,7 @@ it('warns and blocks Recover when the typed amount exceeds what remains after a 
   await settle()
   expect(amt()).toBe('30000000')
   expect(screen.getByTestId('slash-over').textContent).toBe(
-    "The amount is more than is left to recover on this trade. Type 10000000 or less. That is 1 USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than that, Recover is refused and no USDC moves.",
+    "The amount is more than is left to recover on this trade. Type 10000000 or less. That is 1 USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than the amount you type, Recover is refused and no USDC moves.",
   )
   expect(submitBtn().disabled).toBe(true)
 })
@@ -123,4 +123,21 @@ it('says nothing is left when the trade is already recovered in full', async () 
   type('10000000')
   expect(screen.getByTestId('slash-over').textContent).toBe('This trade has already been recovered in full. There is nothing left to take.')
   expect(submitBtn().disabled).toBe(true)
+})
+
+it('gives no warning and keeps Recover enabled for 9000000 when 10000000 is left', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('40000000'))
+  render(wrap(B))
+  await settle()
+  type('9000000')
+  expect(screen.queryByTestId('slash-over')).toBeNull()
+  expect(submitBtn().disabled).toBe(false)
+})
+
+it('keeps the leading zeros of the fraction: 10000001 reads 1.0000001', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue({ ...st(), remaining: '10000001' })
+  render(wrap(B))
+  await settle()
+  type('20000000')
+  expect(screen.getByTestId('slash-over').textContent).toContain('That is 1.0000001 USDC,')
 })
