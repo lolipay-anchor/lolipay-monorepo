@@ -7,6 +7,9 @@ import { HeartbeatThrottlerGuard } from './heartbeat-throttler.guard';
 import { JwtService } from '@nestjs/jwt';
 import { AppConfigService } from '../config/app-config.service';
 import { jwtSignOptions } from '../auth/jwt-options';
+import { Reflector } from '@nestjs/core';
+import { ThrottlerStorageService } from '@nestjs/throttler';
+import { RATE_LIMIT_POLICY } from '../app.module';
 
 describe('the throttle guard asks the real database who is a party of an order', () => {
   let app: INestApplication;
@@ -20,7 +23,9 @@ describe('the throttle guard asks the real database who is a party of an order',
   beforeAll(async () => {
     app = await bootAuthApp();
     prisma = app.get(PrismaService);
-    guard = app.get(HeartbeatThrottlerGuard, { strict: false });
+    guard = new HeartbeatThrottlerGuard(RATE_LIMIT_POLICY as any, new ThrottlerStorageService(), new Reflector());
+    guard.cfg = app.get(AppConfigService);
+    guard.prisma = prisma;
     const person = await prisma.person.create({ data: {} });
     const lpPerson = await prisma.person.create({ data: {} });
     const lp = await prisma.lp.create({
