@@ -40,7 +40,7 @@ const INDEXER_LAG_ALERT_SECONDS = 120;
 const DISPUTE_URGENT_ADVICE =
   'Ask the resolver first: can they decide? Ask any side that was not asked. ' +
   'Sign nothing against a side before it answers or its answer time ends. ' +
-  'Then the contract admin signs only if the resolver cannot decide, has not replied for 12 hours, or has let the signing time in the e-mail thread pass. ' +
+  'Then the contract admin signs only if the resolver cannot decide, or the signing time in the e-mail thread has passed. ' +
   'If the thread has none, add it now. ' +
   'Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.';
 

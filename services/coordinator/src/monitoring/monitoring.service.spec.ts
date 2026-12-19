@@ -222,7 +222,7 @@ describe('open_dispute urgency', () => {
     expect(texts).toHaveLength(3);
     expect(texts.filter((t: string) => t.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
     expect(texts[0]).toContain(
-      'Ask the resolver first: can they decide? Ask any side that was not asked. Sign nothing against a side before it answers or its answer time ends. Then the contract admin signs only if the resolver cannot decide, has not replied for 12 hours, or has let the signing time in the e-mail thread pass. If the thread has none, add it now. Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.',
+      'Ask the resolver first: can they decide? Ask any side that was not asked. Sign nothing against a side before it answers or its answer time ends. Then the contract admin signs only if the resolver cannot decide, or the signing time in the e-mail thread has passed. If the thread has none, add it now. Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.',
     );
     for (const t of texts) expect(t).toContain('nobody has resolved it');
   });
