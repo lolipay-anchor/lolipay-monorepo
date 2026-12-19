@@ -15,12 +15,11 @@ import { requireLp } from './order.params';
 import {
   sniffFileType,
   newProofKey,
-  deterministicKey,
   EXT_CONTENT_TYPE,
   UploadedFileLike,
 } from './upload.util';
 import { UploadProofDto } from './dto/upload-proof.dto';
-import { canDispute, evidenceKeyFor } from './dispute.util';
+import { canDispute, canSeeFiling, evidenceUploadKey } from './dispute.util';
 import { serializeOrderBase } from './order.serialize';
 
 @Injectable()
@@ -121,7 +120,7 @@ export class OrderProofService {
     if (previousProofUrl) await this.storage.removeObject(previousProofUrl);
 
     const updated = await this.prisma.order.findUnique({ where: { id: orderId } });
-    return serializeOrderBase(updated!);
+    return serializeOrderBase(updated!, undefined, 'lp');
   }
 
   async getProofFile(
@@ -164,6 +163,11 @@ export class OrderProofService {
 
     if (!order.disputeEvidenceUrl) throw new NotFoundException('no dispute evidence uploaded for this order');
 
+    const viewer = isAdmin ? 'admin' : isUser ? 'user' : 'lp';
+    if (!canSeeFiling(order, viewer)) {
+      throw new NotFoundException('no dispute evidence uploaded for this order');
+    }
+
     const ext = order.disputeEvidenceUrl.split('.').pop() ?? '';
     const contentType = EXT_CONTENT_TYPE[ext] ?? 'application/octet-stream';
     return { key: order.disputeEvidenceUrl, contentType, ext };
@@ -192,10 +196,13 @@ export class OrderProofService {
     }
 
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
-    const relativePath = await this.sniffAndStoreDeterministic(
-      file,
-      evidenceKeyFor(orderId, role, currentOrder.disputeClosedAt ?? null),
-    );
+    const sniffed = this.sniffOrThrow(file);
+    const relativePath = evidenceUploadKey(orderId, role, currentOrder.disputeClosedAt ?? null, sniffed.ext);
+    try {
+      await this.storage.putObject(relativePath, file!.buffer, sniffed.mime);
+    } catch {
+      throw new ServiceUnavailableException('could not store the uploaded file, retry');
+    }
     return { evidence_url: relativePath };
   }
 
@@ -211,25 +218,6 @@ export class OrderProofService {
       throw new ServiceUnavailableException('could not store the uploaded file, retry');
     }
     return key;
-  }
-
-  private async sniffAndStoreDeterministic(
-    file: UploadedFileLike | undefined,
-    key: string,
-  ): Promise<string> {
-    const sniffed = this.sniffOrThrow(file);
-    const objectKey = deterministicKey('evidence', key, sniffed.ext);
-    try {
-      await this.storage.putObject(objectKey, file!.buffer, sniffed.mime);
-    } catch {
-      throw new ServiceUnavailableException('could not store the uploaded file, retry');
-    }
-    await Promise.all(
-      Object.keys(EXT_CONTENT_TYPE)
-        .filter((ext) => ext !== sniffed.ext)
-        .map((ext) => this.storage.removeObject(deterministicKey('evidence', key, ext))),
-    );
-    return objectKey;
   }
 
   private sniffOrThrow(file: UploadedFileLike | undefined): { mime: string; ext: string } {

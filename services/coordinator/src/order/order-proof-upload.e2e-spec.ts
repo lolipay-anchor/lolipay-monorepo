@@ -427,7 +427,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
       .attach('file', JPG, { filename: 'evidence.jpg', contentType: 'image/jpeg' })
       .expect(200);
 
-    expect(res.body.evidence_url).toBe(`evidence/${orderId}-lp.jpg`);
+    expect(res.body.evidence_url).toMatch(new RegExp(`^evidence/${orderId}-lp-[0-9a-f-]{36}\\.jpg$`));
 
     const after = await request(app.getHttpServer())
       .get(`/orders/${orderId}`)
@@ -462,10 +462,10 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
       .set('Authorization', `Bearer ${userJwt}`)
       .attach('file', JPG, { filename: 'evidence.jpg', contentType: 'image/jpeg' })
       .expect(200);
-    expect(res.body.evidence_url).toBe(`evidence/${orderId}-user.jpg`);
+    expect(res.body.evidence_url).toMatch(new RegExp(`^evidence/${orderId}-user-[0-9a-f-]{36}\\.jpg$`));
   });
 
-  it('POST /orders/:id/dispute-evidence — reupload by the same party overwrites the same path (no growth), user/lp stay separate', async () => {
+  it('POST /orders/:id/dispute-evidence — reupload by the same party lands under a new name and leaves the first file, user/lp stay separate', async () => {
     const orderId = await createFundedWithdrawOrder();
     stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
       onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FIAT_PAID') as any);
@@ -485,17 +485,18 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
       .attach('file', JPG, { filename: 'evidence2.jpg', contentType: 'image/jpeg' })
       .expect(200);
 
-    expect(first.body.evidence_url).toBe(`evidence/${orderId}-user.jpg`);
-    expect(second.body.evidence_url).toBe(first.body.evidence_url);
+    expect(first.body.evidence_url).toMatch(new RegExp(`^evidence/${orderId}-user-[0-9a-f-]{36}\\.jpg$`));
+    expect(second.body.evidence_url).not.toBe(first.body.evidence_url);
 
     const lpRes = await request(app.getHttpServer())
       .post(`/orders/${orderId}/dispute-evidence`)
       .set('Authorization', `Bearer ${lpJwt}`)
       .attach('file', JPG, { filename: 'lp-evidence.jpg', contentType: 'image/jpeg' })
       .expect(200);
-    expect(lpRes.body.evidence_url).toBe(`evidence/${orderId}-lp.jpg`);
+    expect(lpRes.body.evidence_url).toMatch(new RegExp(`^evidence/${orderId}-lp-[0-9a-f-]{36}\\.jpg$`));
 
-    await expect(storage.statObject(`evidence/${orderId}-user.jpg`)).resolves.toBe(true);
-    await expect(storage.statObject(`evidence/${orderId}-lp.jpg`)).resolves.toBe(true);
+    await expect(storage.statObject(first.body.evidence_url)).resolves.toBe(true);
+    await expect(storage.statObject(second.body.evidence_url)).resolves.toBe(true);
+    await expect(storage.statObject(lpRes.body.evidence_url)).resolves.toBe(true);
   });
 });

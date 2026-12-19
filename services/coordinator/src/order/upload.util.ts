@@ -68,7 +68,3 @@ export const EXT_CONTENT_TYPE: Readonly<Record<string, string>> = {
 export function newProofKey(kind: 'proofs' | 'evidence', ext: string): string {
   return `${kind}/${randomUUID()}.${ext}`;
 }
-
-export function deterministicKey(kind: 'proofs' | 'evidence', key: string, ext: string): string {
-  return `${kind}/${key}.${ext}`;
-}

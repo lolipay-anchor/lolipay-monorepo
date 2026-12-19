@@ -1,3 +1,5 @@
+import { randomUUID } from 'crypto';
+
 export function postSettleDeadlineMs(
   order: { settledAt: Date | null; postSettleDeadline?: bigint | null },
   config: { postSettleDisputeWindowSecs: number },
@@ -41,16 +43,43 @@ export function evidenceKeyFor(orderId: string, role: 'user' | 'lp', closedAt: D
   return closedAt ? `${orderId}-${role}-${closedAt.getTime()}` : `${orderId}-${role}`;
 }
 
+export function evidenceUploadKey(
+  orderId: string,
+  role: 'user' | 'lp',
+  closedAt: Date | null,
+  ext: string,
+): string {
+  return `evidence/${evidenceKeyFor(orderId, role, closedAt)}-${randomUUID()}.${ext}`;
+}
+
+const GENERATED_ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
 export function isOwnEvidencePath(
   evidenceUrl: string,
   orderId: string,
   role: 'user' | 'lp',
   closedAt: Date | null,
 ): boolean {
-  const prefix = `evidence/${evidenceKeyFor(orderId, role, closedAt)}.`;
-  if (!evidenceUrl.startsWith(prefix)) return false;
-  const ext = evidenceUrl.slice(prefix.length);
-  return EVIDENCE_EXTENSIONS.includes(ext);
+  const base = evidenceKeyFor(orderId, role, closedAt);
+  const exts = EVIDENCE_EXTENSIONS.join('|');
+  const own = new RegExp(`^evidence/${escapeRegExp(base)}(-${GENERATED_ID})?\\.(${exts})$`);
+  return own.test(evidenceUrl);
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function isUnsignedFiling(order: { disputeBy?: string | null; status: string }): boolean {
+  return order.disputeBy != null && order.status !== 'DISPUTED';
+}
+
+export function canSeeFiling(
+  order: { disputeBy?: string | null; status: string },
+  viewer: 'user' | 'lp' | 'admin' | undefined,
+): boolean {
+  if (!isUnsignedFiling(order)) return true;
+  return viewer === 'admin' || (viewer !== undefined && viewer === order.disputeBy);
 }
 
 export function postSettleDisputeDeadline(

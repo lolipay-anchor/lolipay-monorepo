@@ -381,6 +381,35 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       expect(result.contentType).toBe('application/octet-stream');
       expect(result.ext).toBe('bin');
     });
+    describe('while the filing is not yet signed on chain', () => {
+      const FILED = { disputeBy: 'user', disputeAt: new Date(), disputeEvidenceUrl: 'evidence/order-1-user-0b9f3c1e-6a47-4c0e-9d52-1f2a3b4c5d6e.jpg' };
+
+      it('the other party gets 404 for the file', async () => {
+        const { proofs } = makeSvc({ ...FILED, status: 'FIAT_PAID' });
+        await expect(proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).rejects.toBeInstanceOf(NotFoundException);
+      });
+
+      it('the other party gets 404 for a draft left after the order settled', async () => {
+        const { proofs } = makeSvc({ ...FILED, disputeBy: 'lp', status: 'RELEASED' });
+        await expect(proofs.getDisputeEvidenceFile('order-1', USER_ADDR)).rejects.toBeInstanceOf(NotFoundException);
+      });
+
+      it('the author and the admin still get the file', async () => {
+        const { proofs } = makeSvc({ ...FILED, status: 'FIAT_PAID' });
+        expect((await proofs.getDisputeEvidenceFile('order-1', USER_ADDR)).key).toBe(FILED.disputeEvidenceUrl);
+        expect((await proofs.getDisputeEvidenceFile('order-1', ADMIN_ADDR)).key).toBe(FILED.disputeEvidenceUrl);
+      });
+
+      it('once the dispute is on chain the other party gets the file', async () => {
+        const { proofs } = makeSvc({ ...FILED, status: 'DISPUTED' });
+        expect((await proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).key).toBe(FILED.disputeEvidenceUrl);
+      });
+
+      it('a file stored under the old name is still read', async () => {
+        const { proofs } = makeSvc({ disputeBy: 'user', status: 'DISPUTED', disputeEvidenceUrl: 'evidence/order-1-user.jpg' });
+        expect((await proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).key).toBe('evidence/order-1-user.jpg');
+      });
+    });
   });
 
   describe('uploadDisputeEvidence', () => {
@@ -402,7 +431,7 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
     it('FIAT_PAID: the user may upload evidence, order is left untouched', async () => {
       const { svc, tx, proofs, prisma } = makeSvc({ status: 'FIAT_PAID' });
       const result = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
-      expect(result.evidence_url).toBe('evidence/order-1-user.jpg');
+      expect(result.evidence_url).toMatch(/^evidence\/order-1-user-[0-9a-f-]{36}\.jpg$/);
       expect(prisma.order.update).not.toHaveBeenCalled();
       expect(prisma.order.updateMany).not.toHaveBeenCalled();
     });
@@ -410,48 +439,59 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
     it('FIAT_PAID: the LP may also upload evidence', async () => {
       const { svc, tx, proofs } = makeSvc({ status: 'FIAT_PAID' });
       const result = await proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile());
-      expect(result.evidence_url).toBe('evidence/order-1-lp.jpg');
+      expect(result.evidence_url).toMatch(/^evidence\/order-1-lp-[0-9a-f-]{36}\.jpg$/);
     });
 
-    it('reupload by the SAME party overwrites the same deterministic key — no growth in the bucket', async () => {
-      const { svc, tx, proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+    const OWN = /^evidence\/order-1-user-[0-9a-f-]{36}\.jpg$/;
 
-      const first = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
-      const second = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
-
-      expect(first.evidence_url).toBe('evidence/order-1-user.jpg');
-      expect(second.evidence_url).toBe('evidence/order-1-user.jpg');
-
-      expect(storage.keysWithPrefix('evidence/order-1-user.')).toEqual(['evidence/order-1-user.jpg']);
+    it('FIAT_PAID: the name of an upload is its own, never the party key alone', async () => {
+      const { proofs } = makeSvc({ status: 'FIAT_PAID' });
+      const result = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
+      expect(result.evidence_url).toMatch(OWN);
     });
 
-    it('reupload by the SAME party with a DIFFERENT file type removes the stale-extension object — no growth', async () => {
-      const { svc, tx, proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
-
+    it('a second upload by the SAME party leaves the first file where it was, with its bytes', async () => {
+      const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
       const first = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
-      expect(first.evidence_url).toBe('evidence/order-1-user.jpg');
-
       const second = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, {
         buffer: PNG,
         mimetype: 'image/png',
         size: PNG.length,
       });
-      expect(second.evidence_url).toBe('evidence/order-1-user.png');
+      expect(second.evidence_url).not.toBe(first.evidence_url);
+      expect(storage.has(first.evidence_url)).toBe(true);
+      expect(storage.has(second.evidence_url)).toBe(true);
+      expect(storage.keysWithPrefix('evidence/order-1-user-')).toHaveLength(2);
+    });
 
-      expect(storage.keysWithPrefix('evidence/order-1-user.')).toEqual(['evidence/order-1-user.png']);
+    it('two uploads at the same moment land under two names', async () => {
+      const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+      const [a, b] = await Promise.all([
+        proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile()),
+        proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile()),
+      ]);
+      expect(a.evidence_url).not.toBe(b.evidence_url);
+      expect(storage.keysWithPrefix('evidence/order-1-user-')).toHaveLength(2);
+    });
+
+    it('an upload after the dispute is judged does not touch the file the filing points to', async () => {
+      const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+      const filed = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
+      const later = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
+      expect(storage.has(filed.evidence_url)).toBe(true);
+      expect(later.evidence_url).not.toBe(filed.evidence_url);
     });
 
     it('evidence uploaded by the user and by the LP are separate objects — neither overwrites the other', async () => {
-      const { svc, tx, proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+      const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
 
       const userResult = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
       const lpResult = await proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile());
 
-      expect(userResult.evidence_url).toBe('evidence/order-1-user.jpg');
-      expect(lpResult.evidence_url).toBe('evidence/order-1-lp.jpg');
-
-      expect(storage.has('evidence/order-1-user.jpg')).toBe(true);
-      expect(storage.has('evidence/order-1-lp.jpg')).toBe(true);
+      expect(userResult.evidence_url).toMatch(OWN);
+      expect(lpResult.evidence_url).toMatch(/^evidence\/order-1-lp-/);
+      expect(storage.has(userResult.evidence_url)).toBe(true);
+      expect(storage.has(lpResult.evidence_url)).toBe(true);
     });
 
     it('RELEASED within the post-settle window → allowed', async () => {
@@ -490,9 +530,9 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
 
       const result = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
 
-      expect(result.evidence_url).toBe('evidence/order-1-user-1700000000000.jpg');
+      expect(result.evidence_url).toMatch(/^evidence\/order-1-user-1700000000000-[0-9a-f-]{36}\.jpg$/);
       expect(storage.has('evidence/order-1-user.jpg')).toBe(true);
-      expect(storage.has('evidence/order-1-user-1700000000000.jpg')).toBe(true);
+      expect(storage.has(result.evidence_url)).toBe(true);
     });
   });
 

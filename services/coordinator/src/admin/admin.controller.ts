@@ -85,7 +85,7 @@ export class AdminController {
       this.admin.config(),
     ]);
 
-    return orders.map((o) => serializeOrderBase(o, config));
+    return orders.map((o) => serializeOrderBase(o, config, 'admin'));
   }
 
   @Get('orders/:id/risk')
