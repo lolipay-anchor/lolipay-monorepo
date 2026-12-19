@@ -43,7 +43,7 @@ export class AppConfigService {
   get diditWebhookSecret(): string { return this.c.get<string>('DIDIT_WEBHOOK_SECRET') ?? ''; }
   get diditApiKey(): string { return this.c.get<string>('DIDIT_API_KEY') ?? ''; }
   get diditWorkflowId(): string { return this.c.get<string>('DIDIT_WORKFLOW_ID') ?? ''; }
-  get diditEnvironment(): string { return this.c.get<string>('DIDIT_ENVIRONMENT') ?? 'live'; }
+  get diditEnvironment(): string { return this.c.get<string>('DIDIT_ENVIRONMENT') ?? ''; }
   get diditDailySessionBudget(): number {
     const raw = (this.c.get<string>('DIDIT_DAILY_SESSION_BUDGET') ?? '').trim();
     if (raw === '') return 200;
