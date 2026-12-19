@@ -303,12 +303,12 @@ export default async function AnchorPage() {
         <H3>What to build instead: open the interactive page and poll the record.</H3>
         <P>
           {
-            "That signature happens in the interactive page's own browser context, so the page needs a wallet there that answers an injected request and response protocol over window.postMessage. It posts messages carrying source: 'FREIGHTER_EXTERNAL_MSG_REQUEST' and listens for source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE' from the same window, asking for a connection, then an address, then a signature. Any wallet that answers that protocol can answer both of a withdrawal's signing requests. Between them sit the provider's rupiah transfer and the provider's own on-chain call marking it sent, and your wallet drives neither: a withdrawal whose provider never sends sits at pending_anchor, and no second signature is asked for. Two further things stay yours. The protocol is Freighter's, and its SUBMIT_TRANSACTION message asks your wallet to sign, not to send - it answers with signedTransaction, and the interactive page broadcasts it, so a wallet that reads the name literally and submits will put the same transaction on the network twice. And the approval prompt is yours: a wallet that answers a signing request without asking the person, and without checking which origin asked, is a signer that any page can drive. A withdrawal asks for two signatures on it, not one: the first locks the USDC in escrow, the second releases it once the rupiah has arrived."
+            "That signature happens in the interactive page's own browser context, so the page needs a wallet there that answers an injected request and response protocol over window.postMessage. It posts messages carrying source: 'FREIGHTER_EXTERNAL_MSG_REQUEST' and listens for source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE' from the same window, asking for a connection, then an address, then the network details, then a signature. The network details request is REQUEST_NETWORK_DETAILS, and the page reads networkDetails.networkPassphrase from the reply. The address must be the withdrawal's own account. The passphrase must equal the one the transaction was built for, which is the testnet one, Test SDF Network ; September 2015. If the reply to SUBMIT_TRANSACTION names a signerAddress, it must be the same account. If the address is missing or is not that account, or if the passphrase is missing or different, the page stops before it asks for a signature, so nothing is signed. If signerAddress names another account, the wallet has already signed, but the page does not send that signature to the network. A withdrawal makes two of these signing requests. Between them sit the provider's rupiah transfer and the provider's own on-chain call marking it sent, and your wallet drives neither: a withdrawal whose provider never sends sits at pending_anchor, and no second signature is asked for. Two further things stay yours. The protocol is Freighter's, and its SUBMIT_TRANSACTION message asks your wallet to sign, not to send - it answers with signedTransaction, and the interactive page broadcasts it, so a wallet that reads the name literally and submits will put the same transaction on the network twice. And the approval prompt is yours: a wallet that answers a signing request without asking the person, and without checking which origin asked, is a signer that any page can drive. A withdrawal asks for two signatures on it, not one: the first locks the USDC in escrow, the second releases it once the rupiah has arrived."
           }
         </P>
         <P>
           {
-            'The consequence to design around: if your wallet opens SEP-24 interactive URLs in an embedded webview with no injected provider, a withdrawal cannot finish there. The page says so in words rather than failing silently - it tells the person to open the link in a browser where their wallet is installed. A deposit asks your wallet for no signature at all - the interactive page never puts a signing request in front of a depositor. What it does ask for comes earlier and applies to both directions: identity is settled before any amount is entered or any escrow exists, and the screen that hands the person to our verification partner is a link marked to open in a new window. If your webview does not open one, an unverified depositor stops at that screen and no order is created - so test that link in whatever context you open interactive URLs in. What a deposit waits on after that is described under pending_user_transfer_start and pending_anchor below.'
+            'The consequence to design around: if your wallet opens SEP-24 interactive URLs in an embedded webview with no injected provider, a withdrawal cannot finish there. The page says so in words rather than failing silently - when it cannot reach a wallet for the first signature it tells the person to install the Varial browser extension, formerly called Freighter, and add the account of the withdrawal to it, or to turn Varial on, and then to reload the page. A deposit asks your wallet for no signature at all - the interactive page never puts a signing request in front of a depositor. What it does ask for comes earlier and applies to both directions: identity is settled before any amount is entered or any escrow exists, and the screen that hands the person to our verification partner is a link marked to open in a new window. If your webview does not open one, an unverified depositor stops at that screen and no order is created - so test that link in whatever context you open interactive URLs in. What a deposit waits on after that is described under pending_user_transfer_start and pending_anchor below.'
           }
         </P>
         <P>
@@ -361,8 +361,8 @@ export default async function AnchorPage() {
         <P>SEP-12 lives at KYC_SERVER and every route needs a SEP-10 token.</P>
         <Points
           items={[
-            'GET /customer returns what this anchor holds and what it still needs. It is where your wallet reads identity state; the SEP-24 transaction record also carries kyc_verified.',
-            'PUT /customer accepts the fields it names and answers 202. The account and memo you send must match the ones your token speaks for, or it is refused.',
+            'GET /customer returns what this anchor holds and what it still needs. It is where your wallet reads identity state; the SEP-24 transaction record also carries kyc_verified. On testnet, kyc_verified can be true after a test identity check, which does not confirm a real document.',
+            'PUT /customer accepts the text fields that GET /customer names, as JSON, a URL-encoded form or multipart, and answers 202. It takes no files: a request that carries one is refused, because the person shows their document to the identity provider. You can leave out account and memo, because your token already names the customer. If you send account, send the G address, also when your token is for an M address. Send memo only when your token carries a separate memo, and send the same one. Anything else is refused. If you send an id, send the one this anchor returned for this customer. The id of another customer answers 404.',
             'DELETE /customer/:account removes the verification this anchor holds for that person and clears the contact detail stored with it. One thing it does not remove: a refusal. The anchor keeps the fact that an identity was refused and clears its details.',
           ]}
         />
@@ -375,6 +375,11 @@ export default async function AnchorPage() {
 
       <Band>
         <H2>The transaction record</H2>
+        <P>
+          {
+            'This anchor does not send callback or on_change_callback. A wallet learns of a change by polling GET /sep24/transaction.'
+          }
+        </P>
         <FieldList
           id="deposit-statuses"
           caption="Deposit, and the statuses this anchor reports"
@@ -403,7 +408,7 @@ export default async function AnchorPage() {
             {
               term: 'refunded',
               detail:
-                'The trade closed without completing, and no USDC was sent to the person. It does not tell you whether the person sent the rupiah: the escrow can return to the provider either because the rupiah never arrived or because the provider did not confirm one that did. Render message. It covers the transfer receipt and does not end there: it goes on to name a page the person can sign in to with the same wallet, and what to look for there. A wallet that shows only the receipt clause drops that. lolipay emits no refunds object and no amount_refunded, so there is no refund figure here to show anyone.',
+                'The trade closed without completing, and no USDC was sent to the person. It does not tell you whether the person sent the rupiah: the escrow can return to the provider either because the rupiah never arrived or because the provider did not confirm one that did. Render message. It covers the transfer receipt and does not end there: it goes on to name a page the person can sign in to with the same wallet, and what to look for there. A wallet that shows only the receipt clause drops that. lolipay emits no refunds object on a deposit, because the escrow returns to the provider and not to the person, so there is no refund figure here to show anyone. stellar_transaction_id is null here, because no transfer completed the deposit. amount_out and fee_details still show the amounts that were agreed, although the escrow sent no USDC to the person and took no fee.',
             },
             {
               term: 'expired',
@@ -425,12 +430,12 @@ export default async function AnchorPage() {
             {
               term: 'pending_anchor',
               detail:
-                'The anchor is working: the USDC is locked and the provider has been asked to send the rupiah. Nothing is being asked of the person.',
+                'The anchor is working: the USDC is locked and the provider has been asked to send the rupiah. Nothing is being asked of the person. A withdrawal in dispute has the same status, so this status alone does not mean the provider is paying.',
             },
             {
               term: 'pending_user',
               detail:
-                'The person has something to sign or confirm in the interactive page. message says which of the two signatures is being asked for, and user_action_required_by carries the deadline where there is one. To send the person back, open more_info_url in the browser they started in. While their session there lasts and their identity check still stands, it returns them to the interactive page on pending_user, and on pending_anchor while the order is being prepared or the provider is paying. Otherwise it shows a public status page with nothing to sign.',
+                'The person has something to sign or confirm in the interactive page. message says which of the two signatures is being asked for, and user_action_required_by carries the deadline where there is one. To send the person back, open more_info_url in the browser they started in. While their session there lasts and their identity check still stands, it returns them to the interactive page on pending_user, and on pending_anchor while the provider is paying. Otherwise it shows a public status page with nothing to sign.',
             },
             {
               term: 'completed',
@@ -440,7 +445,7 @@ export default async function AnchorPage() {
             {
               term: 'refunded',
               detail:
-                'The trade closed without completing, and the locked USDC returned to the person. completed_at is when it returned. stellar_transaction_id is still the transaction that locked the USDC, not the return, and it is null when this anchor has no record of that lock. The page at more_info_url shows the return once this anchor has recorded it. lolipay emits no refunds object and no amount_refunded.',
+                'The trade closed without completing, and the locked USDC returned to the person. completed_at is when it returned. stellar_transaction_id is still the transaction that locked the USDC, not the return, and it is null when this anchor has no record of that lock. Once this anchor has recorded the return, refunds.payments carries it with id_type stellar, amount_refunded equals amount_in, the refund fees are zero, amount_out is 0, and the page at more_info_url shows the return. If this anchor has no record of the return transaction, no refunds object is sent, amount_out is still the rupiah amount, and that page shows no transaction for the return.',
             },
             {
               term: 'expired',
@@ -456,6 +461,11 @@ export default async function AnchorPage() {
         </P>
         <P>
           {
+            'pending_anchor also covers an open dispute, in both directions. A dispute can be opened after a trade has closed, so completed and refunded can go back to pending_anchor. A wallet that stopped reading the record at completed or refunded must read it again to see this. When that dispute is decided, the earlier status comes back. Until then completed_at and refunds are not sent, a deposit carries no stellar_transaction_id, and the amount_out of a refunded withdrawal is the rupiah amount again. The record does not say that a dispute is open.'
+          }
+        </P>
+        <P>
+          {
             "The same point in a trade does not map to the same status in both directions, which is why these are two tables and not one. The person's role reverses: on a withdrawal the person locks the USDC and the provider sends the rupiah, and on a deposit it is the other way round. So a point where a deposit reports pending_anchor can report pending_user on a withdrawal, and a point where a withdrawal reports pending_anchor can report pending_user_transfer_start on a deposit. Branch on kind before you branch on status."
           }
         </P>
@@ -466,7 +476,7 @@ export default async function AnchorPage() {
         </P>
         <P>
           {
-            "Three more things about the record. fee_details carries total and asset; amount_fee is deprecated in SEP-24 and this anchor does not emit it, so read amount_in, amount_out and fee_details, which are the three figures the person is agreeing to. completed_at appears on completed and on refunded. What stellar_transaction_id names depends on kind. On a deposit it appears on those same two statuses and names the transaction that settled the escrow, which on refunded is the return to the provider. On a withdrawal it names the transaction that locked the USDC, and it is present from the moment this anchor has recorded that lock, whatever the status. Either field can be absent or null, so read them defensively rather than assuming a hash is there. Asset identifiers use the SEP-38 Asset Identification Format, because SEP-24 requires it: stellar:USDC:issuer on the USDC side and iso4217:currency on the rupiah side. lolipay does not serve SEP-38's quote endpoints."
+            "Three more things about the record. fee_details carries total and asset; the top-level amount_fee is deprecated in SEP-24 and this anchor does not emit it (refunds.amount_fee, on a refunded withdrawal, is a different field), so read amount_in, amount_out and fee_details, which are the three figures the person is agreeing to. completed_at appears on completed and on refunded. What stellar_transaction_id names depends on kind. On a deposit it appears on completed and names the transaction that settled the escrow. On a refunded deposit it is null, because no transfer completed the deposit. On a withdrawal it names the transaction that locked the USDC, and it is present from the moment this anchor has recorded that lock, whatever the status. Either field can be absent or null, so read them defensively rather than assuming a hash is there. Asset identifiers use the SEP-38 Asset Identification Format, because SEP-24 requires it: stellar:USDC:issuer on the USDC side and iso4217:currency on the rupiah side. lolipay does not serve SEP-38's quote endpoints."
           }
         </P>
       </Band>

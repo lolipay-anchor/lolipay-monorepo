@@ -1,0 +1,143 @@
+import * as React from 'react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import { it, expect, vi, beforeEach } from 'vitest'
+import { TestProviders, fakeKit } from './helpers'
+
+vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
+vi.mock('@lolipay/api-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@lolipay/api-client')>()),
+  getSlashTx: vi.fn(),
+  getSlashState: vi.fn(),
+}))
+
+import * as api from '@lolipay/api-client'
+import { SlashAction } from '@/app/orders/page'
+import type { Order } from '@lolipay/api-client'
+
+type SlashState = Awaited<ReturnType<typeof api.getSlashState>>
+
+const B = {
+  id: 'o1', trade_id: 't1', user_address: 'GUSER', lp_wallet: 'GLP', rail: 'BANK', flow: 'TOP_UP',
+  usdc_amount: '50000000', fiat_amount: '82500', fiat_currency: 'IDR', rate_snapshot: '16500',
+  pay_deadline: 1, confirm_deadline: 2, dispute_deadline: 3, created_at: '2026-12-19T07:00:00Z',
+  expires_at: '2026-12-19T07:00:00Z', settled_at: '2026-12-19T08:00:00Z', settled_status: 'REFUNDED',
+  status: 'REFUNDED', resolution: 'released', dispute_at: '2026-12-19T09:00:00Z', dispute_by: null,
+} as unknown as Order
+const st = (recovered = '0', est: boolean | null = true) => ({
+  trade_amount: '50000000', recovered, remaining: String(50000000 - Number(recovered)),
+  slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: est,
+}) as unknown as SlashState
+const wrap = (o: Order, submit = vi.fn().mockResolvedValue({ status: 'PENDING' })) => (
+  <TestProviders kit={fakeKit}>
+    <SlashAction order={o} onSlashed={vi.fn()} submitFn={submit} />
+  </TestProviders>
+)
+const amt = () => (screen.getByTestId('slash-amount') as HTMLInputElement).value
+const submitBtn = () => screen.getByTestId('slash-submit') as HTMLButtonElement
+const type = (v: string) => fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: v } })
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)) })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(api.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' })
+})
+
+it('keeps a typed amount when the verdict lands', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st('0', false)).mockResolvedValue(st())
+  const r = render(wrap({ ...B, status: 'DISPUTED', dispute_by: 'user', resolution: null }))
+  await settle()
+  type('10000000')
+  r.rerender(wrap(B))
+  await settle()
+  expect(amt()).toBe('10000000')
+})
+
+it('keeps a typed amount when a second round opens', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  const r = render(wrap(B))
+  await settle()
+  type('10000000')
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
+  await settle()
+  expect(amt()).toBe('10000000')
+})
+
+it('keeps a typed amount when a slow first read returns', async () => {
+  let go: (v: SlashState) => void = () => {}
+  vi.mocked(api.getSlashState).mockReturnValue(new Promise((r) => { go = r }))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  await act(async () => { go(st()) })
+  await settle()
+  expect(amt()).toBe('10000000')
+})
+
+it('keeps a typed amount when an attempt is refused', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  vi.mocked(api.getSlashTx).mockRejectedValueOnce(new Error('Stellar RPC unavailable, retry later'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(amt()).toBe('10000000')
+})
+
+it('prefills the new remainder again after a successful submission', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('10000000'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(amt()).toBe('40000000')
+})
+
+it('warns and blocks Recover when the typed amount exceeds what remains after a reload', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('40000000'))
+  const r = render(wrap(B))
+  await settle()
+  type('30000000')
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
+  await settle()
+  expect(amt()).toBe('30000000')
+  expect(screen.getByTestId('slash-over').textContent).toBe(
+    "The amount is more than is left to recover on this trade. Type 10000000 or less. That is 1 USDC, because this field counts 1 USDC as 10000000. If the provider's stake holds less than the amount you type, Recover is refused and no USDC moves.",
+  )
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it('shows the exact USDC figure, not a rounded one, when the remainder has more than two decimals', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue({ ...st(), remaining: '12345678' })
+  render(wrap(B))
+  await settle()
+  type('20000000')
+  expect(screen.getByTestId('slash-over').textContent).toContain('Type 12345678 or less. That is 1.2345678 USDC,')
+})
+
+it('says nothing is left when the trade is already recovered in full', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('50000000'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  expect(screen.getByTestId('slash-over').textContent).toBe('This trade has already been recovered in full. There is nothing left to take.')
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it('gives no warning and keeps Recover enabled for 9000000 when 10000000 is left', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('40000000'))
+  render(wrap(B))
+  await settle()
+  type('9000000')
+  expect(screen.queryByTestId('slash-over')).toBeNull()
+  expect(submitBtn().disabled).toBe(false)
+})
+
+it('keeps the leading zeros of the fraction: 10000001 reads 1.0000001', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue({ ...st(), remaining: '10000001' })
+  render(wrap(B))
+  await settle()
+  type('20000000')
+  expect(screen.getByTestId('slash-over').textContent).toContain('That is 1.0000001 USDC,')
+})

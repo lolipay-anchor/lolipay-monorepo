@@ -4,8 +4,8 @@ const GUSER = 'GUSER5F7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
 const GLP = 'GLPAAAF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
 const GADMIN = 'GADMINF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
 
-function makeStrategy(lp: any, adminAddresses: string[] = []) {
-  const cfg = { jwtSecret: 'z'.repeat(40), jwtIssuer: 'https://lolipay.app', jwtAudience: 'lolipay-app', adminAddresses } as any;
+function makeStrategy(lp: any, adminAddresses: string[] = [], resolverAddress?: string) {
+  const cfg = { jwtSecret: 'z'.repeat(40), jwtIssuer: 'https://lolipay.app', jwtAudience: 'lolipay-app', adminAddresses, resolverAddress } as any;
   const prisma = {
     walletLink: { findUnique: jest.fn().mockResolvedValue({ status: 'ACTIVE' }) },
     lp: { findUnique: jest.fn().mockResolvedValue(lp) },
@@ -47,6 +47,15 @@ describe('JwtStrategy.validate (live role via shared resolveRole)', () => {
     await expect(strategy.validate({ sub: GLP, cls: 'session' } as any)).resolves.toEqual({
       address: GLP,
       role: 'user',
+      cls: 'session',
+    });
+  });
+
+  it('attaches role:"resolver" for the address named by RESOLVER_ADDRESS, and re-reads it on every request', async () => {
+    const { strategy } = makeStrategy({ status: 'APPROVED' }, [GADMIN], GLP);
+    await expect(strategy.validate({ sub: GLP, cls: 'session' } as any)).resolves.toEqual({
+      address: GLP,
+      role: 'resolver',
       cls: 'session',
     });
   });

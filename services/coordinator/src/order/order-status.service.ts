@@ -8,6 +8,7 @@ import { TradeOnChain } from '../stellar/stellar-read.types';
 import { verifyTradeMatchesOrder } from './trade-binding';
 import { contractIdFor } from './order.params';
 import { notYetBoundOnChain } from './trade-binding';
+import { providerStoodDown } from '../lp/lp-standing';
 
 export const REFRESH_FROM_CHAIN_STATUSES = [
   'MATCHED',
@@ -78,16 +79,29 @@ export class OrderStatusService {
     return contractIdFor(order, this.cfg);
   }
 
-  tradeBindsToOrder(onChain: TradeOnChain, order: any): boolean {
+  async tradeBindsToOrder(onChain: TradeOnChain, order: any): Promise<boolean> {
     if (!notYetBoundOnChain(order.status)) return true;
 
     const mismatches = verifyTradeMatchesOrder(onChain, order);
-    if (mismatches.length === 0) return true;
+    if (mismatches.length > 0) {
+      this.log.error(
+        `order ${order.id} (tradeId ${order.tradeId}): REFUSING to bind — the on-chain trade does not match the order. ${mismatches.join(' | ')}`,
+      );
+      return false;
+    }
 
-    this.log.error(
-      `order ${order.id} (tradeId ${order.tradeId}): REFUSING to bind — the on-chain trade does not match the order. ${mismatches.join(' | ')}`,
-    );
-    return false;
+    if (
+      order.flow === 'TOP_UP' &&
+      onChain.status === 'FUNDED' &&
+      order.lpId &&
+      (await providerStoodDown(this.prisma, order.lpId))
+    ) {
+      this.log.warn(
+        `order ${order.id} (tradeId ${order.tradeId}): NOT binding the lock — the provider has stood down since the order was assigned`,
+      );
+      return false;
+    }
+    return true;
   }
 
   async refreshOrderStatus(id: string, order: any): Promise<any> {
@@ -96,7 +110,7 @@ export class OrderStatusService {
     }
     const onChain = await this.stellar.getTradeStatus(this.contractIdFor(order), order.tradeId);
 
-    if (onChain && !this.tradeBindsToOrder(onChain, order)) return order;
+    if (onChain && !(await this.tradeBindsToOrder(onChain, order))) return order;
 
     if (onChain && isAhead(onChain.status, order.status)) {
       const written = await this.prisma.order.updateMany({

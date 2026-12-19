@@ -1410,6 +1410,25 @@ describe('AdminService.list — ADR 0054: the alert address is never served back
     expect(rows[0].reachable).toBe(true);
   });
 
+  it('13b — serves hereNow from the last check-in alone, by the limit matching uses', async () => {
+    const fresh = new Date(Date.now() - 10_000);
+    const stale = new Date(Date.now() - 600_000);
+    const prisma = {
+      lp: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'a', status: 'APPROVED', alertEmail: null, online: false, lastHeartbeatAt: fresh },
+          { id: 'b', status: 'APPROVED', alertEmail: null, online: true, lastHeartbeatAt: stale },
+          { id: 'c', status: 'APPROVED', alertEmail: null, online: true, lastHeartbeatAt: null },
+        ]),
+      },
+    } as any;
+    const svc = new AdminService(prisma, makeStellar(), makeCfg(), makeMarkets(), makeUserReputation(), {} as any, { notifyOrderStatus: jest.fn() } as any, unfundedSignerRead());
+
+    const rows = await svc.list();
+
+    expect(rows.map((r: any) => [r.id, r.hereNow])).toEqual([['a', true], ['b', false], ['c', false]]);
+  });
+
   it('14 — serves reachable: false when alertEmail is NULL, even though the fixture carries a linked Person.email — the narrowed ADR 0054 rule, not the disjunction it replaced', async () => {
     const prisma = {
       lp: {

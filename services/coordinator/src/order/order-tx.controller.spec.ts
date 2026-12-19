@@ -221,6 +221,7 @@ describe('OrderTxService.buildMarkFiatPaidTx (unit)', () => {
         ...prismaOverrides,
       },
       quote: {},
+      lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
 
       config: {
         upsert: jest.fn().mockResolvedValue({ requireProof: false }),
@@ -351,6 +352,7 @@ describe('OrderTxService.buildCreateTradeTx (unit)', () => {
         ...prismaOverrides,
       },
       quote: {},
+      lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
       config: { upsert: jest.fn() },
     } as any;
 
@@ -726,6 +728,7 @@ describe('OrderTxService.buildConfirmReleaseTx (unit)', () => {
         ...prismaOverrides,
       },
       quote: {},
+      lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
       config: { upsert: jest.fn() },
     } as any;
 

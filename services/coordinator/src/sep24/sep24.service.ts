@@ -203,7 +203,7 @@ export class Sep24Service {
         ? {
             OR: [
               { flow: 'WITHDRAW' as const, order: { lockTxHash: query.stellar_transaction_id } },
-              { flow: 'TOP_UP' as const, order: { settlementTxHash: query.stellar_transaction_id } },
+              { flow: 'TOP_UP' as const, order: { settlementTxHash: query.stellar_transaction_id, OR: [{ status: 'RELEASED' as const }, { settledStatus: 'RELEASED' as const }] } },
             ],
           }
         : query.external_transaction_id
@@ -398,7 +398,7 @@ export class Sep24Service {
       return page(
         'Your USDC is in escrow',
         [
-          `<p>The provider says they are sending <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account. This page refreshes itself.</p>`,
+          `<p>The next step is for the provider to send <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account. They have not marked it as sent yet. This page refreshes itself.</p>`,
           '<p>When they mark it sent, a button appears here. <strong>That is their claim, not proof.</strong> Check your own bank account before you press it. It asks for your second signature, which releases your USDC to them.</p>',
           '<p>Keep this window open and your device awake. If it closes, the order carries on without it.</p>',
           until
@@ -487,7 +487,7 @@ export class Sep24Service {
             `<p>If you did send that money, keep your transfer receipt. Keep ${ref ? `the reference <strong>${ref}</strong> and ` : ''}this transaction id: <strong>${txId}</strong>.</p>`,
           ]
         : [
-            '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong> The rupiah account on this deposit belongs to the provider, not to this anchor.</p>',
+            '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong> If you sent no rupiah, there is nothing to do. If you were shown an account to pay, it belongs to the provider, not to this anchor.</p>',
             `<p>If you did send the rupiah, keep your transfer receipt${ref ? `, the reference <strong>${ref}</strong> and` : ' and'} this transaction id: <strong>${txId}</strong>.</p>`,
           ];
       return page(
@@ -534,9 +534,10 @@ export class Sep24Service {
       );
     }
     const status = sep24Status(row.order as any, row.flow);
+    const [closing] = status === 'expired' ? await this.dress([row]) : [];
     return page(
       withdrawing ? 'Withdrawal status' : 'Deposit status',
-      `<p>Status: <strong>${escapeHtml(status)}</strong></p>`,
+      `<p>Status: <strong>${escapeHtml(status)}</strong></p>${closing?.message ? `<p>${escapeHtml(closing.message)}</p>` : ''}`,
       settledRefreshSecs(status),
     );
   }
@@ -730,7 +731,7 @@ export class Sep24Service {
             orderId,
             event: 'USER_CLAIMED_PAID',
             title: subject,
-            body: `Check your ${RAIL_WORDS[claimed.rail]} for ${formatFiat(claimed.fiatAmount)} ${claimed.fiatCurrency}. That is their claim, not proof. If it is there, open Assignments and press Confirm receipt & release before ${refundAtIso}. If it is not, do not press it.`,
+            body: `Check your ${RAIL_WORDS[claimed.rail]} for ${formatFiat(claimed.fiatAmount)} ${claimed.fiatCurrency}. That is their claim, not proof. If it is there, open the order in the provider app and press Confirm receipt & release before ${refundAtIso}. If it is not, do not press it.`,
           },
         ],
         skipDuplicates: true,

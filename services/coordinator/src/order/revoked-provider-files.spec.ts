@@ -19,10 +19,12 @@ function makeOrder(lpStatus: string, overrides: Record<string, unknown> = {}): a
   };
 }
 
-function build(lpStatus: string, adminAddresses: string[] = [], overrides: Record<string, unknown> = {}) {
+function build(lpStatus: string, adminAddresses: string[] = [], overrides: Record<string, unknown> = {}, refused = false) {
   const order = makeOrder(lpStatus, overrides);
   const prisma = {
     order: { findUnique: jest.fn().mockResolvedValue(order) },
+    lp: { findUnique: jest.fn().mockResolvedValue({ status: lpStatus, personId: 'person-lp' }) },
+    kycVerification: { findFirst: jest.fn().mockResolvedValue(refused ? { status: 'REJECTED' } : null) },
   } as any;
   const cfg = { escrowContractId: CONTRACT, adminAddresses } as any;
   return orderProofFor(prisma, {} as any, cfg, {} as any);
@@ -133,5 +135,27 @@ describe('a provider whose approval was withdrawn stops receiving the order file
     await expect(proofs.getProofFile('order-1', 'GSTRANGER')).rejects.toThrow(
       'not authorized to view this order’s payment proof',
     );
+  });
+});
+
+describe('a provider whose identity check was refused is held to the same rule as a suspended one', () => {
+  it('refuses the dispute evidence to an APPROVED but refused provider when no dispute is open', async () => {
+    const proofs = build('APPROVED', [], { status: 'FIAT_PAID', disputeAt: null }, true);
+
+    await expect(proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).rejects.toThrow(
+      'not authorized to view this order’s dispute evidence',
+    );
+  });
+
+  it('still serves it once a dispute is open on chain, because the provider is party to it', async () => {
+    const proofs = build('APPROVED', [], {}, true);
+
+    await expect(proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).resolves.toMatchObject({ key: 'evidence/order-1.png' });
+  });
+
+  it('serves an approved, unrefused provider with no dispute open', async () => {
+    const proofs = build('APPROVED', [], { status: 'FIAT_PAID', disputeAt: null }, false);
+
+    await expect(proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).resolves.toMatchObject({ key: 'evidence/order-1.png' });
   });
 });
