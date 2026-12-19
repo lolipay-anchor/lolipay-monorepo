@@ -295,7 +295,11 @@ export class OrderService {
           await this.assertIdentityVerified(personId, tx);
 
           const stillMatchable = await tx.lp.count({
-            where: { ...matchableLpWhere(this.cfg.kycRequireAml), id: lp.id },
+            where: {
+              ...matchableLpWhere(this.cfg.kycRequireAml),
+              id: lp.id,
+              paymentMethods: { some: { id: lp.paymentMethodId, active: true } },
+            },
           });
           if (stillMatchable === 0) {
             this.log.warn(`match refused: lp ${lp.id} stopped matching between the pick and the write`);

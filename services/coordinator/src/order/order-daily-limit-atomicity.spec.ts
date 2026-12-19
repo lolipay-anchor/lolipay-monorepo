@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { OrderService } from './order.service';
 import { LP_CAPACITY_LOCK_NAMESPACE } from './lp-exposure';
+import { providerIdentity } from '../matching/matching.service';
 import { orderStatusFor, orderTxFor, verifiedCustomerStub } from './test-helpers';
 import {
   LP_CAPACITY_LOST_SENTENCE,
@@ -50,6 +51,8 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     limitBase?: bigint;
     quoteConsumeCount?: number;
     providerStillMatchable?: boolean;
+    kycRequireAml?: boolean;
+    activeMethodIds?: string[];
   } = {}) {
     const quote = makeQuote(opts.quoteOverrides);
     const limitBase = opts.limitBase ?? 1_000_000_000n;
@@ -72,7 +75,14 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     const txExecuteRaw = jest.fn().mockResolvedValue(0);
 
     const txQueryRaw = jest.fn().mockResolvedValue([{ total: '0' }]);
-    const txLp = { count: jest.fn().mockResolvedValue(opts.providerStillMatchable === false ? 0 : 1) };
+    const txLp = {
+      count: jest.fn(async ({ where }: any) => {
+        if (opts.providerStillMatchable === false) return 0;
+        const wanted = where?.paymentMethods?.some?.id;
+        if (opts.activeMethodIds && wanted !== undefined) return opts.activeMethodIds.includes(wanted) ? 1 : 0;
+        return 1;
+      }),
+    };
     const tx = { quote: txQuote, order: txOrder, lp: txLp, $executeRaw: txExecuteRaw, $queryRaw: txQueryRaw,
       kycVerification: verifiedCustomerStub() };
 
@@ -109,7 +119,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     const matching = {
       pickLp: jest.fn().mockResolvedValue({ staked: 1000000000000n, id: 'lp1', stellarAddress: LP, paymentMethodId: 'pm1', details: 'BCA 123' }),
     } as any;
-    const cfg = { platformWallet: PLATFORM } as any;
+    const cfg = { platformWallet: PLATFORM, kycRequireAml: opts.kycRequireAml } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
     const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
     const storage = {} as any;
@@ -154,8 +164,8 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     );
   });
 
-  it('re-reads the picked provider inside the transaction with the shared matching rule, so a provider refused, switched offline or suspended since the pick gets no order', async () => {
-    const { svc, txLp } = makeSvc();
+  it.each([true, false])('re-reads the picked provider with the identity rule for kycRequireAml=%s, exactly', async (requireAml) => {
+    const { svc, txLp } = makeSvc({ kycRequireAml: requireAml });
     await svc.createFromQuote(USER, 'q1', 'bank details');
     expect(txLp.count).toHaveBeenCalledTimes(1);
     expect(txLp.count).toHaveBeenCalledWith({
@@ -164,9 +174,34 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
         status: 'APPROVED',
         online: true,
         lastHeartbeatAt: { gt: expect.any(Date) },
-        person: expect.any(Object),
+        person: providerIdentity(requireAml),
       }),
     });
+  });
+
+  it('re-reads the very payment method that was picked, so a provider that switched it off while keeping another on gets no order', async () => {
+    const { svc, txLp, txQuote, txOrder } = makeSvc({ activeMethodIds: ['pm2'] });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
+    expect(txLp.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: 'lp1', paymentMethods: { some: { id: 'pm1', active: true } } }),
+    });
+    expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('still opens the order when the picked payment method is the active one', async () => {
+    const { svc, txOrder } = makeSvc({ activeMethodIds: ['pm1', 'pm2'] });
+    await svc.createFromQuote(USER, 'q1', 'bank details');
+    expect(txOrder.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-reads after the provider capacity lock is taken, so a writer that waits on that lock is seen', async () => {
+    const { svc, txLp, txExecuteRaw } = makeSvc();
+    await svc.createFromQuote(USER, 'q1', 'bank details');
+    expect(txExecuteRaw).toHaveBeenCalledTimes(2);
+    expect(txLp.count.mock.invocationCallOrder[0]).toBeGreaterThan(txExecuteRaw.mock.invocationCallOrder[1]);
   });
 
   it('refuses the order, consumes no quote and writes no order when the picked provider no longer matches, and says nothing about capacity', async () => {
