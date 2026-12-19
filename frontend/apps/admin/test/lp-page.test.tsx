@@ -259,6 +259,7 @@ describe('LPs page', () => {
 
     expect(callArgs[1]).toBe('lp-1')
     expect(callArgs[2]).toBe('approve')
+    expect(callArgs[4]).toEqual({ contact: MOCK_LP.contact, liquidityProof: MOCK_LP.liquidityProof })
   })
 
   it('obeys its own 409: a decision refused because the provider moved collapses the card and reloads the list before the administrator can click again', async () => {

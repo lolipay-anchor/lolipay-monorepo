@@ -310,8 +310,16 @@ function LpList() {
   })
 
   const mutation = useMutation({
-    mutationFn: ({ id, action, note }: { id: string; action: Action; note: string }) =>
-      setLpStatus(client, id, action, note || undefined),
+    mutationFn: ({ id, action, note }: { id: string; action: Action; note: string }) => {
+      const shown = lps?.find((l) => l.id === id)
+      return setLpStatus(
+        client,
+        id,
+        action,
+        note || undefined,
+        action === 'approve' && shown ? { contact: shown.contact, liquidityProof: shown.liquidityProof } : undefined,
+      )
+    },
     onSuccess: () => {
       setPendingAction(null)
       setMutError(null)
