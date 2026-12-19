@@ -111,6 +111,16 @@ describe('ObjectStorageService', () => {
       await expect(svc.ensureBucket()).rejects.toThrow('AccessDenied');
     });
 
+    it('rethrows the failure with the configured bucket and endpoint replaced by their setting names', async () => {
+      const SEED = `S${'B'.repeat(55)}`;
+      mockBucketExists.mockRejectedValue(new Error(`Invalid bucket name: ${SEED} at ${SEED}.host AccessDenied`));
+      const svc = new ObjectStorageService(makeCfg({ minioBucket: SEED, minioEndpoint: SEED }));
+      const err = await svc.ensureBucket().catch((e: unknown) => e as Error);
+      expect((err as Error).message).not.toContain(SEED);
+      expect((err as Error).message).toContain('AccessDenied');
+      expect((err as Error).message).toContain('MINIO_BUCKET');
+    });
+
     it('never logs the configured credential value, even on failure', async () => {
       const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       mockBucketExists.mockRejectedValue(new Error('boom'));

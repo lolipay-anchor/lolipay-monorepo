@@ -8,9 +8,11 @@ export class ObjectStorageService {
   private readonly logger = new Logger(ObjectStorageService.name);
   private readonly client: Client;
   private readonly bucket: string;
+  private readonly endpoint: string;
 
   constructor(cfg: AppConfigService) {
     this.bucket = cfg.minioBucket;
+    this.endpoint = cfg.minioEndpoint;
     this.client = new Client({
       endPoint: cfg.minioEndpoint,
       port: cfg.minioPort,
@@ -31,7 +33,8 @@ export class ObjectStorageService {
       }
     } catch (err) {
       this.logger.error('MinIO bucket check/create failed');
-      throw err;
+      const named = (text: string, value: string, name: string) => (value ? text.split(value).join(name) : text);
+      throw new Error(named(named(errorMessage(err), this.bucket, 'MINIO_BUCKET'), this.endpoint, 'MINIO_ENDPOINT'));
     }
   }
 
