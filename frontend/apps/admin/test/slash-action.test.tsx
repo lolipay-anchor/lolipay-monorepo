@@ -90,6 +90,16 @@ describe('providerDefaulted — who the bond can answer for', () => {
     expect(providerDefaulted(preSettlement)).toBe(true)
   })
 
+  it.each([
+    ['an open dispute status alone', { status: 'DISPUTED', settled_status: 'REFUNDED' }],
+    ['a filer alone', { status: 'REFUNDED', dispute_by: 'user' }],
+    ['a dispute time alone', { status: 'REFUNDED', dispute_at: DISPUTED_AFTER }],
+    ['a recorded verdict alone', { status: 'REFUNDED', resolution: 'released' }],
+  ])('is true on %s when the provider holds the USDC', (_n, extra) => {
+    const o = { ...BASE, flow: 'TOP_UP', settled_at: SETTLED, ...extra } as unknown as Order
+    expect(providerDefaulted(o)).toBe(true)
+  })
+
   it('while a settled trade is being judged, follows who holds the USDC as the order reports it', () => {
     const judged = (flow: string, settled_status: string | null) =>
       ({ ...order(flow, 'DISPUTED'), settled_status }) as unknown as Order

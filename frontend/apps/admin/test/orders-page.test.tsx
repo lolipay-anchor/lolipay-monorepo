@@ -388,6 +388,7 @@ describe('Orders page', () => {
     const panel = screen.getByTestId('proof-crosscheck')
     expect(panel).toHaveTextContent('REF12345')
     expect(panel).toHaveTextContent(/mismatch/i)
+    expect(panel).toHaveTextContent('Provider payment proof')
     expect(screen.getByTestId('download-receipt')).toBeTruthy()
   })
 

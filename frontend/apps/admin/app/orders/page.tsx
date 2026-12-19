@@ -348,7 +348,7 @@ function hasOpenDisputeSignal(order: Order): boolean {
 function DisputePanel({ order }: { order: Order }) {
   const isPostSettlement = !!order.settled_at
 
-  const awaitingOnchain = order.status !== 'DISPUTED'
+  const awaitingOnchain = order.status !== 'DISPUTED' && !order.on_chain_disputed_by
 
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-1.5" data-testid="dispute-panel">
@@ -738,7 +738,7 @@ export function disputeFilerDiverges(order: Order): boolean {
 
 export function providerDefaulted(order: Order): boolean {
   if (usdcHolder(order) !== 'provider') return false
-  return order.status === 'DISPUTED' || !!order.dispute_at || !!order.dispute_by
+  return order.status === 'DISPUTED' || !!order.dispute_at || !!order.dispute_by || !!order.resolution
 }
 
 export function SlashAction({
@@ -788,7 +788,7 @@ export function SlashAction({
 
   React.useEffect(() => {
     void load()
-  }, [load])
+  }, [load, order.status, order.resolution, order.dispute_at])
 
   async function slash() {
     setBusy(true)
@@ -807,7 +807,9 @@ export function SlashAction({
     }
   }
 
-  if (state && state.established === false && order.status !== 'DISPUTED') return null
+  const decidedAgainstProvider = order.resolution === (order.flow === 'TOP_UP' ? 'released' : 'refunded')
+  const notLiable = state?.established === false && !decidedAgainstProvider
+  if (notLiable && order.status !== 'DISPUTED') return null
 
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-2">
@@ -836,7 +838,7 @@ export function SlashAction({
         <Button
           size="sm"
           loading={busy}
-          disabled={busy || amount === '' || amount === '0'}
+          disabled={busy || notLiable || amount === '' || amount === '0'}
           onClick={slash}
           data-testid="slash-submit"
           aria-label="Recover from bond"

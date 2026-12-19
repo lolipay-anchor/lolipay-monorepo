@@ -101,4 +101,18 @@ describe('each verdict button asks for the verdict its label names', () => {
     fireEvent.click(screen.getByRole('button', { name }))
     await waitFor(() => expect(apiClient.getResolveTx).toHaveBeenCalledWith(expect.anything(), 'order-1', outcome))
   })
+
+  it.each([
+    ['TOP_UP', SETTLED_AT, ['Decide for the user', 'Decide for the provider']],
+    ['WITHDRAW', SETTLED_AT, ['Decide for the user', 'Decide for the provider']],
+    ['TOP_UP', null, ['Release to user', 'Refund to provider']],
+    ['WITHDRAW', null, ['Release to provider', 'Refund to user']],
+  ])('%s settled=%s: the buttons stand in this order', async (flow, settled_at, expected) => {
+    await show({ ...DISPUTED, flow, settled_at })
+    const names = screen
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label'))
+      .filter((n) => expected.includes(n as string))
+    expect(names).toEqual(expected)
+  })
 })

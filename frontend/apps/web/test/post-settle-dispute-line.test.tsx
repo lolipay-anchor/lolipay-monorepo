@@ -151,6 +151,15 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     expect(screen.getByTestId('open-dispute')).toBeTruthy()
   })
 
+  it.each([
+    ['released top-up after a verdict for the user', { flow: 'TOP_UP', status: 'RELEASED', resolution: 'released' }],
+    ['refunded withdrawal after a verdict for the provider', { flow: 'WITHDRAW', status: 'REFUNDED', resolution: 'refunded' }],
+  ])('a %s was never decided against a provider holding the USDC, so the dispute button stays', async (_n, extra) => {
+    await show({ ...BASE, ...extra } as Order)
+    expect(screen.getByTestId('open-dispute')).toBeTruthy()
+    expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
+  })
+
   it('refunded withdrawal shows the labelled deadline', async () => {
     await show({ ...BASE, flow: 'WITHDRAW' })
     expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)

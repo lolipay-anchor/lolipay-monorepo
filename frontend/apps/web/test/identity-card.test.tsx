@@ -13,6 +13,7 @@ vi.mock('@/lib/client', () => ({ client: { request: mockRequest } }))
 
 const { IdentityCard } = await import('@/components/IdentityCard')
 const { splitProviderLink } = await import('@/lib/kyc')
+const { ApiError } = await import('@lolipay/api-client')
 
 const FIELDS = {
   first_name: { type: 'string', description: 'given name as it appears on the identity document' },
@@ -171,7 +172,7 @@ describe('the identity card is this app’s own door to verification', () => {
   it('shows the anchor’s refusal when the submission is turned down, rather than a success this app invented', async () => {
     mockRequest.mockImplementation(async (method: string) => {
       if (method === 'GET') return { status: 'NEEDS_INFO', fields: FIELDS }
-      throw new Error('this anchor has already opened 40 verifications in the last day, which is its whole budget')
+      throw new ApiError(400, 'this anchor has already opened 40 verifications in the last day, which is its whole budget')
     })
     mount()
     await screen.findByTestId('identity-form')
@@ -186,13 +187,17 @@ describe('the identity card is this app’s own door to verification', () => {
   })
 
   it.each([
-    ['PUT /customer → 502'],
-    ['Failed to fetch'],
-    ['   '],
-  ])('shows a plain sentence, not the raw error, when the submission cannot get through (%s)', async (raw) => {
+    ['a gateway error', () => new ApiError(502, 'PUT /customer → 502')],
+    ['a throttle with the library text', () => new ApiError(429, 'ThrottlerException: Too Many Requests')],
+    ['a server error with a raw body', () => new ApiError(500, 'Internal server error')],
+    ['an expired session', () => new ApiError(401, 'Unauthorized')],
+    ['a browser that could not connect', () => new TypeError('Failed to fetch')],
+    ['a Safari connection message', () => new TypeError('The network connection was lost.')],
+    ['a blank message', () => new ApiError(400, '   ')],
+  ])('shows a plain sentence, not the raw error, when the submission cannot get through (%s)', async (_n, make) => {
     mockRequest.mockImplementation(async (method: string) => {
       if (method === 'GET') return { status: 'NEEDS_INFO', fields: FIELDS }
-      throw new Error(raw)
+      throw make()
     })
     mount()
     await screen.findByTestId('identity-form')
@@ -201,6 +206,20 @@ describe('the identity card is this app’s own door to verification', () => {
     }
     fireEvent.submit(screen.getByTestId('identity-form'))
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe('Could not start the check. Try again.')
+  })
+
+  it('keeps a sentence our own server wrote while it is unavailable (503)', async () => {
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'GET') return { status: 'NEEDS_INFO', fields: FIELDS }
+      throw new ApiError(503, 'identity checks are paused for now')
+    })
+    mount()
+    await screen.findByTestId('identity-form')
+    for (const name of Object.keys(FIELDS)) {
+      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+    }
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    expect((await screen.findByTestId('identity-refusal')).textContent).toBe('identity checks are paused for now')
   })
 
   it('renders nothing at all when the anchor cannot be reached, so no status is fabricated', async () => {
@@ -262,6 +281,31 @@ describe('the identity card on testnet', () => {
     mount()
     await screen.findByTestId('identity-card')
     expect(screen.queryByTestId('identity-test-note')).toBeNull()
+  })
+
+  it.each([
+    ['NEXT_PUBLIC_STELLAR_NETWORK', 'mainnet', false],
+    ['NEXT_PUBLIC_STELLAR_NETWORK', 'testnet', true],
+  ])('%s=%s decides alone', async (name, value, shown) => {
+    vi.stubEnv(name, value)
+    vi.stubEnv('NEXT_PUBLIC_RPC_URL', shown ? 'https://rpc.example.org' : 'https://soroban-testnet.stellar.org')
+    answering({ status: 'PROCESSING', message: OPEN_AT_PROVIDER })
+    mount()
+    await screen.findByTestId('identity-card')
+    expect(screen.queryByTestId('identity-test-note') !== null).toBe(shown)
+  })
+
+  it.each([
+    ['https://soroban-testnet.stellar.org', true],
+    ['https://mainnet.sorobanrpc.com', false],
+    ['', true],
+  ])('with no network name, the RPC address %s decides (%s)', async (rpc, shown) => {
+    vi.stubEnv('NEXT_PUBLIC_STELLAR_NETWORK', '')
+    vi.stubEnv('NEXT_PUBLIC_RPC_URL', rpc)
+    answering({ status: 'PROCESSING', message: OPEN_AT_PROVIDER })
+    mount()
+    await screen.findByTestId('identity-card')
+    expect(screen.queryByTestId('identity-test-note') !== null).toBe(shown)
   })
 
   it('does not say it where there is no Didit link', async () => {

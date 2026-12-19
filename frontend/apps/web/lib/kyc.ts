@@ -1,3 +1,5 @@
+import { ApiError } from '@lolipay/api-client'
+
 export type KycFieldDescriptor = { type: string; description: string }
 
 export type CustomerRecord = {
@@ -18,9 +20,9 @@ export function splitProviderLink(message: string): [string, string | null, stri
   ]
 }
 
-const TRANSPORT = /→ \d{3}$|failed to fetch|networkerror|load failed/i
-
-export function explainIdentityRefusal(message: string): string {
-  if (message.trim() === '' || TRANSPORT.test(message)) return 'Could not start the check. Try again.'
-  return message
+export function explainIdentityRefusal(error: unknown): string {
+  const plain = 'Could not start the check. Try again.'
+  if (!(error instanceof ApiError)) return plain
+  const ours = error.status < 500 ? error.status !== 401 && error.status !== 429 : error.status === 503
+  return ours && error.message.trim() !== '' ? error.message : plain
 }

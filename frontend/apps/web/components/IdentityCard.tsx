@@ -60,7 +60,7 @@ function IdentityForm({ fields }: { fields: Record<string, KycFieldDescriptor> }
 
       {submit.isError && (
         <p role="alert" data-testid="identity-refusal" className="text-xs text-lp-danger">
-          {explainIdentityRefusal((submit.error as Error).message)}
+          {explainIdentityRefusal(submit.error)}
         </p>
       )}
 
