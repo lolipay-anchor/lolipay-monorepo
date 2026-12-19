@@ -156,7 +156,7 @@ describe('opening a verification a customer can actually complete', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(refusals.state().overBudget).toBe(1);
     expect(refusals.state().budgetReason).toBe(
-      'this anchor has already opened 2 verifications in the last day, which is its whole budget',
+      'this anchor has used 2 of its 2 starts in the last day, counting attempts whose result is unknown',
     );
     expect(refusals.state().providerFailures).toBe(0);
   });
@@ -226,6 +226,8 @@ describe('a provider that cannot be reached is a refusal the operator hears abou
   it.each([
     ['a refused connection', refused],
     ['a name that does not resolve', unresolved],
+    ['a name lookup that failed for now', () => failed('EAI_AGAIN')],
+    ['a network that cannot be reached', () => failed('ENETUNREACH')],
   ])('gives the budget slot back when the connection was never made: %s', async (_n, make) => {
     const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
     fetcher.mockRejectedValueOnce(make());

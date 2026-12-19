@@ -12,7 +12,7 @@ export const DIDIT_WORKFLOW_RETRY_MS = 60_000;
 
 type Fetcher = (url: string, init: any) => Promise<any>;
 
-const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH']);
 
 class SlotHeld extends ServiceUnavailableException {}
 
@@ -126,7 +126,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
 
     if (!this.overBudget()) this.refusals.spendResumed();
     if (this.overBudget()) {
-      const reason = `this anchor has already opened ${this.started.length} verifications in the last day, which is its whole budget`;
+      const reason = `this anchor has used ${this.started.length} of its ${this.cfg.diditDailySessionBudget} starts in the last day, counting attempts whose result is unknown`;
       this.refusals.budgetExhausted(reason);
       throw new ServiceUnavailableException(this.cfg.diditDailySessionBudget > 0 ? BUDGET_REFUSAL : PARTNER_REFUSAL);
     }
