@@ -13,6 +13,8 @@ import { BlindHeartbeat, HeartbeatKeeper } from './HeartbeatKeeper'
 import { LoginScreen } from './LoginScreen'
 import { TrustlineNotice } from './TrustlineNotice'
 import { IdentityRow } from './IdentityRow'
+import { StoodDownOrders } from './StoodDownOrders'
+import { Announce } from './Announce'
 import { useCustomer } from '@/hooks/useCustomer'
 import { identityBadge } from '@/lib/identity'
 
@@ -180,17 +182,24 @@ function NoticeScreen({
   me: LpMe
   onDisconnect: () => void
 }) {
+  const REST =
+    ' Orders that were not confirmed as locked yet are cancelled. Your other open orders are below, and you can still finish them here. Do not send rupiah for any order now. An order in a dispute is not listed. If an order is missing, or USDC left your wallet for a cancelled one, write to support@lolipay.app.'
   const notice =
-    me.status === 'SUSPENDED'
-      ? 'Your provider account is suspended. Orders are not assigned to you while it is.'
-      : 'Your provider account was revoked. It cannot be reopened from this app.'
+    (me.status === 'SUSPENDED'
+      ? 'Your provider account is suspended, so you get no new orders.'
+      : 'Your provider account was revoked and cannot be reopened from this app, so you get no new orders.') + REST
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-lp-paper px-6">
-      <div className="w-full max-w-xs flex flex-col items-center gap-6">
+    <div className="min-h-screen flex flex-col items-center bg-lp-paper px-6 py-10">
+      <div className="w-full max-w-md flex flex-col items-center gap-6">
         <h1 className="font-geist text-5xl font-bold tracking-[-0.03em] text-lp-ink">lolipay LP</h1>
 
-        <p className="text-sm text-lp-danger text-center font-semibold">{notice}</p>
+        <Announce text={notice} testId="stood-down-announce" />
+        <p data-testid="stood-down-notice" className="text-sm text-lp-danger text-center font-semibold">
+          {notice}
+        </p>
+
+        <StoodDownOrders />
 
         <p className="text-xs text-lp-muted text-center">
           Contact support if you believe this is a mistake.
@@ -215,12 +224,17 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     setHasMounted(true)
   }, [])
 
-  const { data: me, isLoading, refetch } = useQuery({
+  const { data: me, isLoading, refetch, errorUpdateCount } = useQuery({
     queryKey: ['lpMe'],
     queryFn: () => getLpMe(client),
     enabled: !!token,
     retry: false,
-    refetchInterval: (q) => (q.state.data?.status === 'PENDING' ? 20_000 : false),
+    refetchInterval: (q) =>
+      q.state.data === undefined && q.state.errorUpdateCount > 0
+        ? 30_000
+        : q.state.data && q.state.data.status !== 'APPROVED'
+          ? 20_000
+          : false,
     staleTime: 0,
   })
 
@@ -228,7 +242,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
 
   if (!token) return <LoginScreen />
 
-  if (isLoading) return null
+  if (isLoading && errorUpdateCount === 0) return null
 
   const handleDisconnect = () => {
     wallet.disconnect()
