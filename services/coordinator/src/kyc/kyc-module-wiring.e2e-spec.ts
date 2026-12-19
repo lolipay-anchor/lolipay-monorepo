@@ -20,7 +20,12 @@ async function boot(): Promise<INestApplication> {
     .useValue(unfundedSignerRead())
     .compile();
   const app = mod.createNestApplication();
-  await app.init();
+  try {
+    await app.init();
+  } catch (err) {
+    await app.close();
+    throw err;
+  }
   return app;
 }
 

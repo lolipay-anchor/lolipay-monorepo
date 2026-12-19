@@ -112,6 +112,6 @@ describe('a missing DIDIT_ENVIRONMENT does not read as live', () => {
 
   it('the public-network sentence is reached with a valid sandbox setting', async () => {
     const provider = { diditApiKey: 'k', diditWorkflowId: 'w', diditWebhookSecret: 's' };
-    await expect(bootOnPublic('sandbox', provider)).rejects.toThrow(/DIDIT_ENVIRONMENT is sandbox while the network is public/);
+    await expect(bootOnPublic('sandbox', provider)).rejects.toThrow(/DIDIT_ENVIRONMENT is not live while the network is public/);
   });
 });

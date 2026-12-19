@@ -12,7 +12,7 @@ import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 
 export function chooseKycProvider(cfg: AppConfigService, refusals: DiditRefusalsService) {
   if (cfg.diditApiKey.trim() && cfg.diditWorkflowId.trim()) {
-    new Logger('Kyc').log(`identity verification runs through the provider, environment ${cfg.diditEnvironment}`);
+    new Logger('Kyc').log(`identity verification runs through the provider, environment ${['live', 'sandbox'].includes(cfg.diditEnvironment) ? cfg.diditEnvironment : 'not recognised'}`);
     return new DiditKycProvider(cfg, refusals);
   }
   new Logger('Kyc').warn(

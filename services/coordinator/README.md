@@ -93,6 +93,9 @@ template's placeholder password `CHANGE_ME` with `lolipay`, the development
 password `docker-compose.yml` sets for its Postgres, or the database refuses the
 login. The template sets `NODE_ENV=production`, which makes the service refuse to start without `DIDIT_API_KEY` and `DIDIT_WORKFLOW_ID`; `docker-compose.yml` overrides it with `development`, so the local stub runs.
 
+`docker compose up` refuses to load the project until `.env` exists, so run the
+copy above first.
+
 ```bash
 docker compose up -d
 curl --retry 10 --retry-all-errors --retry-delay 2 http://localhost:3000/health
