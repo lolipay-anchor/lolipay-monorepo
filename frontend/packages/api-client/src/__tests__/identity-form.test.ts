@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ApiError } from '../http'
+import { ApiError, TOO_MANY_ATTEMPTS } from '../http'
 import {
   explainIdentityRefusal,
   identityFieldProps,
@@ -14,7 +14,6 @@ import {
   COUNTRY_TITLE,
   LAST_NAME_HINT,
   COUNTRY_HINT,
-  TOO_MANY_ATTEMPTS,
   initialIdentityValues,
   afterSubmitSentence,
   NEEDS_INFO_AFTER_SUBMIT,

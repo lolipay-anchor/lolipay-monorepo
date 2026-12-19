@@ -1,4 +1,4 @@
-import { ApiError } from './http'
+import { ApiError, TOO_MANY_ATTEMPTS } from './http'
 
 const PROVIDER_HOST = 'verify.didit.me'
 
@@ -26,9 +26,6 @@ export function splitProviderLink(message: string): [string, string | null, stri
     message.slice(found.index + found[0].length),
   ]
 }
-
-export const TOO_MANY_ATTEMPTS =
-  'Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.'
 
 export function isTooManyAttempts(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 429
