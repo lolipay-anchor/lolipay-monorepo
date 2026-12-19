@@ -691,8 +691,8 @@ grep -rhoE 'NEXT_PUBLIC_[A-Z_]+' apps/lp --include='*.ts' --include='*.tsx' | so
 
 No example file carries a secret. The coordinator's
 template names the public testnet USDC issuer; the fee wallet and the contract
-ids are empty: the service refuses to start without the fee wallet, and whatever
-reads a contract id fails with `Missing env …` until it is set.
+ids are empty: the service refuses to start without the fee wallet or without
+valid contract ids.
 
 ## Tests
 

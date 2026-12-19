@@ -52,9 +52,9 @@ grouped by where the refusal lives:
 | `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | `src/config/app-config.service.ts`, reached from the constructor in `src/storage/object-storage.service.ts` |
 | `SEP10_SIGNING_KEY` when it is set and is not a Stellar secret seed, `ANCHOR_HOME_DOMAIN` and `SEP10_WEB_AUTH_DOMAIN` when set and not a bare host short enough that `<host> auth` fits in 64 characters | `src/sep10/sep10.service.ts` |
 
-`STAKING_CONTRACT_ID` and `ESCROW_CONTRACT_ID` are required too, but nothing reads
-them in a way that stops boot: the service starts without them, and whatever
-reads one later fails with `Missing env …` (`src/config/app-config.service.ts`).
+`STAKING_CONTRACT_ID` and `ESCROW_CONTRACT_ID` are required too: the service
+refuses to start when either is missing or is not a Stellar contract id
+(`src/config/config-boot.service.ts`).
 
 Names that change behaviour rather than gate boot, with their defaults where one
 exists — a name below that also appears in the table can still stop boot, under
