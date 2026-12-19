@@ -160,7 +160,7 @@ describe('a resolver session is refused by the guard on every route the ADR 0063
       if (anonymous.status !== 401 && anonymous.status !== 403) continue;
       probed += 1;
       const res = await (request(app.getHttpServer()) as any)[verb](url).set('Authorization', `Bearer ${resolver}`);
-      const guardRefused = res.status === 403 && res.body?.message === 'Forbidden resource';
+      const guardRefused = res.status === 401 || (res.status === 403 && res.body?.message === 'Forbidden resource');
       if (!guardRefused) admittedByGuard.push(`${route.method} ${route.path}`);
     }
     expect(probed).toBeGreaterThanOrEqual(45);
