@@ -222,12 +222,17 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     setHasMounted(true)
   }, [])
 
-  const { data: me, isLoading, refetch } = useQuery({
+  const { data: me, isLoading, refetch, errorUpdateCount } = useQuery({
     queryKey: ['lpMe'],
     queryFn: () => getLpMe(client),
     enabled: !!token,
     retry: false,
-    refetchInterval: (q) => (q.state.data && q.state.data.status !== 'APPROVED' ? 20_000 : false),
+    refetchInterval: (q) =>
+      q.state.data === undefined && q.state.errorUpdateCount > 0
+        ? 30_000
+        : q.state.data && q.state.data.status !== 'APPROVED'
+          ? 20_000
+          : false,
     staleTime: 0,
   })
 
@@ -235,7 +240,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
 
   if (!token) return <LoginScreen />
 
-  if (isLoading) return null
+  if (isLoading && errorUpdateCount === 0) return null
 
   const handleDisconnect = () => {
     wallet.disconnect()

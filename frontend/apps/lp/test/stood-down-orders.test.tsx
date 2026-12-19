@@ -248,6 +248,39 @@ describe('a stood-down provider (suspended or revoked) finishes the orders it al
     }
   })
 
+  it('after a failed first read it asks again every thirty seconds, keeps the error screen while it reads, and opens once there is an answer', async () => {
+    vi.useFakeTimers()
+    try {
+      let answer!: (v: unknown) => void
+      vi.mocked(apiClient.getLpMe)
+        .mockRejectedValueOnce(new apiClient.ApiError(429, 'slow down'))
+        .mockReturnValueOnce(new Promise((r) => (answer = r)) as never)
+      render(
+        <TestProviders kit={fakeKit}>
+          <AppGate>
+            <div data-testid="lp-shell">LP SHELL</div>
+          </AppGate>
+        </TestProviders>,
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(screen.getByText(/Couldn't load your LP profile/)).toBeTruthy()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_100)
+      })
+      expect(vi.mocked(apiClient.getLpMe)).toHaveBeenCalledTimes(2)
+      expect(screen.getByText(/Couldn't load your LP profile/)).toBeTruthy()
+      await act(async () => {
+        answer({ ...me('SUSPENDED'), status: 'APPROVED' })
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(screen.getByTestId('lp-shell')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('still offers Disconnect', async () => {
     mount('REVOKED')
     await waitFor(() => expect(screen.getByText('Disconnect')).toBeTruthy())
