@@ -81,6 +81,10 @@ describe('the refusal page composes its sentence and never copies an internal ma
     const { mintInteractiveToken } = await import('./interactive-token');
     const html = await svc.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GABC'));
     expect(html).toContain(IDENTITY_TRY_AGAIN_SENTENCE);
+    expect(html).toContain(
+      'Your last identity check does not count at the moment. Send your details again to start a new one. ' +
+        'Enter your name the way it is on the document. Do the face check in good light, with nothing covering your face.',
+    );
     expect(html).not.toContain('screening');
   });
 

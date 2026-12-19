@@ -45,6 +45,10 @@ describe('what a person reads when an identity check ends', () => {
     const res: any = await svc({ row }).get(REF);
     expect(res.status).toBe('NEEDS_INFO');
     expect(res.message).toBe(IDENTITY_TRY_AGAIN_SENTENCE);
+    expect(res.message).toBe(
+      'Your last identity check does not count at the moment. Send your details again to start a new one. ' +
+        'Enter your name the way it is on the document. Do the face check in good light, with nothing covering your face.',
+    );
     expect(JSON.stringify(res)).not.toContain('screening');
   });
 
