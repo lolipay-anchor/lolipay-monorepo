@@ -317,9 +317,12 @@ describe('the withdrawal signing claims follow the page script', () => {
     const text = await read()
 
     expect(text).toContain('then the network details, then a signature')
+    expect(text).toContain('REQUEST_NETWORK_DETAILS')
+    expect(text).toContain('networkDetails.networkPassphrase')
+    expect(text).toContain('equal the one the transaction was built for')
     expect(text).toContain("The address must be the withdrawal's own account")
     expect(text).toContain('Test SDF Network ; September 2015')
-    expect(text).toContain('it must be the same account')
+    expect(text).toContain('names a signerAddress, it must be the same account')
     expect(text).toContain('is refused, and nothing is signed')
     expect(text).not.toContain('Any wallet that answers that protocol')
     expect(text).not.toContain('then an address, then a signature')
@@ -328,7 +331,7 @@ describe('the withdrawal signing claims follow the page script', () => {
   it('says what the page tells the person when it cannot reach the wallet', async () => {
     const text = await read()
 
-    expect(text).toContain('install the Varial browser extension, add the account of the withdrawal to it, and reload the page')
+    expect(text).toContain('install the Varial browser extension and add the account of the withdrawal to it, or to turn Varial on, and then to reload the page')
     expect(text).not.toContain('open the link in a browser where their wallet is installed')
   })
 
