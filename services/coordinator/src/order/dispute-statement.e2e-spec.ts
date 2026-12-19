@@ -510,6 +510,15 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         expect(closed[0].before).toMatchObject({ disputeLpStatement: 'provider words', disputeLpStatementFile: saved.lpFile });
       });
 
+      it('a statement sent after the page read stays when the event of that same dispute arrives', async () => {
+        const o = await pageFirst();
+        setChain(disputedChain(T1));
+        await send(lpKp, o.id, 'provider words').expect(200);
+        expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 1, T1))).toBe(1);
+        expect((await slots(o.id)).lp).toBe('provider words');
+        expect(await audits(o.id)).toHaveLength(0);
+      });
+
       it('the event of the same dispute fills the time in between: 409 with the new text, empty slot, file removed, and the next send works', async () => {
         const o = await pageFirst();
         setChain(disputedChain(T1));

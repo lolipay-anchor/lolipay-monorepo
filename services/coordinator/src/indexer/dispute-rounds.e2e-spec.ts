@@ -262,9 +262,9 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     stellar.getTradeStatus.mockResolvedValue(disputedChain(d2At));
     await status.refreshOrderStatus(o.id, await rowWithLp(o.id));
     expect((await row(o.id)).status).toBe('DISPUTED');
+    stellar.getTradeStatusStrict.mockResolvedValue({ ...disputedChain(d2At), liabilityEstablished: false, slashDeadline, postSettleDeadline: BigInt(sec(A5_RELEASED) + 3600) });
     expect(await indexer.applyEvent(settledEv(o, settled, 1, A5_RELEASED))).toBe(1);
     expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 2, A5_D1))).toBe(1);
-    stellar.getTradeStatusStrict.mockResolvedValue({ ...disputedChain(d2At), liabilityEstablished: false, slashDeadline, postSettleDeadline: BigInt(sec(A5_RELEASED) + 3600) });
     expect(await indexer.applyEvent(verdictEv(o, true, true, 3, verdictAt))).toBe(1);
     return o;
   }
@@ -456,6 +456,7 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
       expect(n.body).not.toMatch(/can still open/i);
       expect(n.body).not.toMatch(/If you disagree/);
       expect(n.body).not.toMatch(/stays as it was settled/);
+      expect(n.body).not.toMatch(/stake/);
     }
 
     expect(await indexer.applyEvent(disputedEv(o, lpKp.publicKey(), 4, A5_D2))).toBe(1);
