@@ -1069,6 +1069,7 @@ describe('the withdrawal leg verifies what the anchor recorded before it hands a
     const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
     const leg = src.slice(src.indexOf('async function withdrawToCompleted'), src.indexOf('async function depositToFunded'));
     expect(leg).toMatch(/\n  await verifyWithdrawalRecorded\(\{[\s\S]*?\n  \}\);\n  return \{ id: session\.id, hash \};/);
+    expect(leg).toMatch(/verifyWithdrawalRecorded\(\{\n    recordedLock: hash,\n    lock: funded\.hash,\n    released,\n/);
     expect(leg).toContain('`${API}/orders/${order.id}`');
   });
 
@@ -1142,5 +1143,12 @@ describe('a failed withdrawal leg ends the run instead of writing a config witho
     await expect(
       waitForSep24(async () => { throw new RefusedToSign('foreign challenge'); }, 'tx-1', 'completed', { amountIn: '1', asset: 'iso4217:IDR' }, 1000),
     ).rejects.toBeInstanceOf(RefusedToSign);
+  });
+});
+
+describe('the driver ends with a failing exit code when main rejects', () => {
+  it('sets process.exitCode to 1 in the final catch', () => {
+    const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+    expect(src).toMatch(/main\(\)\.catch\(\(err\) => \{\n    console\.error\([^\n]*\);\n    process\.exitCode = 1;\n  \}\);/);
   });
 });
