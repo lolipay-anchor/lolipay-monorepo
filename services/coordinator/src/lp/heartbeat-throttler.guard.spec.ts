@@ -13,7 +13,8 @@ import { ExecutionContext } from '@nestjs/common';
 import { AppModule, RATE_LIMIT_POLICY } from '../app.module';
 import { jwtSignOptions } from '../auth/jwt-options';
 import { LpController } from './lp.controller';
-import { HeartbeatThrottlerGuard } from './heartbeat-throttler.guard';
+import { HeartbeatThrottlerGuard, WALLET_COUNTED_ROUTES } from './heartbeat-throttler.guard';
+import { OrderController } from '../order/order.controller';
 
 const LP = `G${'A'.repeat(55)}`;
 const OTHER = `G${'B'.repeat(55)}`;
@@ -124,6 +125,64 @@ describe('the heartbeat is counted by wallet when the token verifies, by address
   });
 });
 
+describe('the routes counted by wallet are the routes the controllers really serve', () => {
+  const routeOf = (controller: any, handler: string) =>
+    `${Reflect.getMetadata('method', controller.prototype[handler]) === 1 ? 'POST' : '?'} /${Reflect.getMetadata('path', controller)}/${Reflect.getMetadata('path', controller.prototype[handler])}`;
+
+  it('lists exactly the heartbeat and the two dispute posts, each equal to the route built from its controller metadata', () => {
+    expect([...WALLET_COUNTED_ROUTES].sort()).toEqual(
+      [
+        routeOf(LpController, 'heartbeat'),
+        routeOf(OrderController, 'postDispute'),
+        routeOf(OrderController, 'uploadDisputeEvidence'),
+      ].sort(),
+    );
+  });
+});
+
+describe('the dispute and its evidence are counted by wallet too', () => {
+  const dispute = (auth?: string, method = 'POST', path = '/orders/:id/dispute') =>
+    ctx(method, path.replace(':id', 'o1'), auth, 'heartbeat', path);
+
+  it.each(['/orders/:id/dispute', '/orders/:id/dispute-evidence'])('%s with a verified session token is tracked as its wallet', async (path) => {
+    const g = await makeGuard();
+    expect(await trackerOf(g, dispute(`Bearer ${sign(LP)}`, 'POST', path))).toBe(`wallet:${LP}`);
+  });
+
+  it.each([
+    ['no header', undefined],
+    ['junk', 'Bearer not.a.token'],
+    ['signed with another secret', `Bearer ${sign(LP, 'x'.repeat(40))}`],
+    ['a SEP-10 token', `Bearer ${sign(LP, cfg.jwtSecret, cfg.jwtAudience, 'sep10')}`],
+    ['a subject that is not an address', `Bearer ${sign('not-an-address')}`],
+  ])('%s is counted by address', async (_l, auth) => {
+    const g = await makeGuard();
+    expect(await trackerOf(g, dispute(auth as string | undefined))).toBe(IP);
+  });
+
+  it('the evidence download and every other route stay counted by address', async () => {
+    const g = await makeGuard();
+    const auth = `Bearer ${sign(LP)}`;
+    expect(await trackerOf(g, dispute(auth, 'GET', '/orders/:id/dispute-evidence'))).toBe(IP);
+    expect(await trackerOf(g, dispute(auth, 'POST', '/orders/:id/proof'))).toBe(IP);
+    expect(await trackerOf(g, dispute(auth, 'POST', '/orders/:id/cancel'))).toBe(IP);
+  });
+
+  it('the heartbeat and the dispute keep separate counters for one wallet', async () => {
+    const g = await makeGuard();
+    const auth = `Bearer ${sign(LP)}`;
+    for (let i = 0; i < 60; i++) await g.canActivate(beat(auth));
+    await expect(g.canActivate(beat(auth))).rejects.toBeDefined();
+    const real = dispute(auth);
+    const onOrders = {
+      ...real,
+      getHandler: () => (OrderController.prototype as any).postDispute,
+      getClass: () => OrderController,
+    } as unknown as ExecutionContext;
+    await expect(g.canActivate(onOrders)).resolves.toBe(true);
+  });
+});
+
 describe('the guard gets its configuration injected when Nest builds it', () => {
   it('gets its configuration injected and tracks a verified token as its wallet', async () => {
     const mod = await Test.createTestingModule({
@@ -146,6 +205,8 @@ class HeartbeatStub {
 @Controller('orders')
 class OrdersStub {
   @Post() @HttpCode(200) create() { return 'order'; }
+  @Post(':id/dispute') @HttpCode(200) dispute() { return 'dispute'; }
+  @Post(':id/dispute-evidence') @HttpCode(200) evidence() { return 'evidence'; }
 }
 
 function rawPost(port: number, target: string, forwardedFor: string, auth?: string): Promise<string> {
@@ -200,6 +261,22 @@ describe('over real HTTP with one trusted proxy', () => {
         }
       }
       expect(accepted).toBe(60);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each(['/orders/o1/dispute', '/orders/o1/dispute-evidence'])('%s is counted by wallet over real routing, and a forged token cannot pick a counter', async (target) => {
+    const { app, port } = await boot();
+    try {
+      const auth = `Bearer ${sign(LP)}`;
+      let accepted = 0;
+      for (let i = 0; i < 70; i++) {
+        if ((await rawPost(port, target, `198.51.100.${i + 1}`, auth)) === '200') accepted++;
+      }
+      expect(accepted).toBe(60);
+      const forged = `Bearer ${sign(LP, 'x'.repeat(40))}`;
+      expect(await rawPost(port, target, '203.0.113.200', forged)).toBe('200');
     } finally {
       await app.close();
     }
