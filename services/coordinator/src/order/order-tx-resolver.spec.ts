@@ -83,7 +83,7 @@ describe('with RESOLVER_ADDRESS set, only the resolver builds a verdict or a sla
 
   it('builds slash for the resolver', async () => {
     const { svc, stellar } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
-    await svc.buildSlashTx('order-1', RESOLVER, 1n, 'admin', 0n);
+    await svc.buildSlashTx('order-1', RESOLVER, 1n, 'resolver', 0n);
     expect(stellar.buildSlashTx).toHaveBeenCalled();
   });
 });
