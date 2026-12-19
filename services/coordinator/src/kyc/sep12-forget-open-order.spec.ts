@@ -86,7 +86,8 @@ describe('forgetting a customer is refused while a payment for an open order may
     await h.svc.forget('GABC');
     const [strings, ...values] = h.tx.$queryRaw.mock.calls[0];
     const text = strings.join('?');
-    expect(values).toEqual(['person-1']);
+    expect(values).toEqual(['person-1', BigInt(NOW_SECS)]);
+    expect(text).toMatch(/"confirmDeadline" >= \?/);
     expect(text).toMatch(/FROM "Order"/);
     expect(text).toMatch(/"personId" = \?/);
     const locked = [...text.matchAll(/'([A-Z_]+)'::"OrderStatus"/g)].map((m) => m[1]).sort();
