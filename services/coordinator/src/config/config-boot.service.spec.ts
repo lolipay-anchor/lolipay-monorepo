@@ -319,13 +319,12 @@ describe('a provider whose environment cannot be told is refused on every networ
 
 describe('the asset code never reaches the refusal about the issuer', () => {
   it('names USDC_ASSET_ISSUER only', async () => {
-    const SEED = `S${'B'.repeat(55)}`;
     const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
-    const err = await new ConfigBootService(prisma, makeCfg({ usdcAssetCode: 'USDC', usdcAssetIssuer: 'bad' }), makeStellar())
+    const err = await new ConfigBootService(prisma, makeCfg({ usdcAssetCode: 'ZZCODE', usdcAssetIssuer: 'bad' }), makeStellar())
       .onModuleInit()
       .catch((e: unknown) => e as Error);
     expect((err as Error).message).toContain('USDC_ASSET_ISSUER');
-    expect((err as Error).message).not.toContain(SEED);
+    expect((err as Error).message).not.toContain('ZZCODE');
   });
 });
 
