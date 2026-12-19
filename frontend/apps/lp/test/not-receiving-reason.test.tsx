@@ -51,7 +51,7 @@ describe('the line under "Online, not receiving orders" names the real reason', 
   it('identity refused: the refusal sentence, with no pointer to a list that offers nothing', async () => {
     mockRequest.mockImplementation(async () => REFUSED)
     mount({ identityAccepted: false })
-    await waitFor(() => expect(reason()).toBe('Orders are not sent to you because your identity check was refused.'))
+    await waitFor(() => expect(reason()).toBe('Orders are not sent to you because your identity check was refused. An order that was not confirmed as locked yet is cancelled. For your open orders, see the Assign tab. An order in a dispute is not listed there.'))
   })
 
   it('waiting for a result with no link: the sentence without the pointer', async () => {

@@ -23,6 +23,7 @@ jest.mock('minio', () => ({
 }));
 
 // eslint-disable-next-line import/first -- must come after jest.mock('minio')
+import { Client } from 'minio';
 import { ObjectStorageService } from './object-storage.service';
 // eslint-disable-next-line import/first
 import { AppConfigService } from '../config/app-config.service';
@@ -59,6 +60,28 @@ describe('ObjectStorageService', () => {
     });
   });
 
+  describe('what reaches the log never carries the endpoint or the bucket name', () => {
+    const SEED = `S${'B'.repeat(55)}`;
+    const lines = (spies: jest.SpyInstance[]) => spies.flatMap((s) => s.mock.calls.map((c) => String(c[0]))).join('\n');
+
+    it.each([
+      ['exists', async () => mockBucketExists.mockResolvedValue(true)],
+      ['created', async () => { mockBucketExists.mockResolvedValue(false); mockMakeBucket.mockResolvedValue(undefined); }],
+      ['failed', async () => mockBucketExists.mockRejectedValue(new Error(`getaddrinfo ENOTFOUND ${SEED} Invalid bucket name: ${SEED}`))],
+    ])('bucket %s', async (_n, arrange) => {
+      await arrange();
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const err = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const svc = new ObjectStorageService(makeCfg({ minioBucket: SEED, minioEndpoint: SEED }));
+      await svc.ensureBucket().catch(() => undefined);
+      const text = lines([log, err]);
+      log.mockRestore();
+      err.mockRestore();
+      expect(text).not.toContain(SEED);
+      expect(text).toContain('MinIO bucket');
+    });
+  });
+
   describe('ensureBucket', () => {
     it('creates the bucket when bucketExists reports false', async () => {
       mockBucketExists.mockResolvedValue(false);
@@ -87,6 +110,66 @@ describe('ObjectStorageService', () => {
       mockMakeBucket.mockRejectedValue(new Error('AccessDenied'));
       const svc = new ObjectStorageService(makeCfg());
       await expect(svc.ensureBucket()).rejects.toThrow('AccessDenied');
+    });
+
+    it('rethrows the failure with the configured bucket and endpoint replaced by their setting names', async () => {
+      const SEED = `S${'B'.repeat(55)}`;
+      const BUCKET = `S${'C'.repeat(55)}`;
+      mockBucketExists.mockRejectedValue(new Error(`Invalid bucket name: ${BUCKET} at ${SEED}.host AccessDenied`));
+      const svc = new ObjectStorageService(makeCfg({ minioBucket: BUCKET, minioEndpoint: SEED }));
+      const err = await svc.ensureBucket().catch((e: unknown) => e as Error);
+      expect((err as Error).message).not.toContain(SEED);
+      expect((err as Error).message).toContain('AccessDenied');
+      expect((err as Error).message).toContain('MINIO_BUCKET');
+    });
+
+    it('replaces the endpoint and the bucket when they are two different values and the client lowercased the host', async () => {
+      const HOST = `S${'B'.repeat(55)}`;
+      const BUCKET = `S${'C'.repeat(55)}`;
+      mockBucketExists.mockRejectedValue(new Error(`getaddrinfo EAI_AGAIN ${HOST.toLowerCase()} for ${BUCKET}`));
+      const svc = new ObjectStorageService(makeCfg({ minioBucket: BUCKET, minioEndpoint: HOST }));
+      const message = ((await svc.ensureBucket().catch((e: unknown) => e)) as Error).message;
+      expect(message.toLowerCase()).not.toContain(HOST.toLowerCase());
+      expect(message.toLowerCase()).not.toContain(BUCKET.toLowerCase());
+      expect(message).toContain('MINIO_ENDPOINT');
+      expect(message).toContain('MINIO_BUCKET');
+    });
+
+    it('replaces values holding regex characters and different case, which are not seed-shaped', async () => {
+      const BUCKET = 'Bkt+(a.b)[x]';
+      const HOST = 'Ho/st+one.example';
+      mockBucketExists.mockRejectedValue(new Error(`no ${BUCKET.toLowerCase()} at ${HOST.toUpperCase()}`));
+      const message = ((await new ObjectStorageService(makeCfg({ minioBucket: BUCKET, minioEndpoint: HOST })).ensureBucket().catch((e: unknown) => e)) as Error).message;
+      expect(message).toBe('no MINIO_BUCKET at MINIO_ENDPOINT');
+    });
+
+    it('replaces the endpoint before the bucket, so a short host does not cut into the bucket setting name', async () => {
+      mockBucketExists.mockRejectedValue(new Error('bucket lolipay-uploads on minio'));
+      const message = ((await new ObjectStorageService(makeCfg({ minioBucket: 'lolipay-uploads', minioEndpoint: 'minio' })).ensureBucket().catch((e: unknown) => e)) as Error).message;
+      expect(message).toBe('bucket MINIO_BUCKET on MINIO_ENDPOINT');
+    });
+
+    it('removes anything shaped like a secret seed from the failure, in either case', async () => {
+      const SEED = `S${'D'.repeat(55)}`;
+      mockBucketExists.mockRejectedValue(new Error(`bad ${SEED} and ${SEED.toLowerCase()}`));
+      const message = ((await new ObjectStorageService(makeCfg()).ensureBucket().catch((e: unknown) => e)) as Error).message;
+      expect(message.toLowerCase()).not.toContain(SEED.toLowerCase());
+      expect(message).toContain('bad');
+    });
+
+    it('names only MINIO_ENDPOINT when the client refuses to be built from it', () => {
+      const HOST = `S${'B'.repeat(55)}`;
+      (Client as unknown as jest.Mock).mockImplementationOnce(() => {
+        throw new Error(`Invalid endPoint : ${HOST}`);
+      });
+      let message = '';
+      try {
+        new ObjectStorageService(makeCfg({ minioEndpoint: HOST }));
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).toContain('MINIO_ENDPOINT or MINIO_PORT');
+      expect(message).not.toContain(HOST);
     });
 
     it('never logs the configured credential value, even on failure', async () => {

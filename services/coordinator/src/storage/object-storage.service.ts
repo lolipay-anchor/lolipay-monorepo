@@ -1,3 +1,4 @@
+import { redactSecretSeeds } from '../order/payment-destination';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Client } from 'minio';
 import type { Readable } from 'stream';
@@ -8,16 +9,22 @@ export class ObjectStorageService {
   private readonly logger = new Logger(ObjectStorageService.name);
   private readonly client: Client;
   private readonly bucket: string;
+  private readonly endpoint: string;
 
   constructor(cfg: AppConfigService) {
     this.bucket = cfg.minioBucket;
-    this.client = new Client({
-      endPoint: cfg.minioEndpoint,
-      port: cfg.minioPort,
-      useSSL: cfg.minioUseSSL,
-      accessKey: cfg.minioAccessKey,
-      secretKey: cfg.minioSecretKey,
-    });
+    this.endpoint = cfg.minioEndpoint;
+    try {
+      this.client = new Client({
+        endPoint: cfg.minioEndpoint,
+        port: cfg.minioPort,
+        useSSL: cfg.minioUseSSL,
+        accessKey: cfg.minioAccessKey,
+        secretKey: cfg.minioSecretKey,
+      });
+    } catch {
+      throw new Error('MINIO_ENDPOINT or MINIO_PORT is not valid');
+    }
   }
 
   async ensureBucket(): Promise<void> {
@@ -25,13 +32,15 @@ export class ObjectStorageService {
       const exists = await this.client.bucketExists(this.bucket);
       if (!exists) {
         await this.client.makeBucket(this.bucket);
-        this.logger.log(`created MinIO bucket "${this.bucket}"`);
+        this.logger.log('created the MinIO bucket');
       } else {
-        this.logger.log(`MinIO bucket "${this.bucket}" is ready`);
+        this.logger.log('the MinIO bucket is ready');
       }
     } catch (err) {
-      this.logger.error(`MinIO bucket check/create failed: ${errorMessage(err)}`);
-      throw err;
+      this.logger.error('MinIO bucket check/create failed');
+      const named = (text: string, value: string, name: string) =>
+        value ? text.replace(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), name) : text;
+      throw new Error(redactSecretSeeds(named(named(errorMessage(err), this.endpoint, 'MINIO_ENDPOINT'), this.bucket, 'MINIO_BUCKET')));
     }
   }
 

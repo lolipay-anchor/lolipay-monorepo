@@ -9,7 +9,8 @@ import { hasBankPaymentMethod, stakeIsReady, useOwnHeartbeat } from './PrereqCar
 
 const IDENTITY = 'Orders are not sent to you until your identity check passes.'
 const FINISH = 'Finish it in the list below.'
-const REFUSED = 'Orders are not sent to you because your identity check was refused.'
+const REFUSED =
+  'Orders are not sent to you because your identity check was refused. An order that was not confirmed as locked yet is cancelled. For your open orders, see the Assign tab. An order in a dispute is not listed there.'
 const WAITING =
   'This page is waiting for the server to confirm that your identity check counts for this provider wallet. See the list below.'
 const STALE =
