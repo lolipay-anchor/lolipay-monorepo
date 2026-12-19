@@ -828,6 +828,7 @@ export async function waitForSep24(
         'sep24/transaction',
       ));
     } catch (err) {
+      if (err instanceof RefusedToSign) throw err;
       const m = err instanceof Error ? err.message : String(err);
       if (m !== lastRead) {
         say(`menunggu: ${m}`);
@@ -1202,12 +1203,7 @@ async function main(): Promise<void> {
 
   const stop = await readyLp(a.lpJwt, lp.publicKey());
   try {
-    let withdrawal: { id: string; hash: string } | undefined;
-    try {
-      withdrawal = await withdrawToCompleted(a);
-    } catch (err) {
-      console.error(escapeUnprintable(`withdrawal leg failed; the deposits still run and the config carries no withdrawal fixture. If the log above shows the escrow was funded, that withdrawal order is FUNDED on chain and holds provider capacity until its deadlines pass or a human settles it: ${err instanceof Error ? err.message : String(err)}`));
-    }
+    const withdrawal = await withdrawToCompleted(a);
     const first = await depositToFunded(a);
     const paid = await signAndSubmit(demo, await xdrFor(a.demoJwt, first.orderId, 'mark-paid'), escrow, 'mark_fiat_paid', {
       tradeIdHex: first.tradeIdHex,
@@ -1226,18 +1222,17 @@ async function main(): Promise<void> {
     const rotsAt = second.refundsAt;
 
     say('');
-    if (withdrawal) say(`completed withdrawal ${withdrawal.id}  hash ${withdrawal.hash}`);
-    else say('completed withdrawal —  (leg failed, see above; the suite will skip its two tests)');
+    say(`completed withdrawal ${withdrawal.id}  hash ${withdrawal.hash}`);
     say(`completed deposit    ${first.id}  hash ${hash}`);
     say(`pending deposit      ${second.id}  refund window opens ${rotsAt} if it is still funded by then`);
 
-    if (!first.id || !second.id || (withdrawal && !withdrawal.id)) throw new Error('a fixture id is empty; refusing to write the config');
+    if (!first.id || !second.id || !withdrawal.id) throw new Error('a fixture id is empty; refusing to write the config');
     writeConfig(
       assembleSepConfig({
         secret: demo.secret(),
         depositPending: { id: second.id },
         depositCompleted: { id: first.id, stellar_transaction_id: hash },
-        withdrawCompleted: withdrawal ? { id: withdrawal.id, stellar_transaction_id: withdrawal.hash } : undefined,
+        withdrawCompleted: { id: withdrawal.id, stellar_transaction_id: withdrawal.hash },
       }),
     );
     say(`wrote ${CONFIG_PATH} (mode 0600); run npm run anchor:test:sep24 before ${rotsAt}, while the pending deposit is still funded`);

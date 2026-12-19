@@ -938,12 +938,12 @@ describe('every console sink in the driver escapes what it echoes, except the on
     expect(logLines).toEqual([SAY_DEFINITION]);
   });
 
-  it('routes exactly 35 sites through say(), the same 35 that used to call console.log directly', () => {
-    expect(sayCalls.length).toBe(35);
+  it('routes exactly 34 sites through say(), the 35 that called console.log directly less the one removed with the withdrawal catch', () => {
+    expect(sayCalls.length).toBe(34);
   });
 
-  it('finds the driver has exactly four console.error sinks today', () => {
-    expect(errorLines.length).toBe(4);
+  it('finds the driver has exactly three console.error sinks today', () => {
+    expect(errorLines.length).toBe(3);
   });
 
   it('escapes every console.error sink except the heartbeat status line, which interpolates only res.status, a number that cannot carry a control byte', () => {
@@ -1084,5 +1084,20 @@ describe('the provider the driver trades with is matchable before the first orde
       stop();
       expect(urls.map((u) => u.replace(/^.*\/lp/, '/lp'))).toEqual(['/lp/me', '/lp/eligibility', '/lp/availability', '/lp/heartbeat']);
     });
+  });
+});
+
+describe('a failed withdrawal leg ends the run instead of writing a config without its fixture', () => {
+  const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+
+  it('does not catch the withdrawal leg, so the driver exits non-zero and writes nothing', () => {
+    expect(src).not.toContain('withdrawal leg failed');
+    expect(src).toContain('const withdrawal = await withdrawToCompleted(a);');
+  });
+
+  it('lets a refusal to sign out of the poll for a transaction, instead of reading it as a transient', async () => {
+    await expect(
+      waitForSep24(async () => { throw new RefusedToSign('foreign challenge'); }, 'tx-1', 'completed', { amountIn: '1', asset: 'iso4217:IDR' }, 1000),
+    ).rejects.toBeInstanceOf(RefusedToSign);
   });
 });
