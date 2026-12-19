@@ -176,22 +176,6 @@ describe('the list, part three', () => {
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)) })
   const later = <T,>(v: T, ms: number) => new Promise<T>((r) => setTimeout(() => r(v), ms))
 
-  it('keeps a send in progress when the filter changes and comes back', async () => {
-    vi.mocked(apiClient.getAdminOrders).mockResolvedValue([OPEN] as never)
-    rpcMock.send.mockReturnValue(new Promise(() => {}))
-    mount()
-    await screen.findByTestId('slash-amount'); await settle()
-    fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '10000000' } })
-    fireEvent.click(screen.getByTestId('slash-submit'))
-    await waitFor(() => expect(screen.getByTestId('slash-busy')).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'All' }))
-    await settle()
-    fireEvent.click(screen.getByRole('button', { name: 'DISPUTED' }))
-    await screen.findByTestId('slash-busy')
-    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByTestId('slash-amount') as HTMLInputElement).disabled).toBe(true)
-  })
-
   it('never says no orders were found while the older-disputes query failed, and says so instead', async () => {
     vi.mocked(apiClient.getAdminOrders).mockImplementation((async (_c: unknown, status?: string) => {
       if (status === 'DISPUTED') throw new Error('boom')
@@ -289,9 +273,9 @@ describe('defaultSubmit', () => {
     expect(err).not.toBeInstanceOf(OutcomeUnknown)
   })
 
-  it('returns UNCONFIRMED, with the transaction expiry, when the network still has no answer', async () => {
+  it('returns UNCONFIRMED, when the network still has no answer', async () => {
     rpcMock.poll.mockResolvedValue({ status: 'NOT_FOUND' })
-    expect(await defaultSubmit('xdr', 'pass')).toEqual({ status: 'UNCONFIRMED', maxTime: 1700000300 })
+    expect(await defaultSubmit('xdr', 'pass')).toEqual({ status: 'UNCONFIRMED' })
   })
 
   it('says FAILED in the exact sentence, and only for the FAILED status', async () => {

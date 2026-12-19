@@ -15,15 +15,13 @@ import { client } from '@/lib/client'
 import { formatIDR, formatUSDC } from '@/lib/money'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 
-export type SubmitOutcome = { status: 'SUCCESS' | 'UNCONFIRMED'; maxTime?: number }
+export type SubmitOutcome = { status: 'SUCCESS' | 'UNCONFIRMED' }
 
 export type SubmitFn = (signedXdr: string, networkPassphrase: string) => Promise<unknown>
 
 export class OutcomeUnknown extends Error {
-  maxTime: number | undefined
-  constructor(maxTime?: number) {
+  constructor() {
     super('The outcome of this transaction is not known.')
-    this.maxTime = maxTime
   }
 }
 
@@ -56,24 +54,23 @@ export async function defaultSubmit(signedXdr: string, networkPassphrase: string
     { timeout: 15000 },
   )
   const tx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase)
-  const maxTime = ('timeBounds' in tx && Number(tx.timeBounds?.maxTime)) || undefined
   const res = await server.sendTransaction(tx).catch((err: unknown) => {
-    if (unanswered(err)) throw new OutcomeUnknown(maxTime)
+    if (unanswered(err)) throw new OutcomeUnknown()
     throw err
   })
-  if (res.status === 'DUPLICATE') throw new OutcomeUnknown(maxTime)
+  if (res.status === 'DUPLICATE') throw new OutcomeUnknown()
   if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
   const hash = tx.hash().toString('hex')
-  if (res.hash !== hash) throw new OutcomeUnknown(maxTime)
+  if (res.hash !== hash) throw new OutcomeUnknown()
   const final = await server.pollTransaction(hash, { attempts: 20 }).catch(() => null)
-  if (!final) throw new OutcomeUnknown(maxTime)
-  if (final.status === 'NOT_FOUND') return { status: 'UNCONFIRMED', maxTime }
-  if (final.status === 'SUCCESS') return { status: 'SUCCESS', maxTime }
+  if (!final) throw new OutcomeUnknown()
+  if (final.status === 'NOT_FOUND') return { status: 'UNCONFIRMED' }
+  if (final.status === 'SUCCESS') return { status: 'SUCCESS' }
   throw new Error(TX_FAILED)
 }
 
-function isUnconfirmed(outcome: unknown): outcome is { status: 'UNCONFIRMED'; maxTime?: number } {
-  return typeof outcome === 'object' && outcome !== null && (outcome as { status?: string }).status === 'UNCONFIRMED'
+function isConfirmed(outcome: unknown): boolean {
+  return typeof outcome === 'object' && outcome !== null && (outcome as { status?: string }).status === 'SUCCESS'
 }
 
 const TX_HASH = /^[0-9a-f]{64}$/i
@@ -143,8 +140,8 @@ export function ResolveActions({
       const { xdr, networkPassphrase } = await getResolveTx(client, order.id, outcome)
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       const result = await submitFn(signedXdr, networkPassphrase)
-      if (isUnconfirmed(result)) setUnconfirmed(true)
-      else onResolved()
+      if (isConfirmed(result)) onResolved()
+      else setUnconfirmed(true)
     } catch (err) {
       if (err instanceof OutcomeUnknown) setUnconfirmed(true)
       else setError(err instanceof Error ? err.message : 'Resolve failed')
@@ -811,51 +808,28 @@ function exactUSDC(baseUnits: bigint, minDecimals = 0): string {
   return frac ? `${whole}.${frac}` : `${whole}`
 }
 
-type SlashRun = {
-  phase: 'busy' | 'confirmed' | 'unconfirmed'
-  sent: string
-  before: string | null
-  until: number
-}
-
-type SlashRuns = {
-  runs: Record<string, SlashRun>
-  set: (orderId: string, run: SlashRun | null) => void
-}
-
-const SlashRunsContext = React.createContext<SlashRuns | null>(null)
-
 export function SlashAction({
   order,
   onSlashed,
   submitFn = defaultSubmit,
-  pollMs = 5000,
 }: {
   order: Order
   onSlashed: () => void
   submitFn?: SubmitFn
-  pollMs?: number
 }) {
   const wallet = useWallet()
   const full = order.usdc_amount
   const [amount, setAmount] = React.useState('')
   const fieldId = React.useId()
-  const runStore = React.useContext(SlashRunsContext)
-  const [localRun, setLocalRun] = React.useState<SlashRun | null>(null)
-  const run = runStore ? (runStore.runs[order.id] ?? null) : localRun
-  const setRun = React.useCallback(
-    (next: SlashRun | null) => (runStore ? runStore.set(order.id, next) : setLocalRun(next)),
-    [runStore, order.id],
-  )
-  const busy = run?.phase === 'busy'
-  const locked = run?.phase === 'unconfirmed'
+  const [phase, setPhase] = React.useState<'idle' | 'busy' | 'confirmed' | 'unconfirmed'>('idle')
+  const [sentAmount, setSentAmount] = React.useState('')
+  const busy = phase === 'busy'
   const [error, setError] = React.useState<string | null>(null)
   const [state, setState] = React.useState<{
     recovered: string
     remaining: string
     deadline: number | null
     established: boolean | null
-    readAt: number
   } | null>(null)
   const [unreadable, setUnreadable] = React.useState(false)
   const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000))
@@ -873,7 +847,6 @@ export function SlashAction({
         remaining: st.remaining,
         deadline: st.slash_deadline,
         established: st.liability_established,
-        readAt: Math.floor(Date.now() / 1000),
       }
       setState(next)
       setUnreadable(st.liability_established === null)
@@ -889,28 +862,10 @@ export function SlashAction({
     void load()
   }, [load, order.status, order.resolution, order.dispute_at])
 
-  React.useEffect(() => {
-    if (!locked || !run) return undefined
-    const t = setInterval(() => {
-      void load().then((read) => {
-        if (!read) return
-        if (run.before !== null && read.recovered !== run.before) setRun({ ...run, phase: 'confirmed' })
-        else if (read.readAt > run.until) setRun(null)
-      })
-    }, pollMs)
-    return () => clearInterval(t)
-  }, [locked, run, load, setRun, pollMs])
-
-  function lock(maxTime: number | undefined, sent: string, before: string | null) {
-    const expires = maxTime ?? Math.floor(Date.now() / 1000) + 300
-    setAmount('')
-    setRun({ phase: 'unconfirmed', sent, before, until: expires + 15 })
-  }
-
   async function slash() {
     const sent = amount
-    const before = state?.recovered ?? null
-    setRun({ phase: 'busy', sent, before, until: 0 })
+    setSentAmount(sent)
+    setPhase('busy')
     setError(null)
     let signedXdr: string
     let networkPassphrase: string
@@ -920,27 +875,30 @@ export function SlashAction({
       signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Slash failed')
-      setRun(null)
+      setPhase('idle')
       await load()
       return
     }
     try {
       const outcome = await submitFn(signedXdr, networkPassphrase)
-      if (isUnconfirmed(outcome)) {
-        lock(outcome.maxTime, sent, before)
-        return
-      }
       setAmount('')
-      setRun({ phase: 'confirmed', sent, before, until: 0 })
-      await load()
-      onSlashed()
+      if (isConfirmed(outcome)) {
+        setPhase('confirmed')
+        await load()
+        onSlashed()
+      } else {
+        setPhase('unconfirmed')
+        await load()
+      }
     } catch (err) {
       if (err instanceof OutcomeUnknown) {
-        lock(err.maxTime, sent, before)
+        setAmount('')
+        setPhase('unconfirmed')
+        await load()
         return
       }
       setError(err instanceof Error ? err.message : 'Slash failed')
-      setRun(null)
+      setPhase('idle')
       await load()
     }
   }
@@ -974,7 +932,7 @@ export function SlashAction({
           onChange={(e) => {
             const v = e.target.value
             if (!/^(0|[1-9][0-9]*)?$/.test(v)) return
-            if (run?.phase === 'confirmed') setRun(null)
+            if (phase === 'confirmed') setPhase('idle')
             setAmount(v)
           }}
           disabled={busy}
@@ -990,10 +948,10 @@ export function SlashAction({
         <Button
           size="sm"
           variant="outline"
-          disabled={busy || locked || !state || state.remaining === '0'}
+          disabled={busy || !state || state.remaining === '0'}
           onClick={() => {
             if (state) {
-              if (run?.phase === 'confirmed') setRun(null)
+              if (phase === 'confirmed') setPhase('idle')
               setAmount(state.remaining)
             }
           }}
@@ -1004,7 +962,7 @@ export function SlashAction({
         <Button
           size="sm"
           loading={busy}
-          disabled={busy || locked || notLiable || zero || overRemaining}
+          disabled={busy || notLiable || zero || overRemaining}
           onClick={slash}
           data-testid="slash-submit"
           aria-label={`${recoverLabel} from bond`}
@@ -1017,12 +975,12 @@ export function SlashAction({
           {BUSY_NOTE}
         </p>
       )}
-      {run?.phase === 'confirmed' && (
+      {phase === 'confirmed' && (
         <p className="text-xs text-lp-muted" role="status" data-testid="slash-confirmed">
-          {`The network confirmed it. The user was paid ${exactUSDC(BigInt(run.sent))} USDC from the provider's stake. If the recovered figure below has not changed, reload this page before you send another.`}
+          {`The network confirmed it. The user was paid ${exactUSDC(BigInt(sentAmount))} USDC from the provider's stake. If the recovered figure below has not changed, reload this page before you send another.`}
         </p>
       )}
-      {locked && (
+      {phase === 'unconfirmed' && (
         <p className="text-xs font-semibold text-lp-amber" role="status" data-testid="slash-unconfirmed">
           {UNCONFIRMED_NOTE}
         </p>
@@ -1109,20 +1067,6 @@ function OrdersList() {
       ...disputedOrders.filter((o) => !known.has(o.id)),
     ]
   }, [listOrders, disputedOrders, disputedAt, listAt])
-  const [runs, setRuns] = React.useState<Record<string, SlashRun>>({})
-  const runStore = React.useMemo<SlashRuns>(
-    () => ({
-      runs,
-      set: (orderId, run) =>
-        setRuns((prev) => {
-          const next = { ...prev }
-          if (run) next[orderId] = run
-          else delete next[orderId]
-          return next
-        }),
-    }),
-    [runs],
-  )
   const orders = React.useMemo(
     () =>
       filter === 'DISPUTED'
@@ -1191,18 +1135,16 @@ function OrdersList() {
       )}
 
       {!isLoading && orders && orders.length > 0 && (
-        <SlashRunsContext.Provider value={runStore}>
-          <ul className="space-y-3">
-            {orders.map((o) => (
-              <li key={o.id}>
-                <OrderCard
-                  order={o}
-                  onResolved={() => qc.invalidateQueries({ queryKey: ['adminOrders'] })}
-                />
-              </li>
-            ))}
-          </ul>
-        </SlashRunsContext.Provider>
+        <ul className="space-y-3">
+          {orders.map((o) => (
+            <li key={o.id}>
+              <OrderCard
+                order={o}
+                onResolved={() => qc.invalidateQueries({ queryKey: ['adminOrders'] })}
+              />
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

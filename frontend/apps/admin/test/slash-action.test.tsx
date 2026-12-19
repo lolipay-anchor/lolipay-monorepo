@@ -123,7 +123,7 @@ describe('SlashAction', () => {
       xdr: 'XDR',
       networkPassphrase: 'NP',
     } as never)
-    const submitFn = vi.fn(async () => ({}))
+    const submitFn = vi.fn(async () => ({ status: 'SUCCESS' }))
     const onSlashed = vi.fn()
 
     render(
@@ -146,7 +146,7 @@ describe('SlashAction', () => {
     vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as never)
     render(
       <TestProviders kit={fakeKit}>
-        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn(async () => ({}))} />
+        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn(async () => ({ status: 'SUCCESS' }))} />
       </TestProviders>,
     )
     fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '250000000' } })
@@ -284,7 +284,7 @@ describe('SlashAction — what has already been recovered', () => {
         <SlashAction
           order={order('WITHDRAW', 'RELEASED')}
           onSlashed={vi.fn()}
-          submitFn={vi.fn(async () => ({}))}
+          submitFn={vi.fn(async () => ({ status: 'SUCCESS' }))}
         />
       </TestProviders>,
     )

@@ -28,7 +28,6 @@ const st = (recovered = '0') => ({
   trade_amount: '50000000', recovered, remaining: String(50000000 - Number(recovered)),
   slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true,
 }) as unknown as SlashState
-const nowS = () => Math.floor(Date.now() / 1000)
 const UNCONFIRMED_NOTE =
   'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not send it again now. Wait 5 minutes, reload this page and check how much has been recovered.'
 const amt = () => (screen.getByTestId('slash-amount') as HTMLInputElement).value
@@ -36,76 +35,59 @@ const btn = (id: string) => screen.getByTestId(id) as HTMLButtonElement
 const type = (v: string) => fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: v } })
 const settle = (ms = 80) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const mountSlash = (submit: () => Promise<unknown>) =>
-  render(<TestProviders kit={fakeKit}><SlashAction order={B} onSlashed={vi.fn()} submitFn={submit} pollMs={20} /></TestProviders>)
+  render(<TestProviders kit={fakeKit}><SlashAction order={B} onSlashed={vi.fn()} submitFn={submit} /></TestProviders>)
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' } as never)
 })
 
-it('an unknown outcome clears the amount and blocks Recover while the figure has not moved', async () => {
+it('an unknown outcome clears the amount, shows the note and does not lock Recover', async () => {
   vi.mocked(api.getSlashState).mockResolvedValue(st())
-  mountSlash(() => Promise.reject(new OutcomeUnknown(nowS() + 300)))
+  mountSlash(() => Promise.reject(new OutcomeUnknown()))
   await settle()
   type('20000000')
   fireEvent.click(btn('slash-submit'))
-  await settle()
-  const reads = vi.mocked(api.getSlashState).mock.calls.length
-  await settle(120)
+  await waitFor(() => expect(screen.getByTestId('slash-unconfirmed').textContent).toBe(UNCONFIRMED_NOTE))
   expect(amt()).toBe('')
-  expect(screen.getByTestId('slash-unconfirmed').textContent).toBe(UNCONFIRMED_NOTE)
-  expect(btn('slash-submit').disabled).toBe(true)
-  expect(btn('slash-fill').disabled).toBe(true)
-  type('20000000')
-  expect(btn('slash-submit').disabled).toBe(true)
-  expect(vi.mocked(api.getSlashState).mock.calls.length).toBeGreaterThan(reads)
-})
-
-it('an UNCONFIRMED result gets the same lock and the same sentence', async () => {
-  vi.mocked(api.getSlashState).mockResolvedValue(st())
-  mountSlash(() => Promise.resolve({ status: 'UNCONFIRMED', maxTime: nowS() + 300 }))
-  await settle()
-  type('20000000')
-  fireEvent.click(btn('slash-submit'))
-  await settle()
-  expect(screen.getByTestId('slash-unconfirmed').textContent).toBe(UNCONFIRMED_NOTE)
-  expect(screen.queryByTestId('slash-confirmed')).toBeNull()
-  expect(btn('slash-submit').disabled).toBe(true)
-})
-
-it('the lock lifts into the confirmed note when the recovered figure moves', async () => {
-  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('20000000'))
-  mountSlash(() => Promise.reject(new OutcomeUnknown(nowS() + 300)))
-  await settle()
-  type('20000000')
-  fireEvent.click(btn('slash-submit'))
-  await waitFor(() => expect(screen.queryByTestId('slash-confirmed')).toBeTruthy())
-  expect(screen.queryByTestId('slash-unconfirmed')).toBeNull()
-  expect(screen.getByTestId('slash-confirmed').textContent).toContain('The user was paid 2 USDC')
-})
-
-it('the lock lifts when a read after the transaction expiry shows no change', async () => {
-  vi.mocked(api.getSlashState).mockResolvedValue(st())
-  mountSlash(() => Promise.reject(new OutcomeUnknown(nowS() - 100)))
-  await settle()
-  type('20000000')
-  fireEvent.click(btn('slash-submit'))
-  await waitFor(() => expect(screen.queryByTestId('slash-busy')).toBeNull())
-  await waitFor(() => expect(screen.queryByTestId('slash-unconfirmed')).toBeNull())
   type('20000000')
   expect(btn('slash-submit').disabled).toBe(false)
+  expect(screen.getByTestId('slash-unconfirmed')).toBeTruthy()
 })
 
-it('the lock stays when the figure cannot be read, even after the expiry', async () => {
-  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockRejectedValue(new Error('rpc down'))
-  mountSlash(() => Promise.reject(new OutcomeUnknown(nowS() - 100)))
+it.each([
+  ['an UNCONFIRMED result', { status: 'UNCONFIRMED' }],
+  ['an empty result', {}],
+  ['a result that is only PENDING', { status: 'PENDING' }],
+])('%s is unknown: the note shows and nothing says confirmed', async (_n, result) => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  mountSlash(() => Promise.resolve(result))
   await settle()
   type('20000000')
   fireEvent.click(btn('slash-submit'))
-  await waitFor(() => expect(screen.queryByTestId('slash-unconfirmed')).toBeTruthy())
-  await settle(200)
-  expect(screen.getByTestId('slash-unconfirmed')).toBeTruthy()
-  expect(btn('slash-submit').disabled).toBe(true)
+  await waitFor(() => expect(screen.getByTestId('slash-unconfirmed').textContent).toBe(UNCONFIRMED_NOTE))
+  expect(screen.queryByTestId('slash-confirmed')).toBeNull()
+})
+
+it('a moved figure without SUCCESS never says confirmed', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('20000000'))
+  mountSlash(() => Promise.reject(new OutcomeUnknown()))
+  await settle()
+  type('20000000')
+  fireEvent.click(btn('slash-submit'))
+  await waitFor(() => expect(screen.getByTestId('slash-unconfirmed')).toBeTruthy())
+  await settle(150)
+  expect(screen.queryByTestId('slash-confirmed')).toBeNull()
+})
+
+it('SUCCESS is the only result that says confirmed', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  mountSlash(() => Promise.resolve({ status: 'SUCCESS' }))
+  await settle()
+  type('20000000')
+  fireEvent.click(btn('slash-submit'))
+  await waitFor(() => expect(screen.getByTestId('slash-confirmed').textContent).toContain('The user was paid 2 USDC'))
+  expect(screen.queryByTestId('slash-unconfirmed')).toBeNull()
 })
 
 it('a plain failure keeps the amount, shows the error and takes no lock', async () => {
@@ -133,8 +115,9 @@ const RESOLVE_NOTE =
   'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not decide again now. Wait 5 minutes and reload this page to see whether the decision was recorded.'
 
 it.each([
-  ['an unknown outcome', () => Promise.reject(new OutcomeUnknown(nowS() + 300))],
+  ['an unknown outcome', () => Promise.reject(new OutcomeUnknown())],
   ['an UNCONFIRMED result', () => Promise.resolve({ status: 'UNCONFIRMED' })],
+  ['an empty result', () => Promise.resolve({})],
 ])('a verdict with %s shows its own message, disables both buttons and does not call onResolved', async (_n, submit) => {
   vi.mocked(api.getResolveTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' } as never)
   const onResolved = vi.fn()

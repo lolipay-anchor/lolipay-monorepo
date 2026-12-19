@@ -27,7 +27,7 @@ const st = (recovered = '0', est: boolean | null = true) => ({
   trade_amount: '50000000', recovered, remaining: String(50000000 - Number(recovered)),
   slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: est,
 }) as unknown as SlashState
-const wrap = (o: Order, submit = vi.fn().mockResolvedValue({ status: 'PENDING' })) => (
+const wrap = (o: Order, submit = vi.fn().mockResolvedValue({ status: 'SUCCESS' })) => (
   <TestProviders kit={fakeKit}>
     <SlashAction order={o} onSlashed={vi.fn()} submitFn={submit} />
   </TestProviders>
