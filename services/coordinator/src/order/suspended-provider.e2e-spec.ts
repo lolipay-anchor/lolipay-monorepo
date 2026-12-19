@@ -13,6 +13,7 @@ import { onChainTradeFor } from './test-helpers';
 import { PRICE_ADAPTER } from '../rate/rate.module';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { ObjectStorageService } from '../storage/object-storage.service';
+import { MaintenanceService } from '../maintenance/maintenance.service';
 import { invalidateAllConfigCaches } from '../config/config-cache';
 
 const noopStorage = {
@@ -124,8 +125,8 @@ describe('a stood-down provider finishes what has money in it and takes on nothi
     };
     const topUpId = await place('TOP_UP');
     const withdrawId = await place('WITHDRAW');
-    const trade = async (id: string, status: string) => {
-      const row = await prisma.order.findUniqueOrThrow({ where: { id } });
+    const trade = async (id: string, status: 'FUNDED' | 'FIAT_PAID') => {
+      const row = await prisma.order.update({ where: { id }, data: { status } });
       chain[row.tradeId] = status;
     };
     await trade(topUpId, 'FIAT_PAID');
@@ -135,6 +136,9 @@ describe('a stood-down provider finishes what has money in it and takes on nothi
     if (standing === 'SUSPENDED_REJECTED') {
       await prisma.kycVerification.updateMany({ where: { personId: lp.personId }, data: { status: 'REJECTED' } });
     }
+    await app.get(MaintenanceService).sweepRefusedProviderOrders();
+    const kept = await prisma.order.findMany({ where: { id: { in: [topUpId, withdrawId] } }, select: { id: true, status: true } });
+    expect(Object.fromEntries(kept.map((o) => [o.id, o.status]))).toEqual({ [topUpId]: 'FIAT_PAID', [withdrawId]: 'FUNDED' });
     return { lpJwt, topUpId, withdrawId, lpKp };
   }
 
