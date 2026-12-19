@@ -145,7 +145,7 @@ export function OrderStatus({ id, submitFn }: Props) {
     toast('Reference copied', 'success')
   }
 
-  const { data: order, isLoading, error, fetchStatus } = useQuery({
+  const { data: order, isLoading, error, fetchStatus, dataUpdatedAt } = useQuery({
     queryKey: ['order', id],
     queryFn: () => getOrder(client, id),
     refetchInterval: (q) => {
@@ -162,6 +162,9 @@ export function OrderStatus({ id, submitFn }: Props) {
   const refundElapsed = useElapsed(refundOpensAtMs)
   useElapsed(cd && !cd.expired ? cd.deadline * 1000 : null)
   useElapsed(order?.post_settle_dispute_until ? Date.parse(order.post_settle_dispute_until) : null)
+
+  const oldAtMs = order && !isTerminal(order.status) ? dataUpdatedAt + 20_000 : null
+  const wentOld = useElapsed(oldAtMs)
 
   if (isLoading) {
     return (
@@ -201,7 +204,8 @@ export function OrderStatus({ id, submitFn }: Props) {
     postSettleDeadlineMs != null && postSettleDeadlineMs > Date.now() && !decidedForUser
 
   const paymentWindowClosed = pastDeadline || (payDeadlineMs !== null && payDeadlineMs <= Date.now())
-  const cannotRefresh = !!error || fetchStatus === 'paused'
+  const cannotRefresh =
+    !!error || fetchStatus === 'paused' || wentOld || (oldAtMs !== null && oldAtMs <= Date.now())
   const dangerousStale =
     cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
   const refundWindowOpen = refundElapsed || (refundOpensAtMs !== null && refundOpensAtMs <= Date.now())
@@ -325,7 +329,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                   Transfer to
                 </p>
                 {dangerousStale && (
-                  <div className="mb-2 flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]" data-testid="stale-do-not-send">
+                  <div role="alert" className="mb-2 flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]" data-testid="stale-do-not-send">
                     <AlertTriangle size={17} strokeWidth={1.8} className="mt-0.5 flex-none text-lp-amber" aria-hidden="true" />
                     <p className="text-xs leading-[1.45] text-lp-ink">
                       <strong>Do not send the rupiah yet.</strong> We could not refresh this order, so it may have changed. This page tries again by itself while it is open. Send only after this message is gone. Already sent it? Do not send it again, and keep your receipt.
@@ -461,7 +465,7 @@ export function OrderStatus({ id, submitFn }: Props) {
           )}
 
         {lpPaysFiat && order.status === 'FUNDED' && (
-          cd?.expired && Number.isFinite(order.refund_opens_at) ? (
+          cd?.expired && !cannotRefresh ? (
             <div className="flex flex-col gap-1.5 rounded-lp-card border border-lp-line bg-lp-surface p-4">
               <p className="text-center text-[13.5px] font-semibold text-lp-ink">
                 The merchant did not confirm your payout in time.

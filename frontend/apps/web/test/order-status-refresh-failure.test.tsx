@@ -50,6 +50,7 @@ const ORDER: Order = {
   created_at: new Date().toISOString(),
 }
 
+const NOW = Math.floor(Date.now() / 1000)
 const REFRESH_NOTICE = /could not refresh this order/i
 
 function mount() {
@@ -89,6 +90,7 @@ describe('OrderStatus: a failed refresh', () => {
     pollAgain()
 
     await waitFor(() => expect(screen.getByText(REFRESH_NOTICE)).toBeTruthy())
+    expect(screen.getByTestId('refresh-failed').textContent).toBe('We could not refresh this order. What you see may be out of date.')
     expect(screen.queryByText('network down')).toBeNull()
     expect(screen.getByTestId('dispute-reason-PAYMENT_NOT_RECEIVED').getAttribute('aria-pressed')).toBe('true')
     expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('I paid at 09:12')
@@ -194,6 +196,99 @@ describe('OrderStatus: a failed refresh', () => {
       pollAgain()
       await screen.findByTestId('refresh-failed')
       expect(screen.queryByText(DANGER)).toBeNull()
+    })
+  })
+
+  describe('what the page can and cannot know', () => {
+    const TOP = {
+      ...ORDER,
+      flow: 'TOP_UP',
+      status: 'FUNDED',
+      payment_instructions: '1234567890',
+      payment_institution: 'BCA',
+    } as Order
+    const DANGER = /do not send the rupiah yet/i
+    const hang = () => mockGetOrder.mockReturnValue(new Promise(() => {}))
+    const seed = (o: Order, ageMs: number) =>
+      queryClient.setQueryData(['order', 'ord-rf-1'], o, { updatedAt: Date.now() - ageMs })
+
+    it('the amber box is an alert and carries the whole instruction', async () => {
+      seed(TOP, 30_000)
+      hang()
+      mount()
+      const box = await screen.findByTestId('stale-do-not-send')
+      expect(box.getAttribute('role')).toBe('alert')
+      expect(box.textContent).toBe(
+        'Do not send the rupiah yet. We could not refresh this order, so it may have changed. This page tries again by itself while it is open. Send only after this message is gone. Already sent it? Do not send it again, and keep your receipt.',
+      )
+    })
+
+    it('warns when the data is older than 20 seconds and the request has no answer yet', async () => {
+      seed(TOP, 30_000)
+      hang()
+      mount()
+      expect(await screen.findByText(DANGER)).toBeTruthy()
+      expect(screen.getByText('1234567890')).toBeTruthy()
+    })
+
+    it('does not warn while a refresh is in flight on fresh data', async () => {
+      seed(TOP, 1_000)
+      hang()
+      mount()
+      await screen.findByText('1234567890')
+      await waitFor(() => expect(mockGetOrder).toHaveBeenCalled())
+      expect(screen.queryByText(DANGER)).toBeNull()
+      expect(screen.queryByTestId('refresh-failed')).toBeNull()
+    })
+
+    it('does not warn about a finished order only because it is old', async () => {
+      seed({ ...TOP, status: 'RELEASED' } as Order, 600_000)
+      hang()
+      mount()
+      await screen.findByTestId('terminal-panel')
+      expect(screen.queryByText(DANGER)).toBeNull()
+      expect(screen.queryByTestId('refresh-failed')).toBeNull()
+    })
+
+    it('starts warning when the data turns 20 seconds old while the page is open', async () => {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      try {
+        seed(TOP, 19_000)
+        hang()
+        mount()
+        await act(async () => {})
+        expect(screen.queryByText(DANGER)).toBeNull()
+        await act(async () => {
+          vi.advanceTimersByTime(1_500)
+        })
+        expect(screen.getByText(DANGER)).toBeTruthy()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([429, 503])('a %i keeps the page and the typed dispute', async (status) => {
+      mockGetOrder.mockResolvedValueOnce(ORDER)
+      mount()
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.click(await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+      fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'typed' } })
+      mockGetOrder.mockRejectedValueOnce(new ApiError(status, 'busy'))
+      pollAgain()
+      await screen.findByText(REFRESH_NOTICE)
+      expect(screen.queryByText('busy')).toBeNull()
+      expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('typed')
+    })
+
+    it('a withdrawal does not claim the merchant ran out of time while the page cannot refresh', async () => {
+      const W = { ...ORDER, status: 'FUNDED', refund_opens_at: NOW - 60, confirm_deadline: NOW - 60 } as Order
+      mockGetOrder.mockResolvedValueOnce(W)
+      mount()
+      await screen.findByText('The merchant did not confirm your payout in time.')
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      pollAgain()
+      await screen.findByTestId('refresh-failed')
+      expect(screen.queryByText('The merchant did not confirm your payout in time.')).toBeNull()
     })
   })
 })

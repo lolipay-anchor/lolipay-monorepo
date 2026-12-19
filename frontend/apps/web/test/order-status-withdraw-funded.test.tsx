@@ -100,5 +100,12 @@ describe('OrderStatus: withdrawal FUNDED', () => {
       ),
     ).toBeTruthy()
     expect(screen.queryByText(/Invalid Date|undefined|NaN/)).toBeNull()
+    expect(screen.queryByText('Refund open')).toBeNull()
+  })
+
+  it('does not call the merchant late thirty seconds before the deadline', async () => {
+    mount({ ...ORDER, refund_opens_at: NOW + 30, confirm_deadline: NOW + 30 } as Order)
+    await screen.findByText(/Your USDC is locked\. The provider has not marked/)
+    expect(screen.queryByText('The merchant did not confirm your payout in time.')).toBeNull()
   })
 })
