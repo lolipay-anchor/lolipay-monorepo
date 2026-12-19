@@ -1,7 +1,9 @@
 import 'reflect-metadata';
+import { Test } from '@nestjs/testing';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { ThrottlerStorageService } from '@nestjs/throttler';
+import { ThrottlerModule, ThrottlerStorageService } from '@nestjs/throttler';
+import { AppConfigService } from '../config/app-config.service';
 import { ExecutionContext } from '@nestjs/common';
 import { RATE_LIMIT_POLICY } from '../app.module';
 import { jwtSignOptions } from '../auth/jwt-options';
@@ -52,6 +54,7 @@ describe('the heartbeat is counted by wallet when the token verifies, by address
     ['wrong scheme', 'Basic abc'],
     ['signed with another secret', `Bearer ${sign(LP, 'x'.repeat(40))}`],
     ['subject that is not an address', `Bearer ${sign('not-an-address')}`],
+    ['expired', `Bearer ${new JwtService({ secret: cfg.jwtSecret }).sign({ sub: LP, cls: 'session' }, { issuer: jwtSignOptions(cfg).issuer, audience: cfg.jwtAudience, expiresIn: -10 })}`],
     ['wrong audience', `Bearer ${sign(LP, cfg.jwtSecret, 'other')}`],
   ])('%s falls back to the address', async (_l, auth) => {
     const g = await makeGuard();
@@ -92,5 +95,20 @@ describe('the heartbeat is counted by wallet when the token verifies, by address
     }
     expect(refused).toBeGreaterThan(0);
     await expect(g.canActivate(beat(`Bearer ${sign(OTHER)}`))).resolves.toBe(true);
+  });
+});
+
+describe('the guard is wired through Nest the way the application registers it', () => {
+  it('gets its configuration injected and tracks a verified token as its wallet', async () => {
+    const mod = await Test.createTestingModule({
+      imports: [ThrottlerModule.forRoot(RATE_LIMIT_POLICY)],
+      providers: [
+        { provide: AppConfigService, useValue: cfg },
+        HeartbeatThrottlerGuard,
+      ],
+    }).compile();
+    const guard = mod.get(HeartbeatThrottlerGuard);
+    expect(await trackerOf(guard, beat(`Bearer ${sign(LP)}`))).toBe(`wallet:${LP}`);
+    await mod.close();
   });
 });
