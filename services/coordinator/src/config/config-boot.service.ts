@@ -72,7 +72,7 @@ export class ConfigBootService implements OnModuleInit {
     if (this.cfg.networkPassphrase === Networks.PUBLIC) {
       if (this.cfg.diditEnvironment !== 'live') {
         throw new Error(
-          `refusing to start: DIDIT_ENVIRONMENT is ${this.cfg.diditEnvironment} while the network is public, and a mocked environment reports screenings that never happened`,
+          `refusing to start: DIDIT_ENVIRONMENT is ${this.cfg.diditEnvironment || 'not set'} while the network is public, and a mocked environment reports screenings that never happened`,
         );
       }
       if (!this.cfg.diditApiKey || !this.cfg.diditWorkflowId) {

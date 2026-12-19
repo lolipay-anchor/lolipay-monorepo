@@ -109,7 +109,7 @@ export class Sep12Service {
     if (conclusion.unrecognisedStatus !== undefined) {
       return this.refusals.record('a delivery reported a status this anchor does not recognise');
     }
-    if (conclusion.environment !== this.cfg.diditEnvironment) {
+    if (!this.cfg.diditEnvironment || conclusion.environment !== this.cfg.diditEnvironment) {
       return this.refusals.record('a delivery came from an environment this deployment is not configured for');
     }
 

@@ -52,6 +52,18 @@ describe('a missing DIDIT_ENVIRONMENT does not read as live', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each(['', undefined])('a delivery carrying environment %p is refused when none is configured', async (environment) => {
+    const refusals = new DiditRefusalsService();
+    const record = jest.spyOn(refusals, 'record');
+    const prisma: any = { $transaction: jest.fn() };
+    const people = { lookupPerson: jest.fn() } as any;
+    const svc = new Sep12Service(prisma, people, {} as any, { diditEnvironment: '' } as any, refusals);
+    await svc.applyDelivery({ customerRef: 'GABC', environment } as any, new Date());
+    expect(record).toHaveBeenCalledWith('a delivery came from an environment this deployment is not configured for');
+    expect(people.lookupPerson).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('the public network refuses to start with the setting missing', async () => {
     const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
     const cfg = {
@@ -70,6 +82,6 @@ describe('a missing DIDIT_ENVIRONMENT does not read as live', () => {
     } as any;
     const prisma = { config: { upsert: jest.fn(async () => ({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET })), update: jest.fn() } } as any;
     const stellar = { readEscrowPlatformDefaults: jest.fn(async () => ({ platformFeeBps: 30, platformWallet: WALLET })) } as any;
-    await expect(new ConfigBootService(prisma, cfg, stellar).onModuleInit()).rejects.toThrow(/DIDIT_ENVIRONMENT/);
+    await expect(new ConfigBootService(prisma, cfg, stellar).onModuleInit()).rejects.toThrow(/DIDIT_ENVIRONMENT is not set while/);
   });
 });
