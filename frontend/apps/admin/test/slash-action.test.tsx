@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 
@@ -284,10 +284,22 @@ describe('the operator can see the clock they are racing', () => {
     )
   }
 
-  it('shows how long is left rather than leaving the operator to guess', async () => {
-    withState({ slash_deadline: Math.floor(Date.now() / 1000) + 7200 })
-    const w = await screen.findByTestId('slash-window')
-    await waitFor(() => expect(w.textContent).toMatch(/1h 5[0-9]m left/))
+  it('shows how long is left and keeps counting down while the page stays open', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+      withState({ slash_deadline: Math.floor(Date.now() / 1000) + 5430 })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByTestId('slash-window').textContent).toContain('1h 30m left to sign this.')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000)
+      })
+      expect(screen.getByTestId('slash-window').textContent).toContain('1h 29m left to sign this.')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('raises the alarm when under an hour remains', async () => {
