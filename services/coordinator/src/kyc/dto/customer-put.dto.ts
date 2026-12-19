@@ -29,6 +29,11 @@ export class CustomerPutDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
+  transaction_id?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(255)
   first_name?: string;
 

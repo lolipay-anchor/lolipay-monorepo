@@ -287,4 +287,53 @@ describe('PUT /customer registers a customer without keeping what it was told', 
       .send({ ...complete, callback: 'https://evil.example' });
     expect(res.status).toBe(400);
   });
+
+  it('put with id of the caller answers 202 with that id, for a bare account and for one with a memo', async () => {
+    const kp = Keypair.random();
+    const bare = await anchorToken(app, kp);
+    const own = await request(app.getHttpServer())
+      .put('/customer').set('Authorization', `Bearer ${bare}`)
+      .send({ id: kp.publicKey(), ...complete })
+      .expect(202);
+    expect(own.body.id).toBe(kp.publicKey());
+
+    const withMemo = await anchorToken(app, kp, 1001);
+    const subject = `${kp.publicKey()}:1001`;
+    const memoOwn = await request(app.getHttpServer())
+      .put('/customer').set('Authorization', `Bearer ${withMemo}`)
+      .send({ id: subject, ...complete })
+      .expect(202);
+    expect(memoOwn.body.id).toBe(subject);
+  });
+
+  it('put with id of somebody else answers the 404 a get gives and stores nothing', async () => {
+    const victim = Keypair.random();
+    const victimToken = await anchorToken(app, victim);
+    await request(app.getHttpServer())
+      .put('/customer').set('Authorization', `Bearer ${victimToken}`)
+      .send(complete).expect(202);
+
+    const jwt = await anchorToken(app, Keypair.random());
+    const asked = await request(app.getHttpServer())
+      .put('/customer').set('Authorization', `Bearer ${jwt}`)
+      .send({ id: victim.publicKey(), ...complete });
+    const viaGet = await request(app.getHttpServer())
+      .get(`/customer?id=${victim.publicKey()}`).set('Authorization', `Bearer ${jwt}`);
+    expect(asked.status).toBe(404);
+    expect(asked.body).toEqual(viaGet.body);
+  });
+
+  it('put with id of the bare account from a token that carries a memo answers 404, and the reverse', async () => {
+    const kp = Keypair.random();
+    const withMemo = await anchorToken(app, kp, 1001);
+    const bare = await anchorToken(app, kp);
+    await request(app.getHttpServer())
+      .put('/customer').set('Authorization', `Bearer ${withMemo}`)
+      .send({ id: kp.publicKey(), ...complete })
+      .expect(404);
+    await request(app.getHttpServer())
+      .put('/customer').set('Authorization', `Bearer ${bare}`)
+      .send({ id: `${kp.publicKey()}:1001`, ...complete })
+      .expect(404);
+  });
 });

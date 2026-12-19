@@ -20,8 +20,35 @@ describe('put with id', () => {
     await expect(parse({ id: account })).resolves.toMatchObject({ id: account });
   });
 
-  it('put with id longer than the id of a get is refused by the body validation', async () => {
-    await expect(parse({ id: 'x'.repeat(121) })).rejects.toThrow();
+  it('put with id over 120 characters is refused', async () => {
+    await expect(parse({ id: 'x'.repeat(121) })).rejects.toMatchObject({
+      response: { message: ['id must be shorter than or equal to 120 characters'] },
+    });
+  });
+
+  it('put with id of 77 characters, the longest this anchor issues, is accepted', async () => {
+    const longest = `${account}:${'9'.repeat(20)}`;
+    expect(longest).toHaveLength(77);
+    await expect(parse({ id: longest })).resolves.toMatchObject({ id: longest });
+  });
+
+  it('put with id null counts as no id', async () => {
+    const { controller, service } = build();
+    await controller.put(req, (await parse({ id: null, first_name: 'Ana' })) as any);
+    expect(service.put).toHaveBeenCalledWith(account, { first_name: 'Ana' });
+  });
+
+  it('put with id empty is not the caller and answers 404', async () => {
+    const { controller, service } = build();
+    const err = await controller.put(req, (await parse({ id: '' })) as any).catch((e) => e);
+    expect(err).toBeInstanceOf(NotFoundException);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with id and transaction_id accepts both and passes neither on', async () => {
+    const { controller, service } = build();
+    await controller.put(req, (await parse({ id: account, transaction_id: 't1', first_name: 'Ana' })) as any);
+    expect(service.put).toHaveBeenCalledWith(account, { first_name: 'Ana' });
   });
 
   it('put with id of the caller behaves exactly as without it', async () => {

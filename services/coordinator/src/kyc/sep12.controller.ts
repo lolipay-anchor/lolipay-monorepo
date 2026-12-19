@@ -31,7 +31,7 @@ function speaksFor(subject: string): { account: string; memo?: string } {
 }
 
 function assertOwnId(id: string | undefined, subject: string) {
-  if (id !== undefined && id !== subject) {
+  if (id != null && id !== subject) {
     throw new NotFoundException('no customer by that id belongs to this account');
   }
 }
@@ -82,7 +82,7 @@ export class Sep12Controller {
     if (dto.memo !== undefined && dto.memo !== speaking.memo) {
       throw new BadRequestException('memo does not match the memo this token carries');
     }
-    const { id: _i, account: _a, memo: _m, memo_type: _mt, type: _t, ...fields } = dto;
+    const { id: _i, transaction_id: _ti, account: _a, memo: _m, memo_type: _mt, type: _t, ...fields } = dto;
     return this.sep12.put(subject, fields as Record<string, string>);
   }
 }
