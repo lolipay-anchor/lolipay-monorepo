@@ -120,3 +120,44 @@ describe('slash-state for a resolver', () => {
     await expect(svc.orderForSlashState('order-1')).resolves.toBeDefined();
   });
 });
+
+describe('the staking contract id the console is given', () => {
+  it('is the staking contract and not the escrow', () => {
+    const { svc } = svcWith({ resolverAddress: RESOLVER });
+    expect(svc.stakingContractId()).toBe('CSTAKING');
+    expect(svc.stakingContractId()).not.toBe('CCURRENT');
+  });
+});
+
+describe('a resolver slash is tied to the order\'s own escrow and to a dispute seen on chain, like slash-state', () => {
+  it('refuses a slash on an order whose own escrow names a different resolver, before building anything', async () => {
+    const { svc, stellar } = svcWith({ resolverAddress: RESOLVER, live: 'GNEWRESOLVER' });
+    await expect(svc.buildSlashTx('order-1', RESOLVER, 1n, 'resolver')).rejects.toThrow(/not the resolver/);
+    expect(stellar.buildSlashTx).not.toHaveBeenCalled();
+    expect(stellar.readEscrowResolver).toHaveBeenCalledWith('COLDESCROW');
+  });
+
+  it('refuses a slash on an order with no dispute seen on chain', async () => {
+    const { svc, stellar } = svcWith({ resolverAddress: RESOLVER, disputeAt: null });
+    await expect(svc.buildSlashTx('order-1', RESOLVER, 1n, 'resolver')).rejects.toThrow(/dispute/);
+    expect(stellar.buildSlashTx).not.toHaveBeenCalled();
+  });
+
+  it('builds it when the own escrow names the caller', async () => {
+    const { svc, stellar } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
+    await svc.buildSlashTx('order-1', RESOLVER, 1n, 'resolver');
+    expect(stellar.buildSlashTx).toHaveBeenCalled();
+  });
+});
+
+describe('the signer is judged before the order status, so the answer is 403 and not a 409 that says what state an order is in', () => {
+  it('resolve: a wallet the contract does not name gets 403 on an order that is not disputed', async () => {
+    const { svc } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
+    await expect(svc.buildResolveTx('order-1', CONTRACT_ADMIN, 'refund')).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('slash: a wallet the contract does not name gets 403 before the order is looked at further', async () => {
+    const { svc } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
+    await expect(svc.buildSlashTx('order-1', CONTRACT_ADMIN, 1n)).rejects.toMatchObject({ status: 403 });
+  });
+});

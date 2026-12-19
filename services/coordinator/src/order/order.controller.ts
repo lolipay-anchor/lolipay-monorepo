@@ -148,7 +148,7 @@ export class OrderController {
     if (!/^[0-9]+$/.test(amount ?? '')) {
       throw new BadRequestException('amount must be a whole number of USDC base units');
     }
-    return this.tx.buildSlashTx(id, req.user.address, BigInt(amount));
+    return this.tx.buildSlashTx(id, req.user.address, BigInt(amount), req.user.role);
   }
 
   @Post(':id/proof')

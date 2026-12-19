@@ -262,11 +262,11 @@ export class OrderTxService {
     });
     if (!order) throw new NotFoundException('order not found');
 
+    await this.assertDisputeSigner(this.status.contractIdFor(order), callerAddress, 'escrow');
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
     if (currentOrder.status !== 'DISPUTED') {
       throw new ConflictException('order is not in DISPUTED status');
     }
-    await this.assertDisputeSigner(this.status.contractIdFor(currentOrder), callerAddress, 'escrow');
     try {
       return await this.stellar.buildResolveTx(
         this.status.contractIdFor(currentOrder),
@@ -283,12 +283,17 @@ export class OrderTxService {
     orderId: string,
     callerAddress: string,
     amount: bigint,
+    role?: string,
   ): Promise<{ xdr: string; networkPassphrase: string }> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: { lp: true },
     });
     if (!order) throw new NotFoundException('order not found');
+    if (role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, this.status.contractIdFor(order), callerAddress);
+    }
+    await this.assertDisputeSigner(this.cfg.stakingContractId, callerAddress, 'staking contract');
     const lp = requireLp(order);
 
     if (amount <= 0n) {
@@ -311,8 +316,6 @@ export class OrderTxService {
         'a slash is restitution after settlement — this order has not settled, and while it has not, releasing or refunding the escrow is the remedy',
       );
     }
-
-    await this.assertDisputeSigner(this.cfg.stakingContractId, callerAddress, 'staking contract');
 
     let chain;
     try {
