@@ -360,4 +360,13 @@ describe('the withdrawal signing claims follow the page script', () => {
 
     expect(text).toContain('A withdrawal in dispute has the same status')
   })
+
+  it('tells an integrator what PUT /customer takes, refuses and answers for an id', async () => {
+    const text = await read()
+
+    expect(text).toContain('PUT /customer accepts the text fields that GET /customer names, as JSON, a URL-encoded form or multipart')
+    expect(text).toContain('It takes no files: a request that carries one is refused')
+    expect(text).toContain('If you send an id, send the one this anchor returned to you. Any other id answers 404.')
+    expect(text).not.toContain('PUT /customer accepts the fields it names')
+  })
 })

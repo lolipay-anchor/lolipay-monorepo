@@ -362,7 +362,7 @@ export default async function AnchorPage() {
         <Points
           items={[
             'GET /customer returns what this anchor holds and what it still needs. It is where your wallet reads identity state; the SEP-24 transaction record also carries kyc_verified. On testnet, kyc_verified can be true after a test identity check, which does not confirm a real document.',
-            'PUT /customer accepts the fields it names and answers 202. The account and memo you send must match the ones your token speaks for, or it is refused.',
+            'PUT /customer accepts the text fields that GET /customer names, as JSON, a URL-encoded form or multipart, and answers 202. It takes no files: a request that carries one is refused, because the person shows their document to the identity provider. The account and memo you send must match the ones your token speaks for, or the request is refused. If you send an id, send the one this anchor returned to you. Any other id answers 404.',
             'DELETE /customer/:account removes the verification this anchor holds for that person and clears the contact detail stored with it. One thing it does not remove: a refusal. The anchor keeps the fact that an identity was refused and clears its details.',
           ]}
         />
