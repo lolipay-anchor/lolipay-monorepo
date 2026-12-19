@@ -678,7 +678,6 @@ describe('IndexerService.applyEvent', () => {
         expect(eventPos()).toBe(pos);
         expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
         expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
-        expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
       },
     );
 

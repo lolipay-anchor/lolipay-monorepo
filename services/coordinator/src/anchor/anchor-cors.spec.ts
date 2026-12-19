@@ -115,3 +115,20 @@ describe('the KYC server the toml advertises is reachable from a browser wallet'
     );
   });
 });
+
+describe('the app lets the page read the server time, and the anchor surface does not', () => {
+  it('exposes Date on an ordinary route', () => {
+    expect(anchorCorsOptions('/lp/assignments', ['https://lp.lolipay.app']).exposedHeaders).toEqual(['Date']);
+  });
+
+  it('exposes Date even when the allowlist is empty, because the origin is then refused anyway', () => {
+    expect(anchorCorsOptions('/lp/assignments', []).exposedHeaders).toEqual(['Date']);
+  });
+
+  it.each(['/auth', '/customer', '/customer/GABC', '/sep24/transactions'])(
+    'exposes nothing on the anchor path %s',
+    (path) => {
+      expect(anchorCorsOptions(path, []).exposedHeaders).toBeUndefined();
+    },
+  );
+});
