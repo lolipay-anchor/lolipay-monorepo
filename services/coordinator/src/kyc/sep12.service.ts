@@ -147,7 +147,16 @@ export class Sep12Service {
       const tagged = customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag);
       if (standing?.status === 'REJECTED') {
         if (!strongerThan(conclusion.rejectionReason, standing.rejectionReason)) return;
-        if (!followed && !(refusing && tagged)) return;
+        if (!followed && !(refusing && tagged)) {
+          if (!tagged) {
+            this.refusals.droppedOutOfSession(
+              'a delivery named a session this anchor cannot show it opened',
+              true,
+              sessionLabel(conclusion.providerRef),
+            );
+          }
+          return;
+        }
         await tx.kycVerification.update({ where: { customerRef }, data: { rejectionReason: conclusion.rejectionReason } });
         return 'strengthened' as const;
       }

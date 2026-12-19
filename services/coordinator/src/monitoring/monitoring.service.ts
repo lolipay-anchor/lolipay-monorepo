@@ -43,10 +43,11 @@ const DISPUTE_URGENT_ADVICE =
   'within 24 hours after the verdict and at most 96 hours after settlement. Steps: ADR 0061, decision 2.';
 
 const OUT_OF_SESSION_REFUSAL_ADVICE =
-  'Was the Didit webhook secret replaced after these sessions were opened? If not, there is nothing to do. ' +
-  'If so, look up each listed session in Didit. Follow up only if lolipay opened the session and Didit declined it: ' +
-  'suspend the provider if that person is one. A user cannot be refused from the console. ' +
-  '"none" means the delivery named no session, so it cannot be looked up.';
+  'None of these was saved, so someone approved before may still trade. ' +
+  'Was the Didit webhook secret replaced after these sessions opened? If not, do nothing. ' +
+  'If so, find each in Didit. Act only if its vendor data is a wallet address, a dot and 64 characters: suspend the provider if that person is one. ' +
+  'A user cannot be refused from the console. ' +
+  '"none" names no session.';
 
 export const MONITORING_ALERT_SCOPE = [
   'no_lp_matchable',
