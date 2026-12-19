@@ -222,9 +222,8 @@ describe('open_dispute urgency', () => {
     expect(texts).toHaveLength(3);
     expect(texts.filter((t: string) => t.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
     expect(texts[0]).toContain(
-      'From 24 hours after the dispute opened on chain, the contract admin can decide too, not only the resolver. ' +
-        'Ask the other party for their side first; no answer is not evidence against them. Decide on who was owed. ' +
-        'Do not appoint a new resolver only to get a verdict. If the order was already settled, a stake payment must be signed ' +
+      'From 24 hours after a dispute opened on chain, the contract admin can decide it as well as the resolver. ' +
+        'Ask the other party for their side first. If the order was already settled, a stake payment must be signed ' +
         'within 24 hours after the verdict and at most 96 hours after settlement. Steps: ADR 0061, decision 2.',
     );
     for (const t of texts) expect(t).toContain('nobody has resolved it');
@@ -384,8 +383,8 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(found[0].urgency).toBe('routine');
     expect(found[0].fingerprint).toBe('2026-12-19T10:00:00.000Z');
     expect(found[0].text).toBe(
-      '2 customers were refused for a sanctions or watchlist match in the last 24 hours. ' +
-        'The refusal stands. Read the match in Didit before anything else is decided about the person, and do not set a refusal back.',
+      'A sanctions or watchlist match was recorded for 2 customers in the last 24 hours. ' +
+        'Each of them is refused. Read the match in Didit before you do anything else about that person, and do not set the refusal back.',
     );
     expect(found[0].text).not.toMatch(/sess/i);
   });
@@ -481,8 +480,8 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
       const { svc, raised } = make({ disputes: 1, disputeAt: new Date(Date.UTC(2026, 11, 19, 12) - 25 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
       await svc.checkAndAlert();
       const a = raised[0].list.find((x: any) => x.key === 'open_dispute:d0');
-      expect(a.text).toContain('it needs a decision now. From 24 hours after the dispute opened on chain, the contract admin can decide too, not only the resolver.');
-      expect(a.text).toContain('Do not appoint a new resolver only to get a verdict.');
+      expect(a.text).toContain('and nobody has resolved it. From 24 hours after a dispute opened on chain, the contract admin can decide it as well as the resolver.');
+      expect(a.text).not.toContain('needs a decision now');
       expect(a.text.endsWith('Steps: ADR 0061, decision 2.')).toBe(true);
       expect(a.text).not.toContain('can decide now');
     } finally {

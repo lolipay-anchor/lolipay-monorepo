@@ -37,9 +37,8 @@ import {
 const INDEXER_LAG_ALERT_SECONDS = 120;
 
 const DISPUTE_URGENT_ADVICE =
-  'From 24 hours after the dispute opened on chain, the contract admin can decide too, not only the resolver. ' +
-  "Ask the other party for their side first; no answer is not evidence against them. Decide on who was owed. " +
-  'Do not appoint a new resolver only to get a verdict. If the order was already settled, a stake payment must be signed ' +
+  'From 24 hours after a dispute opened on chain, the contract admin can decide it as well as the resolver. ' +
+  'Ask the other party for their side first. If the order was already settled, a stake payment must be signed ' +
   'within 24 hours after the verdict and at most 96 hours after settlement. Steps: ADR 0061, decision 2.';
 
 const OUT_OF_SESSION_REFUSAL_ADVICE =
@@ -268,7 +267,7 @@ export class MonitoringService {
         const text = stale
           ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
           : overdue
-            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it — it needs a decision now.${adviceGiven ? '' : ` ${DISPUTE_URGENT_ADVICE}`}`
+            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it.${adviceGiven ? '' : ` ${DISPUTE_URGENT_ADVICE}`}`
             : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`;
         if (overdue) adviceGiven = true;
         return {
@@ -534,8 +533,8 @@ export class MonitoringService {
           fingerprint: newest ? newest.updatedAt.toISOString() : String(matched),
           urgency: 'routine',
           text:
-            `${matched} ${matched === 1 ? 'customer was' : 'customers were'} refused for a sanctions or watchlist match in the last 24 hours. ` +
-            `The refusal stands. Read the match in Didit before anything else is decided about the person, and do not set a refusal back.`,
+            `A sanctions or watchlist match was recorded for ${matched} ${matched === 1 ? 'customer' : 'customers'} in the last 24 hours. ` +
+            `${matched === 1 ? 'That customer is' : 'Each of them is'} refused. Read the match in Didit before you do anything else about that person, and do not set the refusal back.`,
         });
       }
     } catch (e) {
