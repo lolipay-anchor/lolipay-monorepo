@@ -603,12 +603,12 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
 
   it('pages a spent budget as urgently as a provider outage, because no new customer can start verification either way', async () => {
     const { svc, raised, refusals } = quiet();
-    refusals.budgetExhausted('this anchor has already opened 200 verifications in the last day, which is its whole budget');
+    refusals.budgetExhausted('this anchor has used 200 of its 200 starts in the last day, counting attempts whose result is unknown');
     await svc.checkAndAlert();
     const alert = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_budget_exhausted');
     expect(alert).toBeDefined();
     expect(alert.text).toBe(
-      '1 customers were turned away because this anchor has already opened 200 verifications in the last day, which is its whole budget. ' +
+      '1 customers were turned away because this anchor has used 200 of its 200 starts in the last day, counting attempts whose result is unknown. ' +
         'This is the ceiling this anchor was configured with.',
     );
     expect(alert.urgency).toBe('urgent');
@@ -1056,8 +1056,12 @@ describe('dispute alerts follow the hearing rule', () => {
   });
 
   it('keeps two settled urgent disputes inside the alert text budget', async () => {
-    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) }, new Date(now - 30 * HOUR), 2);
-    const length = alerts.map((a: any) => a.text).join(' ').length;
+    const { svc, raised, prisma } = make({ disputes: 2, disputeAt: new Date(now - 30 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    const row = (i: number) => ({ id: `${i}`.repeat(36).slice(0, 36), tradeId: `${i}`.repeat(64).slice(0, 64), disputeAt: new Date(now - 30 * HOUR), createdAt: new Date(now), settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) });
+    prisma.order.findMany = jest.fn().mockResolvedValueOnce([row(1), row(2)]).mockResolvedValue([]);
+    await svc.checkAndAlert();
+    const length = raised[0].list.filter((a: any) => a.key.startsWith('open_dispute:')).map((a: any) => a.text).join(' · ').length;
+    expect(length).toBeGreaterThan(900);
     expect(length).toBeLessThan(ALERT_TEXT_BUDGET)
   });
 

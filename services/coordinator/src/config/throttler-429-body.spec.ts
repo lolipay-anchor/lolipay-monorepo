@@ -1,7 +1,9 @@
 import { Controller, Get, INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { HeartbeatThrottlerGuard } from '../lp/heartbeat-throttler.guard';
+import { AppConfigService } from './app-config.service';
 import request from 'supertest';
 
 @Controller('probe')
@@ -12,14 +14,14 @@ class ProbeController {
   }
 }
 
-describe('the 429 body of the installed limiter, which the apps replace with their own sentence', () => {
+describe('characterisation: the 429 body of the coordinator limiter, which the apps replace with their own sentence', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 1 }])],
       controllers: [ProbeController],
-      providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+      providers: [{ provide: APP_GUARD, useClass: HeartbeatThrottlerGuard }, { provide: AppConfigService, useValue: {} }],
     }).compile();
     app = mod.createNestApplication();
     await app.init();
