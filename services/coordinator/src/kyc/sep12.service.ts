@@ -1,6 +1,6 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { IDENTITY_REFUSED_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
-import { awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS } from './screening-requirement';
+import { HIT_REFUSAL, awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS } from './screening-requirement';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonService } from '../person/person.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -39,6 +39,8 @@ export function needsNewSession(
 ): boolean {
   return (row?.status === 'PROCESSING' && !stillInFlight(row)) || staleAcceptance(row, requireAml);
 }
+
+const sessionLabel = (ref: unknown) => String(ref ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
 
 const PROVIDED = Object.fromEntries(
   REQUIRED_KYC_FIELDS.map((f) => [f, KYC_FIELD_DESCRIPTORS[f]]),
@@ -119,9 +121,14 @@ export class Sep12Service {
       }
 
       const standing = await tx.kycVerification.findUnique({ where: { customerRef } });
-      if (standing?.status === 'REJECTED') return;
       const followed = !!standing?.providerRef && standing.providerRef === conclusion.providerRef;
       const tagged = customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag);
+      if (standing?.status === 'REJECTED') {
+        if (conclusion.rejectionReason !== HIT_REFUSAL || standing.rejectionReason === HIT_REFUSAL) return;
+        if (!followed && !(refusing && tagged)) return;
+        await tx.kycVerification.update({ where: { customerRef }, data: { rejectionReason: HIT_REFUSAL } });
+        return 'strengthened';
+      }
       if (!followed && !(refusing && tagged)) {
         this.log.warn(
           `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: the row does not follow that session and the delivery is not a signed refusal`,
@@ -130,16 +137,18 @@ export class Sep12Service {
           this.refusals.droppedOutOfSession(
             'a delivery named a session this anchor cannot show it opened',
             refusing,
-            String(conclusion.providerRef ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),
+            sessionLabel(conclusion.providerRef),
           );
         }
         return;
       }
       if (!refusing && standing?.deliveredAt && standing.deliveredAt > deliveredAt) return;
       await this.writeDelivery(tx, customerRef, person.id, conclusion, deliveredAt, standing);
-      return true;
+      return 'written';
     });
-    if (written) this.refusals.applied();
+    if (written === 'strengthened') {
+      this.refusals.refusalStrengthened(sessionLabel(conclusion.providerRef));
+    } else if (written) this.refusals.applied();
   }
 
   private async writeDelivery(

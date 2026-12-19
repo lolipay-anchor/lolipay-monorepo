@@ -51,6 +51,7 @@ export const MONITORING_ALERT_SCOPE = [
   'didit_screening_unavailable',
   'didit_refused_last_day',
   'didit_out_of_session_deliveries',
+  'didit_refusal_strengthened',
   'didit_unscreened_acceptances_last_day',
   'didit_provider_unreachable',
   'didit_deliveries_unauthenticated',
@@ -519,6 +520,19 @@ export class MonitoringService {
           `A refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: ` +
           `a stranger naming a customer or a replaced webhook secret needs action; a session from before signing began needs none. ` +
           `Most recent reason: ${refusals.outOfSessionReason}.`,
+      });
+    }
+
+    if (refusals.strengthenedRefusals > 0) {
+      const n = refusals.strengthenedRefusals;
+      alerts.push({
+        key: 'didit_refusal_strengthened',
+        fingerprint: refusals.strengthenedSessions[0],
+        urgency: 'urgent',
+        text:
+          `${n} ${n === 1 ? 'customer' : 'customers'} already refused for a milder reason ${n === 1 ? 'was' : 'were'} reported as a sanctions or watchlist match in the last 24 hours ` +
+          `(most recent sessions first: ${refusals.strengthenedSessions.join(', ')}). The refusal stands and its recorded reason is now the match. ` +
+          `Read the session at the vendor before anything else is decided about this person, and do not set either refusal back.`,
       });
     }
 

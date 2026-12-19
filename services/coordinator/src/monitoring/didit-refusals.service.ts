@@ -9,6 +9,7 @@ export class DiditRefusalsService {
   private outOfSessionAt: number[] = [];
   private outOfSessionRefused: { at: number; session: string }[] = [];
   private outOfSessionReason?: string;
+  private strengthened: { at: number; session: string }[] = [];
   private providerFailures = 0;
   private providerReason?: string;
   private unauthenticated = 0;
@@ -32,6 +33,10 @@ export class DiditRefusalsService {
     this.outOfSessionAt.push(at);
     if (refusing) this.outOfSessionRefused.push({ at, session: session ?? 'none' });
     this.outOfSessionReason = reason;
+  }
+
+  refusalStrengthened(session: string): void {
+    this.strengthened.push({ at: Date.now(), session });
   }
 
   couldNotAuthenticate(reason: string): void {
@@ -83,6 +88,8 @@ export class DiditRefusalsService {
     outOfSessionRefusals: number;
     outOfSessionRefusalSessions: string[];
     outOfSessionReason?: string;
+    strengthenedRefusals: number;
+    strengthenedSessions: string[];
     providerFailures: number;
     providerReason?: string;
     unauthenticated: number;
@@ -92,6 +99,8 @@ export class DiditRefusalsService {
     performsAml?: boolean;
   } {
     const outOfSession = this.outOfSessionInWindow();
+    const since = Date.now() - OUT_OF_SESSION_WINDOW_MS;
+    this.strengthened = this.strengthened.filter((r) => r.at > since);
     return {
       count: this.count,
       lastReason: this.lastReason,
@@ -99,6 +108,8 @@ export class DiditRefusalsService {
       outOfSessionRefusals: this.outOfSessionRefused.length,
       outOfSessionRefusalSessions: [...new Set(this.outOfSessionRefused.map((r) => r.session).reverse())].slice(0, 5),
       outOfSessionReason: this.outOfSessionReason,
+      strengthenedRefusals: this.strengthened.length,
+      strengthenedSessions: [...new Set(this.strengthened.map((r) => r.session).reverse())].slice(0, 5),
       providerFailures: this.providerFailures,
       providerReason: this.providerReason,
       unauthenticated: this.unauthenticated,

@@ -359,6 +359,25 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries')).toBeUndefined();
   });
 
+  it('raises one urgent alert for a refusal made stronger by a sanctions hit, naming the session and saying the refusal stays', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.refusalStrengthened('sess-9');
+    await svc.checkAndAlert();
+    const found = raised.flatMap((r) => r.list).filter((a: any) => a.key === 'didit_refusal_strengthened');
+    expect(found).toHaveLength(1);
+    expect(found[0].urgency).toBe('urgent');
+    expect(found[0].fingerprint).toBe('sess-9');
+    expect(found[0].text).toContain('1 customer');
+    expect(found[0].text).toContain('sess-9');
+    expect(found[0].text).toContain('stands');
+  });
+
+  it('stays quiet when no refusal was made stronger', async () => {
+    const { svc, raised } = quiet();
+    await svc.checkAndAlert();
+    expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_refusal_strengthened')).toBeUndefined();
+  });
+
   it('alerts on the first refusal dropped for naming a session this anchor cannot show it opened, because a stranger can name anybody', async () => {
     const { svc, raised, refusals } = quiet();
     refusals.droppedOutOfSession('a delivery named a session this anchor cannot show it opened', true);
