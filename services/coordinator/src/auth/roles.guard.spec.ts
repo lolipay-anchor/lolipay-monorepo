@@ -48,8 +48,8 @@ describe('RolesGuard and the resolver role', () => {
     expect(admits('admin', 'resolve', 'GR')).toBe(false);
   });
 
-  it('falls back to today\'s admission when no config is wired', () => {
-    expect(admits('admin', 'resolve', 'GR', false)).toBe(true);
+  it('adds no extra admission when no config is wired, so a missing config cannot reopen the admin\'s verdict routes', () => {
+    expect(admits('admin', 'resolve', 'GR', false)).toBe(false);
   });
 
   it('does not let the until-set admission leak to other roles', () => {

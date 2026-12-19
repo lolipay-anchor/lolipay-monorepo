@@ -15,9 +15,10 @@ export class RolesGuard implements CanActivate {
     const { user } = ctx.switchToHttp().getRequest();
     if (user?.role === 'resolver') return !!roles?.includes('resolver');
     if (!roles?.length) return true;
-    const untilSet = this.cfg?.resolverAddress
-      ? []
-      : (this.reflector.getAllAndOverride<string[]>('rolesUntilResolverSet', targets) ?? []);
+    const untilSet =
+      this.cfg && !this.cfg.resolverAddress
+        ? (this.reflector.getAllAndOverride<string[]>('rolesUntilResolverSet', targets) ?? [])
+        : [];
     return !!user && [...roles, ...untilSet].includes(user.role);
   }
 }
