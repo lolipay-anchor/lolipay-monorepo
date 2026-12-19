@@ -80,10 +80,14 @@ export function page(title: string, body: string, refreshSecs?: number): string 
   ].join('');
 }
 
+const BLANK_ATTRS = 'maxlength="255" pattern=".*\\S.*" title="Fill in this box. Spaces alone do not count."';
+
 const IDENTITY_FIELDS: Record<string, string> = {
-  first_name: '<label for="first_name">First name</label><input id="first_name" name="first_name" required autocomplete="given-name">',
-  last_name: '<label for="last_name">Last name</label><input id="last_name" name="last_name" required autocomplete="family-name">',
-  email_address: '<label for="email_address">Email address</label><input id="email_address" name="email_address" type="email" required autocomplete="email">',
+  first_name: `<label for="first_name">First name</label><input id="first_name" name="first_name" required ${BLANK_ATTRS} autocomplete="given-name">`,
+  last_name:
+    `<label for="last_name">Last name</label><input id="last_name" name="last_name" required ${BLANK_ATTRS} autocomplete="family-name" aria-describedby="last_name_hint">` +
+    '<p class="hint" id="last_name_hint">If your document shows only one name, write it in both boxes.</p>',
+  email_address: '<label for="email_address">Email address</label><input id="email_address" name="email_address" type="email" required maxlength="255" autocomplete="email">',
   id_type:
     '<label for="id_type">Identity document</label><select id="id_type" name="id_type">' +
     '<option value="id_card" selected>KTP / national ID card</option>' +
@@ -91,7 +95,8 @@ const IDENTITY_FIELDS: Record<string, string> = {
     '<option value="drivers_license">Driving licence</option>' +
     '</select>',
   id_country_code:
-    '<label for="id_country_code">Country that issued it (3-letter code)</label><input id="id_country_code" name="id_country_code" value="IDN" pattern="[A-Za-z]{3}" maxlength="3" autocapitalize="characters" required>',
+    '<label for="id_country_code">Country that issued it (3-letter code)</label><input id="id_country_code" name="id_country_code" value="IDN" pattern="[A-Za-z]{3}" maxlength="3" title="Use the 3-letter code, for example IDN for Indonesia." autocapitalize="characters" required aria-describedby="id_country_code_hint">' +
+    '<p class="hint" id="id_country_code_hint">Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.</p>',
 };
 
 export function identityField(name: string): string {

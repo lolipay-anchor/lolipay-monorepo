@@ -206,11 +206,30 @@ describe('every screen wears the same small stylesheet', () => {
 
 describe('the identity form says what to type', () => {
   it('labels the name fields and lets the browser autofill them', () => {
-    expect(identityField('first_name')).toBe(
-      '<label for="first_name">First name</label><input id="first_name" name="first_name" required autocomplete="given-name">',
-    );
+    const first = identityField('first_name');
+    expect(first).toContain('<label for="first_name">First name</label>');
+    expect(first).toContain('autocomplete="given-name"');
+    expect(first).toContain('required');
     expect(identityField('last_name')).toContain('Last name');
     expect(identityField('last_name')).toContain('autocomplete="family-name"');
+  });
+
+  it('refuses a blank-only name and a name longer than the server takes, in the browser and without a script', () => {
+    for (const name of ['first_name', 'last_name']) {
+      const html = identityField(name);
+      expect(html).toContain('maxlength="255"');
+      expect(html).toContain('pattern=".*\\S.*"');
+      expect(html).toContain('title="Fill in this box. Spaces alone do not count."');
+    }
+    expect(identityField('email_address')).toContain('maxlength="255"');
+    expect(new RegExp('.*\\S.*').test('  ')).toBe(false);
+  });
+
+  it('tells a person with one name to write it in both boxes, under the last name', () => {
+    const html = identityField('last_name');
+    expect(html).toContain('<p class="hint" id="last_name_hint">If your document shows only one name, write it in both boxes.</p>');
+    expect(html).toContain('aria-describedby="last_name_hint"');
+    expect(identityField('first_name')).not.toContain('one name');
   });
 
   it('asks for the email as an email', () => {
@@ -231,9 +250,18 @@ describe('the identity form says what to type', () => {
   });
 
   it('fills the issuing country with IDN and accepts only a three-letter code', () => {
-    expect(identityField('id_country_code')).toBe(
-      '<label for="id_country_code">Country that issued it (3-letter code)</label><input id="id_country_code" name="id_country_code" value="IDN" pattern="[A-Za-z]{3}" maxlength="3" autocapitalize="characters" required>',
-    );
+    const html = identityField('id_country_code');
+    expect(html).toContain('<label for="id_country_code">Country that issued it (3-letter code)</label>');
+    expect(html).toContain('value="IDN" pattern="[A-Za-z]{3}" maxlength="3"');
+    expect(html).toContain('title="Use the 3-letter code, for example IDN for Indonesia."');
+    expect(html).toContain('<p class="hint" id="id_country_code_hint">Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.</p>');
+  });
+
+  it('the pattern means three letters and nothing else', () => {
+    const three = new RegExp('^(?:[A-Za-z]{3})$');
+    expect(three.test('IDN')).toBe(true);
+    expect(three.test('Indonesia')).toBe(false);
+    expect(three.test('ID')).toBe(false);
   });
 
   it('still renders a labelled required input for a field it has no words for, so a new required field is posted rather than lost', () => {

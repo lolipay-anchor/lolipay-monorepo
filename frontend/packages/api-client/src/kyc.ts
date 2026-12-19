@@ -42,3 +42,51 @@ export function explainIdentityRefusal(error: unknown): string {
   const ours = error.status < 500 ? error.status !== 401 : error.status === 503
   return ours && error.message.trim() !== '' && !/→ \d{3}$/.test(error.message) ? error.message : PLAIN_REFUSAL
 }
+
+export const IDENTITY_MAX_LENGTH = 255
+export const BLANK_PATTERN = '.*\\S.*'
+export const BLANK_TITLE = 'Fill in this box. Spaces alone do not count.'
+export const COUNTRY_TITLE = 'Use the 3-letter code, for example IDN for Indonesia.'
+export const LAST_NAME_HINT = 'If your document shows only one name, write it in both boxes.'
+export const COUNTRY_HINT =
+  'Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.'
+
+export const IDENTITY_INITIAL: Record<string, string> = { id_type: 'id_card', id_country_code: 'IDN' }
+
+export const ID_TYPE_OPTIONS = [
+  { value: 'id_card', label: 'KTP / national ID card' },
+  { value: 'passport', label: 'Passport' },
+  { value: 'drivers_license', label: 'Driving licence' },
+]
+
+const IDENTITY_LABELS: Record<string, string> = {
+  first_name: 'First name',
+  last_name: 'Last name',
+  email_address: 'Email address',
+  id_type: 'Identity document',
+  id_country_code: 'Country that issued it (3-letter code)',
+}
+
+export type IdentityFieldProps = {
+  label: string
+  type: 'text' | 'email' | 'select'
+  hint?: string
+  title?: string
+  pattern?: string
+  maxLength?: number
+  options?: typeof ID_TYPE_OPTIONS
+}
+
+export function identityFieldProps(name: string, description: string): IdentityFieldProps {
+  const label = IDENTITY_LABELS[name] ?? description
+  if (name === 'first_name') return { label, type: 'text', pattern: BLANK_PATTERN, title: BLANK_TITLE, maxLength: IDENTITY_MAX_LENGTH }
+  if (name === 'last_name') {
+    return { label, type: 'text', pattern: BLANK_PATTERN, title: BLANK_TITLE, maxLength: IDENTITY_MAX_LENGTH, hint: LAST_NAME_HINT }
+  }
+  if (name === 'email_address') return { label, type: 'email', maxLength: IDENTITY_MAX_LENGTH }
+  if (name === 'id_type') return { label, type: 'select', options: ID_TYPE_OPTIONS }
+  if (name === 'id_country_code') {
+    return { label, type: 'text', pattern: '[A-Za-z]{3}', title: COUNTRY_TITLE, maxLength: 3, hint: COUNTRY_HINT }
+  }
+  return { label, type: 'text' }
+}
