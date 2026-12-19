@@ -306,3 +306,47 @@ describe('what the page says stellar_transaction_id names on a withdrawal and on
     expect(page).not.toContain("the rupiah has been sent. stellar_transaction_id and completed_at are set")
   })
 })
+
+describe('the withdrawal signing claims follow the page script', () => {
+  const read = async () => {
+    const { container } = render(await AnchorPage())
+    return (container.textContent ?? '').replace(/\s+/g, ' ')
+  }
+
+  it('lists the network details step and the three refusal conditions, and drops the claim that any wallet works', async () => {
+    const text = await read()
+
+    expect(text).toContain('then the network details, then a signature')
+    expect(text).toContain("The address must be the withdrawal's own account")
+    expect(text).toContain('Test SDF Network ; September 2015')
+    expect(text).toContain('it must be the same account')
+    expect(text).toContain('is refused, and nothing is signed')
+    expect(text).not.toContain('Any wallet that answers that protocol')
+    expect(text).not.toContain('then an address, then a signature')
+  })
+
+  it('says what the page tells the person when it cannot reach the wallet', async () => {
+    const text = await read()
+
+    expect(text).toContain('install the Varial browser extension, add the account of the withdrawal to it, and reload the page')
+    expect(text).not.toContain('open the link in a browser where their wallet is installed')
+  })
+
+  it('says callbacks are not sent', async () => {
+    const text = await read()
+
+    expect(text).toContain('does not send callback or on_change_callback')
+  })
+
+  it('limits kyc_verified to a test identity check on testnet', async () => {
+    const text = await read()
+
+    expect(text).toContain('kyc_verified can be true after a test identity check')
+  })
+
+  it('says a disputed withdrawal also reports pending_anchor', async () => {
+    const text = await read()
+
+    expect(text).toContain('A withdrawal in dispute has the same status')
+  })
+})
