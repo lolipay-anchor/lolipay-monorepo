@@ -84,11 +84,8 @@ export class Sep12Controller {
   @HttpCode(202)
   @AllowTokenClasses('sep10')
   async put(@Req() req: any, @Body() dto: CustomerPutDto) {
-    if (req.is(['json', 'urlencoded', 'multipart']) === false) {
-      throw new UnsupportedMediaTypeException('this endpoint reads JSON, URL-encoded or multipart text fields');
-    }
     if (req.is('json') !== null && (!req.body || Object.values(req.body).includes(undefined))) {
-      throw new UnsupportedMediaTypeException('this multipart body cannot be read');
+      throw new UnsupportedMediaTypeException('this endpoint reads JSON, URL-encoded or multipart text fields, and the body sent could not be read as one');
     }
     const subject: string = req.user.address;
     const speaking = speaksFor(subject);
