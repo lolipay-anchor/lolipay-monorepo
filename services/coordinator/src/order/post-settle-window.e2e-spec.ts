@@ -11,6 +11,7 @@ import { PRICE_ADAPTER } from '../rate/rate.module';
 import { IndexerService } from '../indexer/indexer.service';
 import { OrderStatusService } from './order-status.service';
 import { OrderService } from './order.service';
+import { serializeOrderBase } from './order.serialize';
 import { OrderTxService } from './order-tx.service';
 import { onChainTradeFor } from './test-helpers';
 
@@ -55,11 +56,19 @@ describe('a settled order keeps the contract\'s dispute window whatever our own 
     stellar = mod.get(StellarReadService);
   });
 
+  let savedWindow: number | null = null;
+
   afterAll(async () => {
+    if (savedWindow !== null && savedWindow >= 0) await prisma.config.update({ where: { id: 1 }, data: { postSettleDisputeWindowSecs: savedWindow } });
+    else if (savedWindow === -1) await prisma.config.deleteMany({ where: { id: 1 } });
     await app.close();
   });
 
   beforeEach(async () => {
+    if (savedWindow === null) {
+      const existing = await prisma.config.findUnique({ where: { id: 1 } });
+      savedWindow = existing ? existing.postSettleDisputeWindowSecs : -1;
+    }
     await prisma.config.upsert({ where: { id: 1 }, update: { postSettleDisputeWindowSecs: 60 }, create: { id: 1, postSettleDisputeWindowSecs: 60, platformWallet: '' } });
     stellar.getTradeStatus.mockResolvedValue(null);
     stellar.getTradeStatusStrict.mockResolvedValue(null);
@@ -135,6 +144,9 @@ describe('a settled order keeps the contract\'s dispute window whatever our own 
     stellar.getTradeStatusStrict.mockClear();
     await expect(txs.buildRaiseDisputeTx(order.id, userKp.publicKey())).rejects.toThrow(/cannot be opened on this order now/);
     expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+    const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(row.postSettleDeadline).toBeNull();
+    expect(serializeOrderBase(row as any, {} as any).post_settle_dispute_until).toBeNull();
   });
 
   it('the provider list keeps a settled order for the contract window, with or without a stored deadline, and drops it after', async () => {
