@@ -1,6 +1,6 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { IDENTITY_REFUSED_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
-import { HIT_REFUSAL } from './screening-requirement';
+import { FINAL_DECLINE, HIT_REFUSAL } from './screening-requirement';
 import { awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS } from './screening-requirement';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonService } from '../person/person.service';
@@ -40,6 +40,12 @@ export function needsNewSession(
   requireAml: boolean,
 ): boolean {
   return (row?.status === 'PROCESSING' && !stillInFlight(row)) || staleAcceptance(row, requireAml);
+}
+
+function strongerThan(incoming: string | undefined, stored: string | null | undefined): boolean {
+  if (!stored || stored === HIT_REFUSAL) return false;
+  if (incoming === HIT_REFUSAL) return true;
+  return incoming === FINAL_DECLINE && stored !== FINAL_DECLINE;
 }
 
 export const IDENTITY_TRY_AGAIN_SENTENCE =
@@ -109,7 +115,11 @@ export class Sep12Service {
     try {
       accountOf(customerRef);
     } catch {
-      return this.refusals.droppedOutOfSession('a delivery named a customer this anchor cannot read');
+      return this.refusals.droppedOutOfSession(
+        'a delivery named a customer this anchor cannot read',
+        conclusion.status === 'REJECTED',
+        sessionLabel(conclusion.providerRef),
+      );
     }
 
     const person = await this.people.lookupPerson(customerRef);
@@ -136,9 +146,9 @@ export class Sep12Service {
       const followed = !!standing?.providerRef && standing.providerRef === conclusion.providerRef;
       const tagged = customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag);
       if (standing?.status === 'REJECTED') {
-        if (conclusion.rejectionReason !== HIT_REFUSAL || !standing.rejectionReason || standing.rejectionReason === HIT_REFUSAL) return;
+        if (!strongerThan(conclusion.rejectionReason, standing.rejectionReason)) return;
         if (!followed && !(refusing && tagged)) return;
-        await tx.kycVerification.update({ where: { customerRef }, data: { rejectionReason: HIT_REFUSAL } });
+        await tx.kycVerification.update({ where: { customerRef }, data: { rejectionReason: conclusion.rejectionReason } });
         return 'strengthened' as const;
       }
       if (!followed && !(refusing && tagged)) {
