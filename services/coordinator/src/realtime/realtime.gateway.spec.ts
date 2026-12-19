@@ -824,3 +824,41 @@ describe('a connected provider socket never writes lastHeartbeatAt, however long
     }
   });
 });
+
+describe('a socket promoted to provider by a join writes nothing to the provider row', () => {
+  it('a user socket whose wallet became an approved provider joins the room and leaves lastHeartbeatAt alone', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 900;
+    const { gw, prisma } = makeGateway({
+      verifyImpl: () => ({ sub: LP_ADDR, cls: 'session', exp }),
+      lpRow: { status: 'SUSPENDED' },
+    });
+    const socket = makeSocket({ handshake: { auth: { token: 't' }, headers: {} } });
+    await gw.handleConnection(socket);
+    expect(socket.data.role).toBe('user');
+    prisma.order.findUnique = jest.fn().mockResolvedValue({ id: 'ord-1', userAddress: LP_ADDR, lpWallet: null });
+    (prisma.lp.findUnique as jest.Mock).mockResolvedValue({ status: 'APPROVED' });
+
+    await gw.handleJoinOrder(socket, { orderId: 'ord-1' });
+
+    expect(socket.join).toHaveBeenCalledWith('lp:assignments');
+    expect(prisma.lp.update).not.toHaveBeenCalled();
+    expect(prisma.lp.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('the 60 second timer still prunes connect attempts', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('drops an address whose window has passed', async () => {
+    const { prisma } = makeGateway();
+    const gw = new RealtimeGateway({ verify: jest.fn() } as any, { adminAddresses: [] } as any, prisma);
+    try {
+      (gw as any).connectAttempts.set('GOLD', { count: 1, windowStart: Date.now() });
+      await jest.advanceTimersByTimeAsync(60_000 + 1);
+      expect((gw as any).connectAttempts.has('GOLD')).toBe(false);
+    } finally {
+      gw.onModuleDestroy();
+    }
+  });
+});
