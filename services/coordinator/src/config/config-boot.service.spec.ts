@@ -329,6 +329,19 @@ describe('the asset code never reaches the refusal about the issuer', () => {
   });
 });
 
+describe('the boot warning about an unreadable contract', () => {
+  it('keeps seed-shaped text out of the log, in either case, and keeps the cause readable', async () => {
+    const SEED = `S${'B'.repeat(55)}`;
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    const stellar = makeStellar({ readEscrowPlatformDefaults: jest.fn(async () => { throw new Error(`Unsupported address type: ${SEED} ${SEED.toLowerCase()}`); }) });
+    await new ConfigBootService(prisma, makeCfg(), stellar).onModuleInit();
+    const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged.toLowerCase()).not.toContain(SEED.toLowerCase());
+    expect(logged).toContain('Unsupported address type');
+  });
+});
+
 describe('USDC_ASSET_CODE is one to twelve letters or digits, because /sep24/info publishes it', () => {
   const SEED = `S${'B'.repeat(55)}`;
   const boot = (code: string) => {

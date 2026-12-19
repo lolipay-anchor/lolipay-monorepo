@@ -114,8 +114,9 @@ describe('ObjectStorageService', () => {
 
     it('rethrows the failure with the configured bucket and endpoint replaced by their setting names', async () => {
       const SEED = `S${'B'.repeat(55)}`;
-      mockBucketExists.mockRejectedValue(new Error(`Invalid bucket name: ${SEED} at ${SEED}.host AccessDenied`));
-      const svc = new ObjectStorageService(makeCfg({ minioBucket: SEED, minioEndpoint: SEED }));
+      const BUCKET = `S${'C'.repeat(55)}`;
+      mockBucketExists.mockRejectedValue(new Error(`Invalid bucket name: ${BUCKET} at ${SEED}.host AccessDenied`));
+      const svc = new ObjectStorageService(makeCfg({ minioBucket: BUCKET, minioEndpoint: SEED }));
       const err = await svc.ensureBucket().catch((e: unknown) => e as Error);
       expect((err as Error).message).not.toContain(SEED);
       expect((err as Error).message).toContain('AccessDenied');
@@ -142,6 +143,12 @@ describe('ObjectStorageService', () => {
       expect(message).toBe('no MINIO_BUCKET at MINIO_ENDPOINT');
     });
 
+    it('replaces the endpoint before the bucket, so a short host does not cut into the bucket setting name', async () => {
+      mockBucketExists.mockRejectedValue(new Error('bucket lolipay-uploads on minio'));
+      const message = ((await new ObjectStorageService(makeCfg({ minioBucket: 'lolipay-uploads', minioEndpoint: 'minio' })).ensureBucket().catch((e: unknown) => e)) as Error).message;
+      expect(message).toBe('bucket MINIO_BUCKET on MINIO_ENDPOINT');
+    });
+
     it('removes anything shaped like a secret seed from the failure, in either case', async () => {
       const SEED = `S${'D'.repeat(55)}`;
       mockBucketExists.mockRejectedValue(new Error(`bad ${SEED} and ${SEED.toLowerCase()}`));
@@ -161,7 +168,7 @@ describe('ObjectStorageService', () => {
       } catch (e) {
         message = (e as Error).message;
       }
-      expect(message).toContain('MINIO_ENDPOINT');
+      expect(message).toContain('MINIO_ENDPOINT or MINIO_PORT');
       expect(message).not.toContain(HOST);
     });
 

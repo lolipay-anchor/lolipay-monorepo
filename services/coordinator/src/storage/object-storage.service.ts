@@ -23,7 +23,7 @@ export class ObjectStorageService {
         secretKey: cfg.minioSecretKey,
       });
     } catch {
-      throw new Error('MINIO_ENDPOINT is not a valid endpoint');
+      throw new Error('MINIO_ENDPOINT or MINIO_PORT is not valid');
     }
   }
 
@@ -40,7 +40,7 @@ export class ObjectStorageService {
       this.logger.error('MinIO bucket check/create failed');
       const named = (text: string, value: string, name: string) =>
         value ? text.replace(new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), name) : text;
-      throw new Error(redactSecretSeeds(named(named(errorMessage(err), this.bucket, 'MINIO_BUCKET'), this.endpoint, 'MINIO_ENDPOINT')));
+      throw new Error(redactSecretSeeds(named(named(errorMessage(err), this.endpoint, 'MINIO_ENDPOINT'), this.bucket, 'MINIO_BUCKET')));
     }
   }
 
