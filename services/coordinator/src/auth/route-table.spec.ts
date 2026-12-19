@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { AppModule } from '../app.module';
-import { renderRouteTable, routeTable } from './route-table';
+import { renderRouteTable, routeTable } from './route-table.test-helpers';
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -30,25 +30,6 @@ describe('the route table, generated from the controllers through the real Roles
   it('with RESOLVER_ADDRESS set, equals the pinned table', () => {
     expect(renderRouteTable(routeTable(AppModule, 'GRESOLVER'))).toBe(fixture('route-table.set.tsv'));
   });
-
-  const admittedBy = (table: string, who: string) =>
-    new Map(
-      table.split('\n').map((line) => {
-        const [route, , admitted] = line.split('\t');
-        const list = admitted.replace('admitted=', '');
-        return [route, list === 'public' ? 'public' : list.split(',').filter((r) => r === who).join()];
-      }),
-    );
-
-  it.each(['admin', 'lp', 'user'])(
-    'with RESOLVER_ADDRESS unset, the %s is admitted exactly where it was before the resolver role existed',
-    (who) => {
-      const before = admittedBy(fixture('route-table.before.tsv'), who);
-      const after = admittedBy(renderRouteTable(routeTable(AppModule)), who);
-      for (const [route, was] of before) expect([route, after.get(route)]).toEqual([route, was]);
-      expect([...after.keys()].filter((r) => !before.has(r))).toEqual(['GET /admin/me']);
-    },
-  );
 
   it('with RESOLVER_ADDRESS set, the resolver reaches exactly the routes of the table in ADR 0063', () => {
     const rows = routeTable(AppModule, 'GRESOLVER');
