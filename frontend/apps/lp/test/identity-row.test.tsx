@@ -275,11 +275,9 @@ describe('the provider app shows the identity check as a row with an honest badg
     const other = screen.getByTestId('elsewhere')
     other.focus()
     await act(async () => {
-      await queryClient.invalidateQueries({ queryKey: ['customer'] })
+      queryClient.setQueryData(['customer'], AT_DIDIT)
     })
-    await act(async () => {
-      await queryClient.invalidateQueries({ queryKey: ['customer'] })
-    })
+    await waitFor(() => expect(screen.getByTestId('identity-message').textContent).toContain('complete it at'))
     expect(document.activeElement).toBe(other)
   })
 

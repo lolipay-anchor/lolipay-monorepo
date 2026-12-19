@@ -46,6 +46,8 @@ describe('splitProviderLink', () => {
   it.each([
     'https://verify.didit.me@evil.example/x',
     'https://user:pw@verify.didit.me/x',
+    'https://user@verify.didit.me/x',
+    'https://:pw@verify.didit.me/x',
     'https://verify.didit.me.evil.example/x',
     'https://evil.example/verify.didit.me',
     'https://sub.verify.didit.me/x',

@@ -97,9 +97,9 @@ describe('an old matchable true counts as could not check', () => {
     vi.useRealTimers()
   })
 
-  it('A turns into C once the provider read is older than 120 seconds and keeps failing', async () => {
+  it('A turns into C once the provider read is older than 120 seconds and no newer answer has arrived', async () => {
     vi.mocked(apiClient.getLpMe).mockResolvedValueOnce(provider({ matchable: true }))
-    vi.mocked(apiClient.getLpMe).mockRejectedValue(new Error('down'))
+    vi.mocked(apiClient.getLpMe).mockReturnValue(new Promise(() => {}))
     mount()
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(empty()).toBe(A)

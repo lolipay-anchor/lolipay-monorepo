@@ -57,7 +57,9 @@ describe('the line under "Online, not receiving orders" names the real reason', 
   it('waiting for a result with no link: the sentence without the pointer', async () => {
     mockRequest.mockImplementation(async () => WAITING)
     mount({ identityAccepted: false })
-    await waitFor(() => expect(reason()).toBe(HEAD))
+    await waitFor(() => expect(mockRequest).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 30))
+    expect(reason()).toBe(HEAD)
   })
 
   it('identity not passed while the status is not known: the sentence without the pointer, never a pointer to nothing', async () => {
