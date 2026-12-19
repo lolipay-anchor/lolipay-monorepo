@@ -68,6 +68,10 @@ function caseId(orderId: string): string {
   return '#' + orderId.slice(-6).toUpperCase()
 }
 
+function isPast(ms: number | null): boolean {
+  return ms !== null && ms <= Date.now()
+}
+
 function useElapsed(deadlineMs: number | null): boolean {
   const [elapsed, setElapsed] = React.useState(false)
   React.useEffect(() => {
@@ -203,15 +207,15 @@ export function OrderStatus({ id, submitFn }: Props) {
     (order.flow === 'TOP_UP' && order.status === 'REFUNDED' && order.resolution === 'released') ||
     (order.flow === 'WITHDRAW' && order.status === 'RELEASED' && order.resolution === 'refunded')
   const canPostSettleDispute =
-    postSettleDeadlineMs != null && postSettleDeadlineMs > Date.now() && !decidedForUser
+    postSettleDeadlineMs != null && !isPast(postSettleDeadlineMs) && !decidedForUser
 
-  const paymentWindowClosed = pastDeadline || (payDeadlineMs !== null && payDeadlineMs <= Date.now())
+  const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
   const cannotRefresh =
-    !!error || fetchStatus === 'paused' || wentOld || (oldAtMs !== null && oldAtMs <= Date.now())
+    !!error || fetchStatus === 'paused' || wentOld || isPast(oldAtMs)
   const closedStale = cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed
   const dangerousStale =
     cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
-  const refundWindowOpen = refundElapsed || (refundOpensAtMs !== null && refundOpensAtMs <= Date.now())
+  const refundWindowOpen = refundElapsed || isPast(refundOpensAtMs)
 
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
