@@ -63,6 +63,16 @@ describe('RESOLVER_ADDRESS is refused at boot when it could open more than the v
     );
   });
 
+  it.each([
+    ['lowercase', RESOLVER.toLowerCase()],
+    ['not an address', 'GNOTANADDRESS'],
+    ['a secret seed', Keypair.random().secret()],
+  ])('refuses a CONTRACT_ADMIN_ADDRESS that is %s, even with no resolver set', (_n, value) => {
+    expect(resolverSettingProblem(cfg({ resolverAddress: undefined, contractAdminAddress: value }))).toMatch(
+      /CONTRACT_ADMIN_ADDRESS/,
+    );
+  });
+
   it('ignores a server secret that is not a readable seed rather than failing on it', () => {
     expect(resolverSettingProblem(cfg({ attestorSecret: 'garbage' }))).toBeNull();
   });
@@ -99,6 +109,20 @@ describe('the boot service applies it', () => {
     await expect(boot({})).resolves.toBeUndefined();
     const said = warn.mock.calls.map((c) => String(c[0])).filter((m) => /RESOLVER_ADDRESS/.test(m));
     expect(said).toHaveLength(1);
+  });
+
+  it.each([
+    ['RESOLVER_ADDRESS', { resolverAddress: RESOLVER }],
+    ['CONTRACT_ADMIN_ADDRESS', { contractAdminAddress: CONTRACT_ADMIN }],
+  ])('warns once, and starts, when only %s is set', async (_n, over) => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await expect(boot(over)).resolves.toBeUndefined();
+    const said = warn.mock.calls.map((c) => String(c[0])).filter((m) => /only one of RESOLVER_ADDRESS/.test(m));
+    expect(said).toHaveLength(1);
+  });
+
+  it('refuses to start on a malformed CONTRACT_ADMIN_ADDRESS', async () => {
+    await expect(boot({ contractAdminAddress: 'gnotanaddress' })).rejects.toThrow(/refusing to start: CONTRACT_ADMIN_ADDRESS/);
   });
 
   it('does not warn once the settings are in place', async () => {

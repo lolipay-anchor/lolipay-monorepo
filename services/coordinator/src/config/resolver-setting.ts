@@ -20,6 +20,9 @@ function publicKeyOf(secret: string | undefined): string | null {
 }
 
 export function resolverSettingProblem(cfg: Settings): string | null {
+  if (cfg.contractAdminAddress && !StrKey.isValidEd25519PublicKey(cfg.contractAdminAddress)) {
+    return 'CONTRACT_ADMIN_ADDRESS is not a Stellar G address, and a value that cannot be read would silently weaken the overlap and drift checks';
+  }
   const resolver = cfg.resolverAddress;
   if (!resolver) return null;
   if (!StrKey.isValidEd25519PublicKey(resolver)) {

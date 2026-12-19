@@ -33,6 +33,11 @@ export class ConfigBootService implements OnModuleInit {
     if (resolverProblem) {
       throw new Error(`refusing to start: ${resolverProblem}`);
     }
+    if (!this.cfg.resolverAddress !== !this.cfg.contractAdminAddress) {
+      this.log.warn(
+        'only one of RESOLVER_ADDRESS and CONTRACT_ADMIN_ADDRESS is set, so the contract role drift alert has nothing to compare and the settings are half-configured',
+      );
+    }
     if (!this.cfg.resolverAddress && !this.cfg.contractAdminAddress) {
       this.log.warn(
         'RESOLVER_ADDRESS and CONTRACT_ADMIN_ADDRESS are both unset, so nobody holds the resolver console role and the contract role drift alert is silent',
