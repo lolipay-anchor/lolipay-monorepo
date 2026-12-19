@@ -1,3 +1,4 @@
+import { StrKey } from '@stellar/stellar-sdk';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { AppConfigService, corsAllowlist } from './app-config.service';
@@ -98,6 +99,8 @@ describe('the socket handshake derives its allowlist from the same function', ()
   });
 });
 
+const IDS = [1, 2, 3].map((n) => StrKey.encodeContract(Buffer.alloc(32, n)));
+
 describe('AppConfigService.escrowContractIdsExtra', () => {
   function makeCfg(value: string | undefined) {
     const c = {
@@ -115,15 +118,15 @@ describe('AppConfigService.escrowContractIdsExtra', () => {
   });
 
   it('parses a single contract id', () => {
-    expect(makeCfg('CONE').escrowContractIdsExtra).toEqual(['CONE']);
+    expect(makeCfg(IDS[0]).escrowContractIdsExtra).toEqual([IDS[0]]);
   });
 
   it('parses a comma-separated list, trimming whitespace', () => {
-    expect(makeCfg('CONE, CTWO ,CTHREE').escrowContractIdsExtra).toEqual(['CONE', 'CTWO', 'CTHREE']);
+    expect(makeCfg(`${IDS[0]}, ${IDS[1]} ,${IDS[2]}`).escrowContractIdsExtra).toEqual(IDS);
   });
 
   it('drops empty entries from stray/trailing commas', () => {
-    expect(makeCfg('CONE,,CTWO,').escrowContractIdsExtra).toEqual(['CONE', 'CTWO']);
+    expect(makeCfg(`${IDS[0]},,${IDS[1]},`).escrowContractIdsExtra).toEqual([IDS[0], IDS[1]]);
   });
 
   it('does NOT throw when unset, unlike required getters (escrowContractIdsExtra is optional)', () => {
@@ -168,5 +171,40 @@ describe('a refused setting is named and its pasted value is never printed', () 
     }
     expect(message).toContain(name);
     expect(message).not.toContain(SEED);
+  });
+});
+
+describe('a contract id is checked where it is read, and the refusal names only the setting', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const VALID = 'CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526';
+  const OTHER = 'CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ';
+  const cfg = (env: Record<string, string>) => new AppConfigService({ get: (k: string) => env[k] } as any);
+  const message = (read: () => unknown) => {
+    try {
+      read();
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return '';
+  };
+
+  it.each([
+    ['ESCROW_CONTRACT_ID', (c: AppConfigService) => c.escrowContractId],
+    ['STAKING_CONTRACT_ID', (c: AppConfigService) => c.stakingContractId],
+  ])('%s refuses a pasted seed and a placeholder, and accepts a contract id', (name, read) => {
+    for (const bad of [SEED, 'placeholder', `${VALID} `]) {
+      const m = message(() => read(cfg({ [name]: bad })));
+      expect(m).toContain(name);
+      expect(m).not.toContain(bad.trim());
+    }
+    expect(read(cfg({ [name]: VALID }))).toBe(VALID);
+  });
+
+  it('ESCROW_CONTRACT_IDS_EXTRA refuses one bad entry among good ones without printing it', () => {
+    const m = message(() => cfg({ ESCROW_CONTRACT_IDS_EXTRA: `${VALID}, ${SEED}` }).escrowContractIdsExtra);
+    expect(m).toContain('ESCROW_CONTRACT_IDS_EXTRA');
+    expect(m).not.toContain(SEED);
+    expect(cfg({ ESCROW_CONTRACT_IDS_EXTRA: `${VALID}, ${OTHER}` }).escrowContractIdsExtra).toEqual([VALID, OTHER]);
+    expect(cfg({}).escrowContractIdsExtra).toEqual([]);
   });
 });

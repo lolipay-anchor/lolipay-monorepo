@@ -1,13 +1,24 @@
 import { Logger } from '@nestjs/common';
+import { Networks } from '@stellar/stellar-sdk';
 import { BOOT_CHAIN_READ_MS, ConfigBootService } from './config-boot.service';
+import { AppConfigService } from './app-config.service';
 import { RPC_TIMEOUT_MS } from '../stellar/stellar-read.service';
 
 const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
 const OTHER_WALLET = 'GCMUR7GXQPMY4XSMHEQO4EHPGXQ72RQTLYSMJ2VQ7NPCBHKRJ7NTTUSD';
 
 const savedDiditEnvironment = process.env.DIDIT_ENVIRONMENT;
+function rpcAnswers(answer: string | undefined | 'agree') {
+  return jest
+    .spyOn(ConfigBootService.prototype as any, 'readRpcPassphrase')
+    .mockImplementation(async function (this: any) {
+      return answer === 'agree' ? this.cfg.networkPassphrase : answer;
+    });
+}
+
 beforeEach(() => {
   process.env.DIDIT_ENVIRONMENT = 'live';
+  rpcAnswers('agree');
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -33,6 +44,7 @@ function makeCfg(over: Record<string, unknown> = {}) {
     platformWallet: WALLET,
     escrowContractId: 'CESCROW',
     anchorBaseUrl: 'https://api.lolipay.app',
+    networkPassphrase: Networks.TESTNET,
     rpcUrl: 'https://soroban-testnet.stellar.org',
     usdcAssetCode: 'USDC',
     usdcAssetIssuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
@@ -302,6 +314,115 @@ describe('a provider whose environment cannot be told is refused on every networ
   it('does not ask for an environment when no provider is configured', async () => {
     delete process.env.DIDIT_ENVIRONMENT;
     await expect(boot({ diditApiKey: '', diditWorkflowId: '' })).resolves.toBeUndefined();
+  });
+});
+
+describe('the asset code never reaches the refusal about the issuer', () => {
+  it('names USDC_ASSET_ISSUER only', async () => {
+    const SEED = `S${'B'.repeat(55)}`;
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    const err = await new ConfigBootService(prisma, makeCfg({ usdcAssetCode: 'USDC', usdcAssetIssuer: 'bad' }), makeStellar())
+      .onModuleInit()
+      .catch((e: unknown) => e as Error);
+    expect((err as Error).message).toContain('USDC_ASSET_ISSUER');
+    expect((err as Error).message).not.toContain(SEED);
+  });
+});
+
+describe('the boot warning about an unreadable contract', () => {
+  it('keeps seed-shaped text out of the log, in either case, and keeps the cause readable', async () => {
+    const SEED = `S${'B'.repeat(55)}`;
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    const stellar = makeStellar({ readEscrowPlatformDefaults: jest.fn(async () => { throw new Error(`Unsupported address type: ${SEED} ${SEED.toLowerCase()}`); }) });
+    await new ConfigBootService(prisma, makeCfg(), stellar).onModuleInit();
+    const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged.toLowerCase()).not.toContain(SEED.toLowerCase());
+    expect(logged).toContain('Unsupported address type');
+  });
+});
+
+describe('USDC_ASSET_CODE is one to twelve letters or digits, because /sep24/info publishes it', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const boot = (code: string) => {
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    return new ConfigBootService(prisma, makeCfg({ usdcAssetCode: code }), makeStellar()).onModuleInit();
+  };
+
+  it.each([
+    ['a bare seed', SEED],
+    ['a seed with a space', `${SEED} x`],
+    ['a seed with a line break', `${SEED}\nx`],
+    ['a seed inside a url', `https://x.test/${SEED}`],
+    ['an empty value', ''],
+    ['thirteen characters', 'ABCDEFGHIJKLM'],
+    ['a code with a dash', 'US-DC'],
+  ])('refuses %s and names only the setting', async (_n, code) => {
+    const err = (await boot(code).catch((e: unknown) => e)) as Error;
+    expect(err.message).toMatch(/refusing to start: USDC_ASSET_CODE/);
+    expect(err.message).not.toContain(SEED);
+    expect(err.message).not.toContain(code || '\u0000');
+  });
+
+  it.each(['USDC', 'a', 'ABCDEFGHIJKL', 'usdc1'])('admits %s', async (code) => {
+    await expect(boot(code)).resolves.toBeUndefined();
+  });
+});
+
+describe('the network is one of the two known passphrases, and the endpoint must agree', () => {
+  const vendor = { diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 'shared', diditEnvironment: 'live' };
+  const boot = (over: Record<string, unknown>) => {
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    return new ConfigBootService(prisma, makeCfg({ ...vendor, ...over }), makeStellar()).onModuleInit();
+  };
+  const message = (p: Promise<unknown>) => p.then(() => '', (e: Error) => e.message);
+
+  it.each([
+    `${Networks.TESTNET} `,
+    Networks.TESTNET.toLowerCase(),
+    `"${Networks.TESTNET}"`,
+    'Standalone Network ; February 2017',
+    '',
+  ])('refuses %p and names the setting', async (value) => {
+    expect(await message(boot({ networkPassphrase: value }))).toMatch(/refusing to start: STELLAR_NETWORK_PASSPHRASE must be exactly/);
+  });
+
+  it.each([Networks.TESTNET, Networks.PUBLIC])('accepts %s', async (value) => {
+    await expect(boot({ networkPassphrase: value })).resolves.toBeUndefined();
+  });
+
+  it.each([
+    [Networks.TESTNET, Networks.PUBLIC],
+    [Networks.PUBLIC, Networks.TESTNET],
+  ])('refuses when the configured %s meets an endpoint that answers %s', async (configured, answered) => {
+    rpcAnswers(answered);
+    expect(await message(boot({ networkPassphrase: configured }))).toMatch(/refusing to start: STELLAR_RPC_URL answers for a different network/);
+  });
+
+  it('starts on testnet with one warning when the endpoint cannot answer, so a short outage does not take the service down', async () => {
+    rpcAnswers(undefined);
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await expect(boot({ networkPassphrase: Networks.TESTNET })).resolves.toBeUndefined();
+    const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => /network/i.test(l));
+    expect(lines).toHaveLength(1);
+  });
+
+  it('refuses on the public network when the endpoint cannot answer', async () => {
+    rpcAnswers(undefined);
+    expect(await message(boot({ networkPassphrase: Networks.PUBLIC }))).toMatch(/refusing to start: STELLAR_RPC_URL could not be asked which network it serves/);
+  });
+});
+
+describe('a pasted seed in a contract id setting stops the start instead of being swallowed by the chain read', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const VALID = 'CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526';
+  it.each(['ESCROW_CONTRACT_ID', 'STAKING_CONTRACT_ID', 'ESCROW_CONTRACT_IDS_EXTRA'])('%s', async (name) => {
+    const env: Record<string, string> = { ESCROW_CONTRACT_ID: VALID, STAKING_CONTRACT_ID: VALID, [name]: SEED };
+    const real = new AppConfigService({ get: (k: string) => env[k] } as any);
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    const err = await new ConfigBootService(prisma, real, makeStellar()).onModuleInit().catch((e: unknown) => e as Error);
+    expect((err as Error).message).toContain(name);
+    expect((err as Error).message).not.toContain(SEED);
   });
 });
 
