@@ -189,6 +189,16 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     if (role === 'lp') {
       await socket.join('lp:assignments');
+      try {
+        const after = await resolveRole(address, this.prisma, this.cfg.adminAddresses, cls);
+        if (after !== role) await this.applyRoleChange(socket, socket.data as SocketData, after);
+      } catch (err) {
+        this.log.warn(
+          `connect could not re-check ${address}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        await socket.leave('lp:assignments');
+        socket.data = { address, role: 'user', cls } satisfies SocketData;
+      }
     }
   }
 
@@ -289,6 +299,26 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       this.log.warn(
         `emitOrderUpdate failed for order ${order.id}: ${e instanceof Error ? e.message : String(e)}`,
       );
+    }
+  }
+
+  async dropLpAssignments(address: string): Promise<void> {
+    const ids = [...(this.socketsByAddress.get(address) ?? [])];
+    const live = (this.server as unknown as { sockets?: Map<string, Socket> } | undefined)?.sockets;
+    for (const id of ids) {
+      const socket = live?.get(id);
+      const data = socket?.data as SocketData | undefined;
+      if (!socket || data?.role !== 'lp') continue;
+      try {
+        const role = await resolveRole(address, this.prisma, this.cfg.adminAddresses, data.cls);
+        await this.applyRoleChange(socket, data, role);
+      } catch (err) {
+        this.log.warn(
+          `dropLpAssignments could not re-check ${address}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        await socket.leave('lp:assignments');
+        socket.data = { address: data.address, role: 'user', cls: data.cls } satisfies SocketData;
+      }
     }
   }
 

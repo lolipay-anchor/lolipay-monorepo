@@ -31,7 +31,6 @@ import { Sep12Service } from './sep12.service';
 
 const MULTIPART_REFUSALS: Record<string, string> = {
   'Too many files': 'This endpoint takes no files',
-  'Malformed content type': 'this multipart header cannot be read',
 };
 
 export class RefuseUnreadableMultipart implements NestInterceptor {
