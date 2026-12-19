@@ -31,7 +31,7 @@ GET /orders/:id/tx/mark-paid	declared=user,lp,admin	admitted=admin,lp,user
 GET /orders/:id/tx/raise-dispute	declared=user,lp,admin	admitted=admin,lp,user
 GET /orders/:id/tx/resolve	declared=admin	admitted=admin
 GET /orders/:id/tx/slash	declared=admin	admitted=admin
-GET /profile	declared=-	admitted=admin,resolver,lp,user
+GET /profile	declared=-	admitted=admin,lp,user
 GET /rate	declared=-	admitted=public
 GET /sep24/info	declared=-	admitted=public
 GET /sep24/interactive/:id	declared=-	admitted=public

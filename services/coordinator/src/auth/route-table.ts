@@ -30,9 +30,9 @@ function joined(...parts: string[]): string {
   return '/' + parts.map((p) => p.replace(/^\/+|\/+$/g, '')).filter(Boolean).join('/');
 }
 
-export function routeTable(appModule: any): RouteRow[] {
+export function routeTable(appModule: any, resolverAddress?: string): RouteRow[] {
   const rows: RouteRow[] = [];
-  const guard = new RolesGuard(new Reflector());
+  const guard = new RolesGuard(new Reflector(), { resolverAddress } as any);
   for (const mod of modulesOf(appModule)) {
     for (const ctor of Reflect.getMetadata('controllers', mod) ?? []) {
       const base = Reflect.getMetadata('path', ctor) ?? '/';

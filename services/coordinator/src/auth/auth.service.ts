@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@
 import { JwtService } from '@nestjs/jwt';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { verifySep53 } from './sep53';
-import { resolveRole } from './role.util';
+import { resolveRole, Role } from './role.util';
 import { jwtSignOptions } from './jwt-options';
 import { AppConfigService } from '../config/app-config.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -74,12 +74,12 @@ export class AuthService {
 
     await this.people.proveWallet(address, 'SEP53');
 
-    const role = await resolveRole(address, this.prisma, this.cfg.adminAddresses, 'session');
+    const role = await resolveRole(address, this.prisma, this.cfg.adminAddresses, 'session', this.cfg.resolverAddress);
     this.logger.log(`verify OK addr=${address} role=${role}`);
     return this.mintFor(address, role);
   }
 
-  private mintFor(address: string, role: 'admin' | 'lp' | 'user' = 'user'): Promise<string> {
+  private mintFor(address: string, role: Role = 'user'): Promise<string> {
     return this.jwt.signAsync(
       { sub: address, role, cls: 'session' },
       jwtSignOptions(this.cfg),

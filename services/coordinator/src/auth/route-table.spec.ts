@@ -26,4 +26,8 @@ describe('the route table, generated from the controllers through the real Roles
   it('with RESOLVER_ADDRESS unset, equals the pinned table', () => {
     expect(renderRouteTable(routeTable(AppModule))).toBe(fixture('route-table.unset.tsv'));
   });
+
+  it('with RESOLVER_ADDRESS set, equals the pinned table', () => {
+    expect(renderRouteTable(routeTable(AppModule, 'GRESOLVER'))).toBe(fixture('route-table.set.tsv'));
+  });
 });

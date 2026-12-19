@@ -8,6 +8,7 @@ export const BOOT_CHAIN_READ_MS = 2 * RPC_TIMEOUT_MS + 1000;
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from './app-config.service';
 import { StellarReadService, withRpcTimeout } from '../stellar/stellar-read.service';
+import { resolverSettingProblem } from './resolver-setting';
 import { spreadCoversPriceDeviation, platformFeeFitsSpread } from './rate-guard';
 
 @Injectable()
@@ -25,6 +26,16 @@ export class ConfigBootService implements OnModuleInit {
     if (budgetRaw !== '' && !(Number.isFinite(Number(budgetRaw)) && Number(budgetRaw) >= 0)) {
       throw new Error(
         `refusing to start: DIDIT_DAILY_SESSION_BUDGET is ${JSON.stringify(budgetRaw)}, which is not a number, and a spend ceiling that cannot be read would silently become the default`,
+      );
+    }
+
+    const resolverProblem = resolverSettingProblem(this.cfg);
+    if (resolverProblem) {
+      throw new Error(`refusing to start: ${resolverProblem}`);
+    }
+    if (!this.cfg.resolverAddress && !this.cfg.contractAdminAddress) {
+      this.log.warn(
+        'RESOLVER_ADDRESS and CONTRACT_ADMIN_ADDRESS are both unset, so nobody holds the resolver console role and the contract role drift alert is silent',
       );
     }
 
