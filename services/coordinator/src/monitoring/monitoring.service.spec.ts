@@ -2,7 +2,7 @@ import { HEARTBEAT_STALE_MS, providerIdentity } from '../matching/matching.servi
 import { MonitoringService, MONITORING_ALERT_SCOPE } from './monitoring.service';
 import { DiditRefusalsService } from './didit-refusals.service';
 import { byUrgencyFirst } from './alerts.service';
-import { ALERT_SAMPLE_LIMIT } from './monitoring.conditions';
+import { ALERT_SAMPLE_LIMIT, ALERT_TEXT_BUDGET } from './monitoring.conditions';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -222,7 +222,7 @@ describe('open_dispute urgency', () => {
     expect(texts).toHaveLength(3);
     expect(texts.filter((t: string) => t.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
     expect(texts[0]).toContain(
-      'Ask the resolver first: can they decide, and when does the answer time end? If a side was not asked, ask now. Sign nothing against a side before it answers or its answer time ends. After that, the contract admin signs only if the resolver cannot decide or has not replied for 12 hours. Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.',
+      'Ask the resolver first: can they decide? Ask any side that was not asked. Sign nothing against a side before it answers or its answer time ends. Then the contract admin signs only if the resolver cannot decide, has not replied for 12 hours, or has let the signing time in the e-mail thread pass. If the thread has none, add it now. Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.',
     );
     for (const t of texts) expect(t).toContain('nobody has resolved it');
   });
@@ -495,7 +495,7 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
       const { svc, raised } = make({ disputes: 1, disputeAt: new Date(Date.UTC(2026, 11, 19, 12) - 25 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
       await svc.checkAndAlert();
       const a = raised[0].list.find((x: any) => x.key === 'open_dispute:d0');
-      expect(a.text).toContain('and nobody has resolved it. Ask the resolver first: can they decide, and when does the answer time end?');
+      expect(a.text).toContain('and nobody has resolved it. Ask the resolver first: can they decide? Ask any side that was not asked.');
       expect(a.text).not.toContain('needs a decision now');
       expect(a.text.endsWith('Steps: ADR 0061, decision 2.')).toBe(true);
       expect(a.text).not.toContain('can decide now');
@@ -1053,6 +1053,12 @@ describe('dispute alerts follow the hearing rule', () => {
     for (const a of alerts) expect(a.text).toContain(`nobody has resolved it. ${settled}`);
     expect(alerts.filter((a: any) => a.text.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
     expect(alerts[0].text).toContain(`${settled} Ask the resolver first:`);
+  });
+
+  it('keeps two settled urgent disputes inside the alert text budget', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) }, new Date(now - 30 * HOUR), 2);
+    const length = alerts.map((a: any) => a.text).join(' ').length;
+    expect(length).toBeLessThan(ALERT_TEXT_BUDGET)
   });
 
   it('asks the database for both fields', async () => {
