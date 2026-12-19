@@ -200,6 +200,7 @@ export class IndexerService {
       name === 'trade_created' &&
       order.flow === 'TOP_UP' &&
       order.lpId &&
+      notYetBoundOnChain(order.status) &&
       (await providerStoodDown(this.prisma, order.lpId))
     ) {
       this.log.warn(
