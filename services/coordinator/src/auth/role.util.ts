@@ -2,7 +2,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { accountOf } from '../sep10/account-signers.service';
 
-export type Role = 'admin' | 'lp' | 'user';
+export type Role = 'admin' | 'resolver' | 'lp' | 'user';
 
 export type TokenClass = 'session' | 'sep10';
 
@@ -20,6 +20,7 @@ export async function resolveRole(
   prisma: PrismaService,
   adminAddresses: string[],
   cls: TokenClass,
+  resolverAddress?: string,
 ): Promise<Role> {
   const account = accountOf(address);
   const link = await prisma.walletLink.findUnique({ where: { stellarAddress: account } });
@@ -29,6 +30,7 @@ export async function resolveRole(
 
   if (!MAY_PROMOTE.includes(cls)) return 'user';
   if (adminAddresses.includes(address)) return 'admin';
+  if (resolverAddress && address === resolverAddress) return 'resolver';
   const lp = await prisma.lp.findUnique({ where: { stellarAddress: address } });
   if (lp?.status === 'APPROVED') return 'lp';
   return 'user';

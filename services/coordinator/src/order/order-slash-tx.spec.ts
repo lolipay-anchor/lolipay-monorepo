@@ -60,7 +60,7 @@ describe('OrderTxService — the slash caller', () => {
 
   it('builds a slash against the provider wallet, not the user', async () => {
     const { svc, stellar } = makeSvc();
-    const out = await svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'));
+    const out = await svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'), 'admin');
     expect(out).toEqual({ xdr: 'XDR', networkPassphrase: 'NP' });
     expect(stellar.buildSlashTx).toHaveBeenCalledWith(
       'GADMIN',
@@ -73,31 +73,31 @@ describe('OrderTxService — the slash caller', () => {
   it('refuses a settlement where the user, not the provider, ended up holding the money', async () => {
     const topUpReleased = makeSvc({ flow: 'TOP_UP', status: 'RELEASED' });
     await expect(
-      topUpReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1')),
+      topUpReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
     ).rejects.toBeInstanceOf(ConflictException);
 
     const withdrawRefunded = makeSvc({ flow: 'WITHDRAW', status: 'REFUNDED' });
     await expect(
-      withdrawRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1')),
+      withdrawRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('accepts the two settlements where the provider is the one that defaulted', async () => {
     const topUpRefunded = makeSvc({ flow: 'TOP_UP', status: 'REFUNDED' });
     await expect(
-      topUpRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1')),
+      topUpRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
     ).resolves.toBeDefined();
 
     const withdrawReleased = makeSvc({ flow: 'WITHDRAW', status: 'RELEASED' });
     await expect(
-      withdrawReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1')),
+      withdrawReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
     ).resolves.toBeDefined();
   });
 
   it('refuses a trade that has not settled, because the escrow still holds the principal', async () => {
     for (const status of ['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'CANCELLED', 'EXPIRED']) {
       const { svc } = makeSvc({ status });
-      await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+      await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
         ConflictException,
       );
     }
@@ -105,18 +105,18 @@ describe('OrderTxService — the slash caller', () => {
 
   it('lets a still-disputed order through so the contract, not a stale row, gives the answer', async () => {
     const { svc } = makeSvc({ status: 'DISPUTED' });
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).resolves.toBeDefined();
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).resolves.toBeDefined();
   });
 
   it('never lets a slash ask for more than the trade was worth', async () => {
     const { svc } = makeSvc();
     await expect(
-      svc.buildSlashTx('order-1', 'GADMIN', BigInt('1000000001')),
+      svc.buildSlashTx('order-1', 'GADMIN', BigInt('1000000001'), 'admin'),
     ).rejects.toBeInstanceOf(BadRequestException);
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('0'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('0'), 'admin')).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('-1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('-1'), 'admin')).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });
@@ -133,7 +133,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -150,7 +150,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -167,7 +167,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).resolves.toBeDefined();
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).resolves.toBeDefined();
   });
 
   it('does not let a fast host clock refuse a window that is still open', async () => {
@@ -182,7 +182,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).resolves.toBeDefined();
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).resolves.toBeDefined();
   });
 
   it('refuses when an exonerating verdict zeroed the window', async () => {
@@ -197,7 +197,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -207,7 +207,7 @@ describe('OrderTxService — the slash caller', () => {
       {},
       { getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')) },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
   });
@@ -217,7 +217,7 @@ describe('OrderTxService — the slash caller', () => {
       {},
       { buildSlashTx: jest.fn().mockRejectedValue(new Error('... Error(Contract, #20)')) },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -227,7 +227,7 @@ describe('OrderTxService — the slash caller', () => {
       {},
       { buildSlashTx: jest.fn().mockRejectedValue(new Error('socket hang up')) },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
   });
@@ -311,15 +311,15 @@ describe('OrderTxService — recovery already taken on chain', () => {
 
   it('measures the ceiling against what is left, not against the trade value', async () => {
     const { svc } = makeSvc(BigInt('600000000'));
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'))).resolves.toBeDefined();
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'), 'admin')).resolves.toBeDefined();
     await expect(
-      svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000001')),
+      svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000001'), 'admin'),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('refuses outright once the trade has been recovered in full', async () => {
     const { svc } = makeSvc(BigInt('1000000000'));
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -328,7 +328,7 @@ describe('OrderTxService — recovery already taken on chain', () => {
     const { svc } = makeSvc(0n, {
       getSlashedSoFar: jest.fn().mockRejectedValue(new Error('rpc down')),
     });
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
   });
