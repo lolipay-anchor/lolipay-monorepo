@@ -1,0 +1,125 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { randomBytes } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { eventPosOf } from './event-position';
+import { eventAt } from './indexer-test-kit';
+
+const MIGRATION = readFileSync(
+  join(__dirname, '../../prisma/migrations/00000000000033_settled_orders_start_at_the_indexer_cursor/migration.sql'),
+  'utf8',
+);
+
+class Rollback extends Error {}
+
+const cursorOf = (ledger: number, transactionIndex: number, eventIndex: number) => eventAt(ledger, transactionIndex, eventIndex).id;
+
+describe('migration 033 starts every settled order at the indexer cursor, in the position the TypeScript computes (row 721, e2e)', () => {
+  let prisma: PrismaService;
+  let personId: string;
+
+  beforeAll(async () => {
+    prisma = new PrismaService();
+    await prisma.$connect();
+    personId = (await prisma.person.create({ data: {} })).id;
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  async function inRolledBackTx<T>(body: (tx: any) => Promise<T>): Promise<T> {
+    let out: T | undefined;
+    try {
+      await prisma.$transaction(async (tx) => {
+        out = await body(tx);
+        throw new Rollback();
+      });
+    } catch (e) {
+      if (!(e instanceof Rollback)) throw e;
+    }
+    return out as T;
+  }
+
+  function orderData(overrides: Record<string, any> = {}) {
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 7200);
+    return {
+      personId,
+      userAddress: 'GUSER',
+      lpWallet: 'GLP',
+      flow: 'TOP_UP' as const,
+      status: 'RELEASED' as const,
+      tradeId: randomBytes(32).toString('hex'),
+      usdcAmount: 10_0000000n,
+      fiatAmount: 1_600_000n,
+      rail: 'BANK' as const,
+      rateSnapshot: '16000',
+      platformFeeBps: 30,
+      lpFeeBps: 20,
+      platformWallet: 'GPLATFORM',
+      payDeadline: deadline,
+      confirmDeadline: deadline,
+      disputeDeadline: deadline,
+      expiresAt: new Date(Date.now() + 1_800_000),
+      ...overrides,
+    };
+  }
+
+  async function runWith(cursor: string | null, rows: Record<string, any>[]) {
+    return inRolledBackTx(async (tx) => {
+      await tx.indexerState.deleteMany({});
+      if (cursor !== null) await tx.indexerState.create({ data: { id: 1, cursor } });
+      const ids: string[] = [];
+      for (const r of rows) ids.push((await tx.order.create({ data: orderData(r) })).id);
+      await tx.$executeRawUnsafe(MIGRATION);
+      const after = await tx.order.findMany({ where: { id: { in: ids } }, select: { id: true, eventPos: true } });
+      return ids.map((id) => after.find((a: any) => a.id === id).eventPos as bigint);
+    });
+  }
+
+  it.each([
+    ['the first event of a ledger', 4_571_800, 0, 0],
+    ['the middle of a ledger', 4_571_800, 7, 3],
+    ['a late transaction in a ledger', 4_571_801, 250, 12],
+    ['the second event of one operation', 4_571_801, 250, 1],
+  ])('a settled order takes the position of a cursor at %s, the same number eventPosOf gives the event', async (_l, ledger, tx, idx) => {
+    const [pos] = await runWith(cursorOf(ledger, tx, idx), [{ settledStatus: 'RELEASED' }]);
+    expect(pos).toBe(eventPosOf(eventAt(ledger, tx, idx)));
+  });
+
+  it('a cursor in the form the RPC returns when a page is not full stays below the next ledger', async () => {
+    const ledger = 6_335_170;
+    const [pos] = await runWith('0027209352259567615-4294967295', [{ settledStatus: 'RELEASED' }]);
+    expect(pos).toBe(eventPosOf(eventAt(ledger, 65_535, 65_535)));
+    expect(pos < eventPosOf(eventAt(ledger + 1, 0, 0))).toBe(true);
+  });
+
+  it('reads a live-shaped event id: ledger above bit 32, transaction in bits 12 to 31, and the part after the dash as the event index', async () => {
+    const live = '0019635731483852800-0000000005';
+        const decoded = { id: live };
+    const [pos] = await runWith(live, [{ settledStatus: 'REFUNDED', status: 'REFUNDED' }]);
+    expect(pos).toBe(eventPosOf(decoded));
+    expect(pos & 65535n).toBe(5n);
+  });
+
+  it('changes nothing when the indexer has no cursor yet, or no state row at all', async () => {
+    expect(await runWith(null, [{ settledStatus: 'RELEASED' }])).toEqual([0n]);
+    const noCursor = await inRolledBackTx(async (tx) => {
+      await tx.indexerState.deleteMany({});
+      await tx.indexerState.create({ data: { id: 1, cursor: null } });
+      const o = await tx.order.create({ data: orderData({ settledStatus: 'RELEASED' }) });
+      await tx.$executeRawUnsafe(MIGRATION);
+      return (await tx.order.findUniqueOrThrow({ where: { id: o.id } })).eventPos as bigint;
+    });
+    expect(noCursor).toBe(0n);
+  });
+
+  it('leaves an order that never settled, and an order that already has a position, exactly as they are', async () => {
+    const [unsettled, positioned] = await runWith(cursorOf(4_571_800, 1, 0), [
+      { status: 'FUNDED' },
+      { settledStatus: 'RELEASED', eventPos: 123n },
+    ]);
+    expect(unsettled).toBe(0n);
+    expect(positioned).toBe(123n);
+  });
+});
