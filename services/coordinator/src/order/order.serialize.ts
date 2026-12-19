@@ -1,10 +1,12 @@
-import { postSettleDisputeDeadline, refundOpensAt } from './dispute.util';
+import { canSeeFiling, postSettleDisputeDeadline, refundOpensAt } from './dispute.util';
 import { signingCutoffSecs } from '../config/contract-limits';
 
 export function serializeOrderBase(
   order: any,
   config?: { postSettleDisputeWindowSecs: number } | null,
+  viewer?: 'user' | 'lp' | 'admin',
 ): Record<string, any> {
+  const filing = canSeeFiling(order, viewer);
   return {
     id: order.id,
     trade_id: order.tradeId,
@@ -33,10 +35,10 @@ export function serializeOrderBase(
     proof_paid_at: order.proofPaidAt ?? null,
     settled_at: order.settledAt ?? null,
     settlement_tx_hash: order.settlementTxHash ?? null,
-    dispute_by: order.disputeBy ?? null,
-    dispute_reason: order.disputeReason ?? null,
-    dispute_note: order.disputeNote ?? null,
-    dispute_evidence_url: order.disputeEvidenceUrl ?? null,
+    dispute_by: filing ? (order.disputeBy ?? null) : null,
+    dispute_reason: filing ? (order.disputeReason ?? null) : null,
+    dispute_note: filing ? (order.disputeNote ?? null) : null,
+    dispute_evidence_url: filing ? (order.disputeEvidenceUrl ?? null) : null,
     dispute_at: order.disputeAt ?? null,
     resolution: order.resolution ?? null,
     settled_status: order.settledStatus ?? null,

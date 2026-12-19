@@ -358,7 +358,7 @@ export class OrderService {
     const userIsSigner = flow !== 'TOP_UP';
 
     return {
-      order: serializeOrderBase(order),
+      order: serializeOrderBase(order, undefined, 'user'),
       create_trade_params: userIsSigner ? createTradeParams : undefined,
     };
   }
@@ -399,7 +399,7 @@ export class OrderService {
       (await this.identityVerified(currentOrder.personId, this.prisma));
 
     const config = await this.getConfig();
-    const serialized = serializeOrderBase(currentOrder, config);
+    const serialized = serializeOrderBase(currentOrder, config, isUser ? 'user' : 'lp');
     if (shouldReveal) {
       serialized.payment_instructions = getPaymentInstructions(currentOrder);
       serialized.payment_institution = getPaymentInstitution(currentOrder);
@@ -427,7 +427,7 @@ export class OrderService {
     });
     const config = await this.getConfig();
 
-    return orders.map((o) => serializeOrderBase(o, config));
+    return orders.map((o) => serializeOrderBase(o, config, 'user'));
   }
 
   async cancelOrder(id: string, callerAddress: string) {
@@ -501,7 +501,7 @@ export class OrderService {
         `cancelOrder: notify failed for order ${id}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    return serializeOrderBase(updated!);
+    return serializeOrderBase(updated!, undefined, isUser ? 'user' : 'lp');
   }
 
   async postDispute(
@@ -609,7 +609,7 @@ export class OrderService {
 
     const updated = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
 
-    return { order: serializeOrderBase(updated, config), dispute_tx };
+    return { order: serializeOrderBase(updated, config, role), dispute_tx };
   }
 
   async listLpAssignments(lpAddress: string) {
@@ -642,7 +642,7 @@ export class OrderService {
       const createTradeParams = buildCreateTradeParams(currentOrder, roles);
       const lpIsSigner = flow === 'TOP_UP';
 
-      const serialized = serializeOrderBase(currentOrder, config);
+      const serialized = serializeOrderBase(currentOrder, config, 'lp');
       const fiatPayer = getFiatPayer(flow, currentOrder.userAddress, lpAddress);
       const lpHoldsTheFiat = fiatPayer === lpAddress && FUNDED_OR_LATER.includes(currentOrder.status);
       const refusedProvider = lpHoldsTheFiat && (await providerIsRefused());

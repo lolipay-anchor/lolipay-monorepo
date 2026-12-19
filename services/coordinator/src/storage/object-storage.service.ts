@@ -60,6 +60,15 @@ export class ObjectStorageService {
     }
   }
 
+  async listKeys(prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    const stream = this.client.listObjectsV2(this.bucket, prefix, true);
+    for await (const item of stream) {
+      if (item.name) keys.push(item.name);
+    }
+    return keys;
+  }
+
   async removeObject(key: string): Promise<void> {
     try {
       await this.client.removeObject(this.bucket, key);
