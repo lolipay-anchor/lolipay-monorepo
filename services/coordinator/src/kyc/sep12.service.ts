@@ -41,6 +41,10 @@ export function needsNewSession(
   return (row?.status === 'PROCESSING' && !stillInFlight(row)) || staleAcceptance(row, requireAml);
 }
 
+export const IDENTITY_TRY_AGAIN_SENTENCE =
+  'Your last identity check does not count at the moment. Send your details again to start a new one. ' +
+  'Enter your name the way it is on the document. Do the face check in good light, with nothing covering your face.';
+
 const sessionLabel = (ref: unknown) => String(ref ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
 
 const PROVIDED = Object.fromEntries(
@@ -196,7 +200,7 @@ export class Sep12Service {
         return {
           id: customerRef,
           status: refusal.status,
-          message: refusal.rejectionReason ?? 'this identity was refused',
+          message: IDENTITY_REFUSED_SENTENCE,
         };
       }
       return { status: 'NEEDS_INFO', fields: KYC_FIELD_DESCRIPTORS };
@@ -205,18 +209,23 @@ export class Sep12Service {
       return {
         id: row.customerRef,
         status: row.status,
-        message: row.rejectionReason ?? 'this identity was refused',
+        message: IDENTITY_REFUSED_SENTENCE,
       };
     }
     const refusedElsewhere = await this.prisma.kycVerification.findFirst({
       where: { personId: row.personId, status: 'REJECTED' },
-      select: { rejectionReason: true },
+      select: { customerRef: true },
     });
     if (refusedElsewhere) {
-      return { id: row.customerRef, status: 'REJECTED', message: refusedElsewhere.rejectionReason ?? 'this identity was refused' };
+      return { id: row.customerRef, status: 'REJECTED', message: IDENTITY_REFUSED_SENTENCE };
     }
     if (row.status === 'NEEDS_INFO') {
-      return { id: row.customerRef, status: row.status, fields: KYC_FIELD_DESCRIPTORS };
+      return {
+        id: row.customerRef,
+        status: row.status,
+        fields: KYC_FIELD_DESCRIPTORS,
+        ...(row.deliveredAt !== null ? { message: IDENTITY_TRY_AGAIN_SENTENCE } : {}),
+      };
     }
     if (needsNewSession(row, this.cfg.kycRequireAml)) {
       return {

@@ -75,6 +75,7 @@ describe('whether a customer may move funds depends on one predicate that reads 
       'deliveredAt: conclusion.notStarted ? (standing?.deliveredAt ?? null) : deliveredAt,',
       'screenedAt: screened ? deliveredAt : null,',
       "verifiedAt: conclusion.status === 'ACCEPTED' ? deliveredAt : null,",
+      '...(row.deliveredAt !== null ? { message: IDENTITY_TRY_AGAIN_SENTENCE } : {}),',
       'if (needsNewSession(row, this.cfg.kycRequireAml)) {',
       'if (awaitingProvider(row, this.cfg.kycRequireAml)) {',
       "const providerPage = row.verificationUrl?.startsWith('https://') && popupMayOfferVendor(row) && stillInFlight(row) ? row.verificationUrl : null;",
