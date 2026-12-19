@@ -256,6 +256,9 @@ describe('the anchor page a wallet developer lands on', () => {
       expect(meaning).toMatch(/is not terminal/)
       expect(meaning).toMatch(/do not stop polling/i)
     }
+
+    expect(terms[0].nextElementSibling?.textContent).toContain('Do not present it to the person as final, and do not stop polling on it')
+    expect(terms[0].nextElementSibling?.textContent).not.toContain('as a closed transaction')
   })
 })
 
