@@ -521,13 +521,17 @@ export class MonitoringService {
     }
 
     try {
-      const matched = await this.prisma.kycVerification.count({
-        where: { status: 'REJECTED', rejectionReason: HIT_REFUSAL, updatedAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
-      });
+      const sanctionsWhere = { status: 'REJECTED', rejectionReason: HIT_REFUSAL, updatedAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } };
+      const matched = await this.prisma.kycVerification.count({ where: sanctionsWhere });
       if (matched > 0) {
+        const newest = await this.prisma.kycVerification.findFirst({
+          where: sanctionsWhere,
+          orderBy: { updatedAt: 'desc' },
+          select: { updatedAt: true },
+        });
         alerts.push({
           key: 'didit_sanctions_match',
-          fingerprint: String(matched),
+          fingerprint: newest ? newest.updatedAt.toISOString() : String(matched),
           urgency: 'routine',
           text:
             `${matched} ${matched === 1 ? 'customer was' : 'customers were'} refused for a sanctions or watchlist match in the last 24 hours. ` +

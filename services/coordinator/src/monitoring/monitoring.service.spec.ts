@@ -54,7 +54,7 @@ function make(opts: {
         opts.indexerAgeMs == null ? null : { updatedAt: new Date(Date.now() - opts.indexerAgeMs) },
       ),
     },
-    kycVerification: { count: jest.fn().mockResolvedValue(0) },
+    kycVerification: { count: jest.fn().mockResolvedValue(0), findFirst: jest.fn().mockResolvedValue(null) },
     adminAudit: { findMany: jest.fn().mockResolvedValue([]) },
     lp: {
       count:
@@ -221,7 +221,12 @@ describe('open_dispute urgency', () => {
     const texts = raised[0].list.filter((x: any) => x.key.startsWith('open_dispute:')).map((x: any) => x.text);
     expect(texts).toHaveLength(3);
     expect(texts.filter((t: string) => t.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
-    expect(texts[0]).toContain('Steps: ADR 0061, decision 2.');
+    expect(texts[0]).toContain(
+      'From 24 hours after the dispute opened on chain, the contract admin can decide too, not only the resolver. ' +
+        'Ask the other party for their side first; no answer is not evidence against them. Decide on who was owed. ' +
+        'Do not appoint a new resolver only to get a verdict. If the order was already settled, a stake payment must be signed ' +
+        'within 24 hours after the verdict and at most 96 hours after settlement. Steps: ADR 0061, decision 2.',
+    );
     for (const t of texts) expect(t).toContain('nobody has resolved it');
   });
 
@@ -372,14 +377,30 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
   it('raises a routine alert, from the database, when somebody was refused for a sanctions match in the last day, and names no session', async () => {
     const { svc, raised, prisma } = quiet();
     prisma.kycVerification.count = jest.fn(async ({ where }: any) => (where.rejectionReason === 'sanctions or watchlist match' ? 2 : 0));
+    prisma.kycVerification.findFirst = jest.fn(async () => ({ updatedAt: new Date('2026-12-19T10:00:00.000Z') }));
     await svc.checkAndAlert();
     const found = raised.flatMap((r) => r.list).filter((a: any) => a.key === 'didit_sanctions_match');
     expect(found).toHaveLength(1);
     expect(found[0].urgency).toBe('routine');
-    expect(found[0].fingerprint).toBe('2');
+    expect(found[0].fingerprint).toBe('2026-12-19T10:00:00.000Z');
     expect(found[0].text).toContain('2 customers');
     expect(found[0].text).toContain('sanctions or watchlist match');
     expect(found[0].text).not.toMatch(/sess/i);
+  });
+
+  it('changes the fingerprint when a new match arrives while an old one leaves the window and the count stays the same', async () => {
+    const { svc, raised, prisma } = quiet();
+    prisma.kycVerification.count = jest.fn(async ({ where }: any) => (where.rejectionReason === 'sanctions or watchlist match' ? 1 : 0));
+    let newest = new Date('2026-12-19T10:00:00.000Z');
+    prisma.kycVerification.findFirst = jest.fn(async () => ({ updatedAt: newest }));
+    await svc.checkAndAlert();
+    const first = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_sanctions_match');
+    raised.length = 0;
+    newest = new Date('2026-12-19T11:30:00.000Z');
+    await svc.checkAndAlert();
+    const second = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_sanctions_match');
+    expect(first.text).toBe(second.text);
+    expect(second.fingerprint).not.toBe(first.fingerprint);
   });
 
   it('asks for rows refused for the match and changed in the last 24 hours', async () => {
@@ -408,7 +429,12 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(dropped.text).toContain('1 refusal');
     expect(dropped.text).toContain('1 delivery in the last 24 hours was dropped');
     expect(dropped.text).not.toContain('late refusal lands');
-    expect(dropped.text).toContain('Was the Didit webhook secret replaced after these sessions were opened?');
+    expect(dropped.text).toContain(
+      'Was the Didit webhook secret replaced after these sessions were opened? If not, there is nothing to do. ' +
+        'If so, look up each listed session in Didit. Follow up only if lolipay opened the session and Didit declined it: ' +
+        'suspend the provider if that person is one. A user cannot be refused from the console. ' +
+        '"none" means the delivery named no session, so it cannot be looked up.',
+    );
     expect(dropped.text).toContain('A user cannot be refused from the console.');
     expect(dropped.text).not.toContain('None of them was a refusal');
     expect(dropped.text).not.toContain('a session from before signing began needs none');
