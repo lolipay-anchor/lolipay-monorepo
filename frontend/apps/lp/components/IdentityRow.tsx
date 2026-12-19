@@ -96,16 +96,16 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
   const done = badge === 'Done'
   const waiting = acceptedAwaitingServer(me, customer)
   const message = done ? undefined : waiting ? ACCEPTED_WAIT : customer?.message
-  const [submitted, setSubmitted] = React.useState(false)
-  const focusedFor = React.useRef(true)
+  const [submits, setSubmits] = React.useState(0)
+  const focusedFor = React.useRef(0)
   const messageRef = React.useRef<HTMLParagraphElement>(null)
 
   React.useEffect(() => {
-    if (submitted && message && !focusedFor.current) {
+    if (message && submits > focusedFor.current) {
       messageRef.current?.focus()
-      focusedFor.current = true
+      focusedFor.current = submits
     }
-  }, [submitted, message])
+  }, [submits, message])
 
   React.useEffect(() => {
     if (waiting) qc.invalidateQueries({ queryKey: ['lpMe'] })
@@ -151,10 +151,7 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
       </div>
 
       {showForm && customer?.fields && (
-        <IdentityForm fields={customer.fields} onSubmitted={() => {
-            focusedFor.current = false
-            setSubmitted(true)
-          }} />
+        <IdentityForm fields={customer.fields} onSubmitted={() => setSubmits((n) => n + 1)} />
       )}
 
       {badge === 'To do' && (

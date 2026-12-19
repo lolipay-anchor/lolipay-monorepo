@@ -282,6 +282,28 @@ describe('the provider app shows the identity check as a row with an honest badg
     expect(document.activeElement).toBe(other)
   })
 
+  it('a second submit that leaves the message unchanged still hands focus to the message', async () => {
+    mockRequest.mockImplementation(async (method: string) =>
+      method === 'PUT' ? { id: 'GDCP' } : { ...NOT_STARTED, message: 'Fill in the form below.' },
+    )
+    render(
+      <TestProviders>
+        <ul>
+          <IdentityRow me={provider({ identityAccepted: false })} />
+        </ul>
+        <input data-testid="elsewhere" />
+      </TestProviders>,
+    )
+    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('identity-message')))
+    screen.getByTestId('elsewhere').focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('identity-message')))
+  })
+
   it('says plainly that too many attempts came from the connection on a 429', async () => {
     mockRequest.mockImplementation(async (method: string) => {
       if (method === 'GET') return NOT_STARTED
