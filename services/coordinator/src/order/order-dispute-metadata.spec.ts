@@ -177,6 +177,15 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('a status nobody can dispute from is refused with the one reload sentence, on both routes', async () => {
+    const sentence = 'A dispute cannot be opened on this order now. Reload the page to see its status.';
+    const { svc, tx } = makeSvc({ status: 'DISPUTED' });
+    await expect(svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'late', undefined)).rejects.toMatchObject({
+      message: sentence,
+    });
+    await expect(tx.buildRaiseDisputeTx('order-1', USER_ADDR)).rejects.toMatchObject({ message: sentence });
+  });
+
   it('TOP_UP order: WITHDRAW-only reason (PAYMENT_NOT_RECEIVED) is rejected → 400', async () => {
     const { svc, tx } = makeSvc({ flow: 'TOP_UP', status: 'FIAT_PAID' });
     await expect(
@@ -295,7 +304,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'user text', undefined);
     await expect(
       svc.postDispute('order-1', LP_ADDR, 'WRONG_AMOUNT', 'provider text', undefined),
-    ).rejects.toThrow(/other party has already filed/i);
+    ).rejects.toThrow('The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on the Assignments page of the provider app.');
     const stored = await prisma.order.findUnique({ where: { id: 'order-1' } });
     expect(stored.disputeNote).toBe('user text');
     expect(stored.disputeBy).toBe('user');
@@ -319,7 +328,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     });
     await expect(
       svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'too late', undefined),
-    ).rejects.toThrow(/changed/i);
+    ).rejects.toThrow('This order changed before your dispute was sent, so what you wrote was not saved and nothing was signed. Reload the order page. If you can still open a dispute there, try again.');
     const stored = await prisma.order.findUnique({ where: { id: 'order-1' } });
     expect(stored.disputeBy).toBeNull();
   });

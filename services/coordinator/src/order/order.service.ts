@@ -460,13 +460,13 @@ export class OrderService {
     const config = await this.getConfig();
     if (!canDispute(currentOrder, config)) {
       throw new ConflictException(
-        'a dispute can only be opened while FIAT_PAID or within the post-settlement dispute window',
+        'A dispute cannot be opened on this order now. Reload the page to see its status.',
       );
     }
 
     if (role === 'lp' && currentOrder.disputeBy === 'user') {
       throw new ConflictException(
-        'The other party has already filed an account of this dispute. You can still raise the dispute itself by signing it.',
+        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on the Assignments page of the provider app.',
       );
     }
 
@@ -510,7 +510,7 @@ export class OrderService {
       },
     });
     if (claimed.count === 0) {
-      throw new ConflictException('This order changed while you were filing. Reload it and check its status.');
+      throw new ConflictException('This order changed before your dispute was sent, so what you wrote was not saved and nothing was signed. Reload the order page. If you can still open a dispute there, try again.');
     }
 
     const updated = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });

@@ -207,7 +207,7 @@ export class OrderTxService {
     const config = await this.config();
     if (!canDispute(currentOrder, config)) {
       throw new ConflictException(
-        'a dispute can only be raised while FIAT_PAID or within the post-settlement dispute window',
+        'A dispute cannot be opened on this order now. Reload the page to see its status.',
       );
     }
     try {
