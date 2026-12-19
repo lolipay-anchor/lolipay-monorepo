@@ -85,7 +85,7 @@ function foundHits(payload: any): boolean {
   return screenings(payload).some(hitsPresent);
 }
 
-const FRAUD_CODES = new Set(['LIVENESS_FACE_ATTACK', 'INJECTION_ATTACK_DETECTED', 'FACE_IN_BLOCKLIST', 'ID_DOCUMENT_IN_BLOCKLIST']);
+const FRAUD_CODES = new Set(['LIVENESS_FACE_ATTACK', 'INJECTION_ATTACK_DETECTED', 'FACE_IN_BLOCKLIST', 'ID_DOCUMENT_IN_BLOCKLIST', 'FRONT_CAMERA_FACE_IN_BLOCKLIST']);
 const FRAUD_CODE_WHEN_ERROR = 'PORTRAIT_MANIPULATION_DETECTED';
 
 function decidedByAPerson(payload: any): boolean {
