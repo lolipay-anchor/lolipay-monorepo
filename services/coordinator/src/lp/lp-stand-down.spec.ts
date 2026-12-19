@@ -22,6 +22,7 @@ function build(refusedLpIds: string[], rows: Row[]) {
       }),
     },
     $executeRaw: jest.fn(async () => 0),
+    $queryRaw: jest.fn(async () => []),
     order: {
       findMany: jest.fn(async ({ where }: any) => {
         calls.push('order.findMany');
@@ -83,6 +84,19 @@ describe('the sweep cancels the pre-chain orders of every provider whose person 
     await expect(cancelPreChainOrdersOfRefused(tx)).resolves.toEqual([]);
     expect(tx.order.updateManyAndReturn).not.toHaveBeenCalled();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('locks the orders it is about to cancel, in id order, before it updates them', async () => {
+    const { tx } = build(refused, rowsOf());
+    await cancelPreChainOrdersOfRefused(tx);
+    const [strings, ids, statuses] = tx.$queryRaw.mock.calls[0];
+    expect(strings.join('?')).toMatch(/ORDER BY id\s+FOR UPDATE/);
+    expect(strings.join('?')).toMatch(/status::text = ANY\(/);
+    expect([...ids].sort()).toEqual(['awaiting', 'matched']);
+    expect(statuses).toEqual(['CREATED', 'MATCHED', 'AWAITING_ONCHAIN']);
+    const at = tx.$queryRaw.mock.invocationCallOrder[0];
+    expect(at).toBeGreaterThan(tx.order.findMany.mock.invocationCallOrder[0]);
+    expect(at).toBeLessThan(tx.order.updateManyAndReturn.mock.invocationCallOrder[0]);
   });
 
   it('takes no capacity lock at all, so a slow sweep can never hold up order creation', async () => {
