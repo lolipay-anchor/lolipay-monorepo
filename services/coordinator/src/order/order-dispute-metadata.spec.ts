@@ -88,7 +88,10 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
         upsert: jest.fn().mockResolvedValue({ ...CONFIG, ...opts.configOverrides }),
       },
       lp: { findUnique: jest.fn() },
+      adminAudit: { create: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn(),
     } as any;
+    prisma.$transaction.mockImplementation((fn: any) => fn(prisma));
 
     const stellar = {
       buildMarkFiatPaidTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'p' }),
@@ -318,6 +321,66 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     const where = prisma.order.updateMany.mock.calls[0][0].where;
     expect(where.status).toBe('FIAT_PAID');
     expect(where.OR).toEqual([{ disputeBy: null }, { disputeBy: 'lp' }]);
+  });
+
+  describe('a filing that replaces an earlier account leaves that account in the audit log', () => {
+    const REPLACED = 'order.disputeFilingReplaced';
+
+    it('the user replacing the provider draft records the provider role, reason, note and evidence pointer', async () => {
+      const { svc, prisma } = makeSvc({
+        status: 'FIAT_PAID',
+        disputeBy: 'lp',
+        disputeReason: 'WRONG_AMOUNT',
+        disputeNote: 'provider words',
+        disputeEvidenceUrl: 'evidence/order-1-lp.jpg',
+      });
+      await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'user words', undefined);
+      expect(prisma.adminAudit.create).toHaveBeenCalledTimes(1);
+      const row = prisma.adminAudit.create.mock.calls[0][0].data;
+      expect(row).toMatchObject({ action: REPLACED, targetType: 'Order', targetId: 'order-1', actorAddress: USER_ADDR });
+      expect(row.before).toMatchObject({
+        disputeBy: 'lp',
+        disputeReason: 'WRONG_AMOUNT',
+        disputeNote: 'provider words',
+        disputeEvidenceUrl: 'evidence/order-1-lp.jpg',
+      });
+    });
+
+    it('the same party replacing its own indexed account (disputeAt set) is recorded too', async () => {
+      const { svc, prisma } = makeSvc({
+        status: 'RELEASED',
+        settledAt: new Date(Date.now() - 60_000),
+        disputeBy: 'user',
+        disputeReason: 'PAYMENT_NOT_RECEIVED',
+        disputeNote: 'judged words',
+        disputeAt: new Date(Date.now() - 3_600_000),
+      });
+      await svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'rewritten', undefined);
+      expect(prisma.adminAudit.create.mock.calls[0][0].data.before).toMatchObject({ disputeNote: 'judged words' });
+    });
+
+    it('the same party replacing its own unsigned draft is not recorded', async () => {
+      const { svc, prisma } = makeSvc({ status: 'FIAT_PAID', disputeBy: 'user', disputeReason: 'OTHER', disputeNote: 'draft' });
+      await svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'second draft', undefined);
+      expect(prisma.adminAudit.create).not.toHaveBeenCalled();
+    });
+
+    it('a first filing is not recorded', async () => {
+      const { svc, prisma } = makeSvc({ status: 'FIAT_PAID' });
+      await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'first', undefined);
+      expect(prisma.adminAudit.create).not.toHaveBeenCalled();
+    });
+
+    it('the old account is read inside the transaction and the write is conditional on it', async () => {
+      const { svc, prisma } = makeSvc({ status: 'FIAT_PAID', disputeBy: 'lp', disputeReason: 'OTHER', disputeNote: 'provider words' });
+      await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'user words', undefined);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.order.updateMany.mock.calls[0][0].where).toMatchObject({
+        disputeBy: 'lp',
+        disputeReason: 'OTHER',
+        disputeNote: 'provider words',
+      });
+    });
   });
 
   it('the row turns DISPUTED between the read and the write: 409 and the filing is untouched', async () => {

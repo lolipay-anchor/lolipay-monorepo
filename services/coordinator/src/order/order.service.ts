@@ -33,6 +33,7 @@ import { MarketsService } from '../market/markets.service';
 import { NotificationService } from '../notification/notification.service';
 import { mapRoles, newTradeId, Flow, getFiatPayer } from './order.params';
 import { serializeOrderBase } from './order.serialize';
+import { recordAudit } from '../admin/admin-audit';
 import { lpExposure, LP_CAPACITY_LOCK_NAMESPACE } from './lp-exposure';
 import { PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
 import { ConfigCache } from '../config/config-cache';
@@ -409,7 +410,11 @@ export class OrderService {
       if (onChain && this.status.tradeBindsToOrder(onChain, order) && isAhead(onChain.status, order.status)) {
         const updated = await this.prisma.order.update({
           where: { id },
-          data: { status: onChain.status as any, ...settlementFieldsFrom(onChain) },
+          data: {
+            status: onChain.status as any,
+            ...(onChain.status === 'DISPUTED' && !order.disputeAt ? { disputeAt: new Date() } : {}),
+            ...settlementFieldsFrom(onChain),
+          },
           include: { lp: true },
         });
         currentStatus = updated.status;
@@ -496,20 +501,49 @@ export class OrderService {
 
     const dispute_tx = await this.tx.buildRaiseDisputeTx(orderId, callerAddress);
 
-    const claimed = await this.prisma.order.updateMany({
-      where: {
-        id: orderId,
-        status: currentOrder.status,
-        ...(role === 'lp' ? { OR: [{ disputeBy: null }, { disputeBy: 'lp' }] } : {}),
-      },
-      data: {
-        disputeBy: role,
-        disputeReason: reason,
-        disputeNote: sanitizedNote,
-        disputeEvidenceUrl: evidenceUrl ?? null,
-      },
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const prior = await tx.order.findUnique({
+        where: { id: orderId },
+        select: {
+          disputeBy: true,
+          disputeReason: true,
+          disputeNote: true,
+          disputeEvidenceUrl: true,
+          disputeAt: true,
+        },
+      });
+      if (!prior) return false;
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          status: currentOrder.status,
+          disputeBy: prior.disputeBy,
+          disputeReason: prior.disputeReason,
+          disputeNote: prior.disputeNote,
+          disputeEvidenceUrl: prior.disputeEvidenceUrl,
+          ...(role === 'lp' ? { OR: [{ disputeBy: null }, { disputeBy: 'lp' }] } : {}),
+        },
+        data: {
+          disputeBy: role,
+          disputeReason: reason,
+          disputeNote: sanitizedNote,
+          disputeEvidenceUrl: evidenceUrl ?? null,
+        },
+      });
+      if (claimed.count === 0) return false;
+      if (prior.disputeBy && (prior.disputeBy !== role || prior.disputeAt)) {
+        await recordAudit(tx as any, {
+          actorAddress: callerAddress,
+          action: 'order.disputeFilingReplaced',
+          targetType: 'Order',
+          targetId: orderId,
+          before: prior,
+          after: null,
+        });
+      }
+      return true;
     });
-    if (claimed.count === 0) {
+    if (!saved) {
       throw new ConflictException('This order changed before your dispute was sent, so what you wrote was not saved and nothing was signed. Reload the order page. If you can still open a dispute there, try again.');
     }
 

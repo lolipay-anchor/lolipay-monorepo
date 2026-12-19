@@ -109,6 +109,27 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       void order;
     });
 
+    it.each([
+      ['empty', null, true],
+      ['already set', new Date('2026-01-01T00:00:00.000Z'), false],
+    ])('a chain DISPUTED read stamps disputeAt when it is %s: %s', async (_label, existing, expectStamp) => {
+      const { svc, prisma } = makeSvc(
+        { status: 'FIAT_PAID', disputeAt: existing },
+        {
+          getTradeStatusStrict: jest
+            .fn()
+            .mockImplementation(async () => onChainTradeFor(makeOrder(), 'DISPUTED')),
+        },
+      );
+
+      await expect(svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
+
+      const data = prisma.order.update.mock.calls[0][0].data;
+      expect(data.status).toBe('DISPUTED');
+      if (expectStamp) expect(data.disputeAt).toBeInstanceOf(Date);
+      else expect(data).not.toHaveProperty('disputeAt');
+    });
+
     it('still refuses the cancel when the on-chain trade genuinely binds and is funded', async () => {
       const { svc, prisma } = makeSvc(
         {},

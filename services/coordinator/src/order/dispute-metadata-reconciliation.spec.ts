@@ -53,7 +53,10 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       quote: {},
       config: { upsert: jest.fn().mockResolvedValue({ ...CONFIG }) },
       lp: { findUnique: jest.fn() },
+      adminAudit: { create: jest.fn().mockResolvedValue({}) },
+      $transaction: jest.fn(),
     } as any;
+    prisma.$transaction.mockImplementation((fn: any) => fn(prisma));
     return { prisma, getCurrent: () => current };
   }
 

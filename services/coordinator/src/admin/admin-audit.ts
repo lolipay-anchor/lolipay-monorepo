@@ -5,7 +5,8 @@ export type AuditAction =
   | 'market.update'
   | 'order.attestFiatPaid'
   | 'order.providerConfirmedReceipt'
-  | 'order.disputeRoundClosed';
+  | 'order.disputeRoundClosed'
+  | 'order.disputeFilingReplaced';
 
 export interface AuditEntry {
   actorAddress: string;

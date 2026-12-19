@@ -383,21 +383,69 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       expect(sign.status).toBe(200);
     });
 
+    function raceTheFiling(orderId: string, meanwhile: Record<string, unknown>) {
+      const state = { raced: false };
+      const originalTx = prisma.$transaction.bind(prisma) as any;
+      const spy = jest.spyOn(prisma, '$transaction').mockImplementation(((fn: any, ...rest: any[]) =>
+        originalTx((tx: any) => {
+          const wrapped = {
+            adminAudit: tx.adminAudit,
+            order: {
+              findUnique: tx.order.findUnique.bind(tx.order),
+              updateMany: async (args: any) => {
+                if (!state.raced && args?.where?.id === orderId && args?.data && 'disputeBy' in args.data) {
+                  state.raced = true;
+                  await prisma.order.update({ where: { id: orderId }, data: meanwhile as any });
+                }
+                return tx.order.updateMany(args);
+              },
+            },
+          };
+          return fn(wrapped);
+        }, ...rest)) as any);
+      return { state, spy };
+    }
+
+    it('a user replacing a provider account that was already judged leaves the provider text in the audit log', async () => {
+      const order = await seedFiatPaid();
+      expect((await file(lpKp, order.id, 'provider judged words')).status).toBe(200);
+      await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          status: 'RELEASED',
+          settledStatus: 'RELEASED',
+          resolution: 'released',
+          settledAt: new Date(Date.now() - 60_000),
+          disputeAt: new Date(Date.now() - 120_000),
+        },
+      });
+      expect((await file(userKp, order.id, 'user rewrite')).status).toBe(200);
+      const audits = await prisma.adminAudit.findMany({ where: { targetId: order.id, action: 'order.disputeFilingReplaced' } });
+      expect(audits).toHaveLength(1);
+      expect(audits[0].before).toMatchObject({ disputeBy: 'lp', disputeNote: 'provider judged words' });
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ disputeBy: 'user', disputeNote: 'user rewrite' });
+    });
+
+    it('a replaced account that changes between the read and the write is refused and nothing is audited', async () => {
+      const order = await seedFiatPaid();
+      expect((await file(lpKp, order.id, 'provider words')).status).toBe(200);
+      const { state, spy } = raceTheFiling(order.id, { disputeNote: 'provider edited it meanwhile' });
+      const res = await file(userKp, order.id, 'user words');
+      spy.mockRestore();
+      expect(state.raced).toBe(true);
+      expect(res.status).toBe(409);
+      expect(await prisma.adminAudit.count({ where: { targetId: order.id, action: 'order.disputeFilingReplaced' } })).toBe(0);
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row).toMatchObject({ disputeBy: 'lp', disputeNote: 'provider edited it meanwhile' });
+    });
+
     it('a row that turns DISPUTED between the read and the write refuses the filing and keeps it untouched', async () => {
       const order = await seedFiatPaid();
-      const original = prisma.order.updateMany.bind(prisma.order);
-      let raced = false;
-      const spy = jest.spyOn(prisma.order, 'updateMany').mockImplementation(((args: any) => {
-        const isThisFiling = !raced && args?.where?.id === order.id && args?.data && 'disputeBy' in args.data;
-        if (!isThisFiling) return original(args);
-        raced = true;
-        return prisma.order
-          .update({ where: { id: order.id }, data: { status: 'DISPUTED', disputeAt: new Date() } })
-          .then(() => original(args));
-      }) as any);
+      const { state, spy } = raceTheFiling(order.id, { status: 'DISPUTED', disputeAt: new Date() });
       const res = await file(userKp, order.id, 'raced');
       spy.mockRestore();
-      expect(raced).toBe(true);
+      expect(state.raced).toBe(true);
       expect(res.status).toBe(409);
       const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
       expect(row).toMatchObject({ status: 'DISPUTED', disputeBy: null, disputeNote: null });
