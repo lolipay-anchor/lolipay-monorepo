@@ -306,22 +306,22 @@ function RiskChips({ orderId }: { orderId: string }) {
         tone={risk.user_dispute_velocity_30d > 0 ? 'danger' : 'muted'}
         testId="risk-user-disputes"
       >
-        User disputes (30d): {risk.user_dispute_velocity_30d}
+        User orders disputed (30d): {risk.user_dispute_velocity_30d}
       </RiskChip>
       <RiskChip
         tone={risk.lp_dispute_velocity_30d > 0 ? 'danger' : 'muted'}
         testId="risk-lp-disputes"
       >
-        Provider disputes (30d): {risk.lp_dispute_velocity_30d}
+        Provider orders disputed (30d): {risk.lp_dispute_velocity_30d}
       </RiskChip>
       <RiskChip tone={ratioHigh ? 'danger' : 'muted'} testId="risk-amount-vs-limit">
         {ratio != null ? `${ratio.toFixed(2)}× daily limit (${risk.amount_vs_tier_limit.tier})` : 'Amount vs limit: —'}
       </RiskChip>
       {risk.lp_completion && (
         <RiskChip tone="muted" testId="risk-lp-completion">
-          Provider: {risk.lp_completion.completed_trades} trades
+          Provider trades completed: {risk.lp_completion.completed_trades}
           {risk.lp_completion.completion_rate != null
-            ? ` · ${Math.round(risk.lp_completion.completion_rate * 100)}%`
+            ? ` · ${Math.round(risk.lp_completion.completion_rate * 100)}% completion rate`
             : ''}
         </RiskChip>
       )}
@@ -376,7 +376,8 @@ function DisputePanel({ order }: { order: Order }) {
         </p>
       )}
       <p className="text-xs text-lp-muted">
-        <span className="font-semibold">Filed by:</span> {order.dispute_by ?? '—'}
+        <span className="font-semibold">Filed by:</span>{' '}
+        {order.dispute_by === 'lp' ? 'provider' : (order.dispute_by ?? '—')}
       </p>
       {order.on_chain_disputed_by && (
         <p

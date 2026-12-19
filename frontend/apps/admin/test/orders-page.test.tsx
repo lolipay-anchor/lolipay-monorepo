@@ -279,6 +279,36 @@ describe('Orders page', () => {
     expect(screen.getByTestId('dispute-panel')).toHaveTextContent('Filed by: user')
   })
 
+  it.each([
+    ['lp', 'Filed by: provider'],
+    ['user', 'Filed by: user'],
+  ] as const)('shows who filed the dispute as a word a person uses (%s)', async (stored, shown) => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([{ ...DISPUTED_ORDER, dispute_by: stored }])
+    render(
+      <TestProviders kit={fakeKit}>
+        <OrdersPage />
+      </TestProviders>,
+    )
+    const panel = await screen.findByTestId('dispute-panel')
+    expect(panel.textContent).toContain(shown)
+    expect(panel.textContent).not.toContain('Filed by: lp')
+  })
+
+  it('shows the provider completion chip without a rate when none is known', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([DISPUTED_ORDER])
+    vi.mocked(apiClient.getAdminOrderRisk).mockResolvedValueOnce({
+      ...DEFAULT_RISK,
+      lp_completion: { completed_trades: 3, completion_rate: null, member_since: '2026-01-01T00:00:00Z', online: true },
+    })
+    render(
+      <TestProviders kit={fakeKit}>
+        <OrdersPage />
+      </TestProviders>,
+    )
+    const chip = await screen.findByTestId('risk-lp-completion')
+    expect(chip.textContent).toBe('Provider trades completed: 3')
+  })
+
   it('downloads dispute evidence via an authenticated blob fetch', async () => {
     const mockBlob = new Blob(['bytes'], { type: 'image/png' })
     vi.mocked(apiClient.downloadDisputeEvidence).mockResolvedValueOnce(mockBlob)
@@ -535,11 +565,10 @@ describe('Orders page', () => {
       expect(screen.getByTestId('risk-chips')).toBeTruthy()
     })
     expect(screen.getByTestId('risk-wallet-age')).toHaveTextContent('12d')
-    expect(screen.getByTestId('risk-user-disputes')).toHaveTextContent('2')
-    expect(screen.getByTestId('risk-lp-disputes')).toHaveTextContent('1')
+    expect(screen.getByTestId('risk-user-disputes').textContent).toBe('User orders disputed (30d): 2')
+    expect(screen.getByTestId('risk-lp-disputes').textContent).toBe('Provider orders disputed (30d): 1')
     expect(screen.getByTestId('risk-amount-vs-limit')).toHaveTextContent('0.80')
-    expect(screen.getByTestId('risk-lp-completion')).toHaveTextContent('44 trades')
-    expect(screen.getByTestId('risk-lp-completion')).toHaveTextContent('95%')
+    expect(screen.getByTestId('risk-lp-completion').textContent).toBe('Provider trades completed: 44 · 95% completion rate')
   })
 
   it('renders a NULL wallet age as "unknown — treat as high risk" in the danger tone, never as safe', async () => {

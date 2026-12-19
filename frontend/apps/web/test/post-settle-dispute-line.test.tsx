@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { TestProviders } from './helpers'
 import type { Order } from '@lolipay/api-client'
@@ -190,14 +190,31 @@ describe('the dispute line leaves the page when the deadline passes while it is 
   beforeEach(() => {
     queryClient.clear()
     vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('removes the button and the line at the deadline without a reload', async () => {
-    const until = new Date(Date.now() + 1200).toISOString()
-    await show({ ...BASE, post_settle_dispute_until: until })
-    expect(screen.getByTestId('open-dispute')).toBeTruthy()
-    expect(screen.getByTestId('post-settle-dispute-line')).toBeTruthy()
-    await waitFor(() => expect(screen.queryByTestId('open-dispute')).toBeNull(), { timeout: 3000 })
+    mockGetOrder.mockResolvedValue({ ...BASE, post_settle_dispute_until: '2026-12-19T10:00:01.000Z' })
+    render(
+      <TestProviders>
+        <OrderStatus id={BASE.id} />
+      </TestProviders>,
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByTestId('open-dispute').textContent).toBe('Something wrong? Open a dispute')
+    expect(screen.getByTestId('post-settle-dispute-line').textContent).toBe(
+      'Sent the rupiah and got no USDC? You can open a dispute until 19 Dec 2026, 10:00 UTC, with your transfer receipt attached.',
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
     expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
   })
 })
