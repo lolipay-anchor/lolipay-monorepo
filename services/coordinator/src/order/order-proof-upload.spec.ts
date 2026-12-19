@@ -459,8 +459,8 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
         size: PNG.length,
       });
       expect(second.evidence_url).not.toBe(first.evidence_url);
-      expect(storage.has(first.evidence_url)).toBe(true);
-      expect(storage.has(second.evidence_url)).toBe(true);
+      expect(storage.contentOf(first.evidence_url)!.equals(JPG)).toBe(true);
+      expect(storage.contentOf(second.evidence_url)!.equals(PNG)).toBe(true);
       expect(storage.keysWithPrefix('evidence/order-1-user-')).toHaveLength(2);
     });
 
@@ -474,12 +474,20 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       expect(storage.keysWithPrefix('evidence/order-1-user-')).toHaveLength(2);
     });
 
-    it('an upload after the dispute is judged does not touch the file the filing points to', async () => {
-      const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
-      const filed = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
-      const later = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
-      expect(storage.has(filed.evidence_url)).toBe(true);
-      expect(later.evidence_url).not.toBe(filed.evidence_url);
+    it('an upload after the verdict leaves the bytes behind the audited name unchanged', async () => {
+      const { proofs, storage } = makeSvc({ status: 'RELEASED', settledAt: new Date(Date.now() - 60_000) });
+      const audited = await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile());
+      const bytesBefore = Buffer.from(storage.contentOf(audited.evidence_url)!);
+
+      await proofs.uploadDisputeEvidence('order-1', USER_ADDR, {
+        buffer: PNG,
+        mimetype: 'image/png',
+        size: PNG.length,
+      });
+      await proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile({ buffer: Buffer.concat([JPG, Buffer.from('x')]) }));
+
+      expect(storage.contentOf(audited.evidence_url)!.equals(bytesBefore)).toBe(true);
+      expect(storage.contentOf(audited.evidence_url)!.equals(JPG)).toBe(true);
     });
 
     it('evidence uploaded by the user and by the LP are separate objects — neither overwrites the other', async () => {

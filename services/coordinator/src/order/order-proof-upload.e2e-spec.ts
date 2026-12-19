@@ -499,4 +499,38 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
     await expect(storage.statObject(second.body.evidence_url)).resolves.toBe(true);
     await expect(storage.statObject(lpRes.body.evidence_url)).resolves.toBe(true);
   });
+
+  it('an unsigned filing and its file are hidden from the other party until the dispute is on chain', async () => {
+    const orderId = await createFundedWithdrawOrder();
+    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
+      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FIAT_PAID') as any);
+    await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${userJwt}`).expect(200);
+
+    const up = await request(app.getHttpServer())
+      .post(`/orders/${orderId}/dispute-evidence`)
+      .set('Authorization', `Bearer ${userJwt}`)
+      .attach('file', JPG, { filename: 'e.jpg', contentType: 'image/jpeg' })
+      .expect(200);
+    await prisma.order.update({
+      where: { id: orderId },
+      data: { disputeBy: 'user', disputeReason: 'WRONG_AMOUNT', disputeNote: 'unsigned words', disputeEvidenceUrl: up.body.evidence_url },
+    });
+
+    const lpView = await request(app.getHttpServer()).get(`/lp/assignments`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
+    const mine = lpView.body.find((a: any) => a.order.id === orderId);
+    expect(mine.order.dispute_note).toBeNull();
+    expect(mine.order.dispute_evidence_url).toBeNull();
+    await request(app.getHttpServer()).get(`/orders/${orderId}/dispute-evidence`).set('Authorization', `Bearer ${lpJwt}`).expect(404);
+
+    const own = await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${userJwt}`).expect(200);
+    expect(own.body.dispute_note).toBe('unsigned words');
+    await request(app.getHttpServer()).get(`/orders/${orderId}/dispute-evidence`).set('Authorization', `Bearer ${userJwt}`).expect(200);
+
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'DISPUTED', disputeAt: new Date() } });
+    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
+      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'DISPUTED') as any);
+    await request(app.getHttpServer()).get(`/orders/${orderId}/dispute-evidence`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
+    const lpAfter = await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
+    expect(lpAfter.body.dispute_note).toBe('unsigned words');
+  });
 });
