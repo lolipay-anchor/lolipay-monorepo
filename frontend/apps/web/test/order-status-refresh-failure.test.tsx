@@ -253,17 +253,17 @@ describe('OrderStatus: a failed refresh', () => {
       payment_institution: 'BCA',
     } as Order
     const DANGER = /do not send the rupiah yet/i
-    const pollTopUp = () =>
-      lastSocket.__trigger('order:update', { id: 'ord-rf-1', status: 'FUNDED', flow: 'TOP_UP', updated_at: new Date().toISOString() })
     const hang = () => mockGetOrder.mockReturnValue(new Promise(() => {}))
     const seed = (o: Order, ageMs: number) =>
       queryClient.setQueryData(['order', 'ord-rf-1'], o, { updatedAt: Date.now() - ageMs })
 
-    it('keeps the escrow card on a finished order that is only old', async () => {
-      seed({ ...TOP, status: 'RELEASED' } as Order, 600_000)
-      hang()
+    it('keeps the escrow card on a finished order when one refresh fails', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...TOP, status: 'RELEASED' } as Order)
       mount()
-      await screen.findByTestId('terminal-panel')
+      await screen.findByText(/USDC released from escrow/)
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      queryClient.invalidateQueries({ queryKey: ['order', 'ord-rf-1'] })
+      await screen.findByTestId('refresh-failed')
       expect(screen.getByText(/USDC released from escrow/)).toBeTruthy()
     })
 
@@ -372,5 +372,87 @@ describe('OrderStatus: a failed refresh', () => {
       expect(screen.queryByText(/When this page last refreshed/)).toBeNull()
       expect(screen.getByText('Merchant pays within')).toBeTruthy()
     })
+  })
+})
+
+describe('OrderStatus: how often it reads the order', () => {
+  beforeEach(() => {
+    sessionStorage.setItem('lp_jwt', 'fake-jwt-token')
+    queryClient.clear()
+    mockIo.mockReset()
+    mockGetOrder.mockReset()
+    mockIo.mockImplementation(() => makeFakeSocket())
+  })
+
+  const intervalFor = async (status: string, settled_at?: string) => {
+    mockGetOrder.mockResolvedValue({ ...ORDER, status, settled_at } as Order)
+    mount()
+    await waitFor(() => expect(mockGetOrder).toHaveBeenCalled())
+    const query = queryClient.getQueryCache().find({ queryKey: ['order', 'ord-rf-1'] })!
+    const fn = query.observers[0].options.refetchInterval as (q: unknown) => number | false
+    return fn({ state: { data: { status } } })
+  }
+
+  it('keeps reading an open dispute, slower than a live order', async () => {
+    expect(await intervalFor('DISPUTED')).toBe(30_000)
+  })
+
+  it('keeps reading a dispute opened after settlement', async () => {
+    expect(await intervalFor('DISPUTED', new Date().toISOString())).toBe(30_000)
+  })
+
+  it('reads a live order every 5 seconds', async () => {
+    expect(await intervalFor('FUNDED')).toBe(5000)
+  })
+
+  it.each(['RELEASED', 'REFUNDED', 'CANCELLED', 'EXPIRED'])('stops reading a %s order', async (status) => {
+    expect(await intervalFor(status)).toBe(false)
+  })
+
+  it.each([
+    [60_000, false],
+    [120_000, true],
+  ])('an open dispute read %i ms ago warns: %s', async (ageMs, warns) => {
+    queryClient.setQueryData(['order', 'ord-rf-1'], { ...ORDER, status: 'DISPUTED' }, { updatedAt: Date.now() - ageMs })
+    mockGetOrder.mockReturnValue(new Promise(() => {}))
+    mount()
+    await screen.findByText(/Dispute open/)
+    expect(screen.queryByTestId('refresh-failed') !== null).toBe(warns)
+  })
+
+  it('reads an open dispute again after 30 seconds and a live order after 5, on the clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      mockGetOrder.mockResolvedValue({ ...ORDER, status: 'DISPUTED' } as Order)
+      mount()
+      await act(async () => {})
+      expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(29_000)
+      })
+      expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000)
+      })
+      expect(mockGetOrder).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads a live order again after 5 seconds on the clock', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    try {
+      mockGetOrder.mockResolvedValue({ ...ORDER, status: 'FUNDED' } as Order)
+      mount()
+      await act(async () => {})
+      expect(mockGetOrder).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_500)
+      })
+      expect(mockGetOrder).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
