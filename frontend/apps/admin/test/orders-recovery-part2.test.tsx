@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, act, fireEvent, cleanup } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 
@@ -26,15 +26,16 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
     getAdminOrders: vi.fn(),
     getAdminOrderRisk: vi.fn(),
     getSlashState: vi.fn(),
+    getSlashTx: vi.fn(),
   }
 })
 
-import { waitForTx, defaultSubmit } from '@/app/orders/page'
-const rpcMock = vi.hoisted(() => ({ send: vi.fn(), get: vi.fn() }))
+import { defaultSubmit, OutcomeUnknown } from '@/app/orders/page'
+const rpcMock = vi.hoisted(() => ({ send: vi.fn(), poll: vi.fn() }))
 vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@stellar/stellar-sdk')>()
-  class Server { sendTransaction = rpcMock.send; getTransaction = rpcMock.get }
-  return { ...actual, rpc: { ...actual.rpc, Server }, TransactionBuilder: { ...actual.TransactionBuilder, fromXDR: () => ({}) } }
+  class Server { sendTransaction = rpcMock.send; pollTransaction = rpcMock.poll }
+  return { ...actual, rpc: { ...actual.rpc, Server }, TransactionBuilder: { ...actual.TransactionBuilder, fromXDR: () => ({ hash: () => ({ toString: () => 'abc' }), timeBounds: { maxTime: '1700000300' } }) } }
 })
 const OrdersPage = (await import('@/app/orders/page')).default
 const apiClient = await import('@lolipay/api-client')
@@ -98,7 +99,7 @@ describe('recovery panel and list, part two', () => {
     vi.mocked(apiClient.getAdminOrders).mockRejectedValue(new Error('boom'))
     await refresh()
     expect(amt().value).toBe('10000000')
-    expect(screen.getByTestId('orders-stale').textContent).toBe('Could not refresh the list. Showing the last list that loaded.')
+    expect(screen.getByTestId('orders-stale').textContent).toBe('Could not refresh the list. This is the last list that loaded, so it may be out of date. Reload the page to try again.')
     expect(screen.queryByText('Failed to load orders. Please try again.')).toBeNull()
   })
 
@@ -139,7 +140,7 @@ describe('recovery panel and list, part two', () => {
     fireEvent.change(amt(), { target: { value: '12345678' } })
     expect(screen.getByTestId('slash-submit').textContent).toBe('Recover 1.2345678 USDC')
     expect(screen.getByTestId('slash-submit').getAttribute('aria-label')).toBe('Recover 1.2345678 USDC from bond')
-    expect(screen.getByTestId('slash-unit').textContent).toBe('base units of USDC, 10000000 = 1 USDC')
+    expect(screen.getByTestId('slash-unit').textContent).toBe('Type 10000000 for 1 USDC (a 1 and seven zeros), with no decimal point. Check the amount in USDC on the Recover button before you press it.')
   })
 
   it('marks the field invalid and described by the notice when the amount is over what is left', async () => {
@@ -154,29 +155,147 @@ describe('recovery panel and list, part two', () => {
   })
 })
 
-describe('waitForTx', () => {
-  const noSleep = async () => {}
-  it('waits while the network answers NOT_FOUND and returns on SUCCESS', async () => {
-    const getTransaction = vi.fn().mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValue({ status: 'SUCCESS' })
-    expect(await waitForTx({ getTransaction }, 'h', noSleep)).toBe('SUCCESS')
-    expect(getTransaction).toHaveBeenCalledTimes(3)
+describe('the list, part three', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    queryClient.clear()
+    vi.mocked(apiClient.getAdminOrderRisk).mockResolvedValue({
+      wallet_age_days: 30,
+      user_dispute_velocity_30d: 0,
+      lp_dispute_velocity_30d: 0,
+      amount_vs_tier_limit: { order_usdc: 5, tier: 'BRONZE', daily_limit_usdc: 100, ratio: 0.05 },
+      lp_completion: { completed_trades: 10, completion_rate: 0.9, member_since: '2026-01-01T00:00:00Z', online: true },
+    })
+    vi.mocked(apiClient.getSlashState).mockResolvedValue({ trade_amount: '50000000', recovered: '0', remaining: '50000000', slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true } as never)
+    vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' } as never)
+    rpcMock.send.mockReset()
   })
-  it('throws when the network reports FAILED', async () => {
-    const getTransaction = vi.fn().mockResolvedValue({ status: 'FAILED' })
-    await expect(waitForTx({ getTransaction }, 'h', noSleep)).rejects.toThrow('The transaction failed on the network.')
+  const OPEN = { ...DISPUTED, settled_at: SETTLED_AT, settled_status: 'REFUNDED', resolution: 'released' }
+  const mount = () => render(<TestProviders kit={fakeKit}><OrdersPage /></TestProviders>)
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)) })
+  const later = <T,>(v: T, ms: number) => new Promise<T>((r) => setTimeout(() => r(v), ms))
+
+  it('keeps a send in progress when the filter changes and comes back', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValue([OPEN] as never)
+    rpcMock.send.mockReturnValue(new Promise(() => {}))
+    mount()
+    await screen.findByTestId('slash-amount'); await settle()
+    fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '10000000' } })
+    fireEvent.click(screen.getByTestId('slash-submit'))
+    await waitFor(() => expect(screen.getByTestId('slash-busy')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'DISPUTED' }))
+    await screen.findByTestId('slash-busy')
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).disabled).toBe(true)
   })
-  it('gives up with UNCONFIRMED after the last try, without throwing', async () => {
-    const getTransaction = vi.fn().mockResolvedValue({ status: 'NOT_FOUND' })
-    expect(await waitForTx({ getTransaction }, 'h', noSleep)).toBe('UNCONFIRMED')
-    expect(getTransaction).toHaveBeenCalledTimes(20)
+
+  it('never says no orders were found while the older-disputes query failed, and says so instead', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockImplementation((async (_c: unknown, status?: string) => {
+      if (status === 'DISPUTED') throw new Error('boom')
+      return []
+    }) as never)
+    mount()
+    expect((await screen.findByTestId('orders-older-failed')).textContent).toBe('Could not load the full list of disputes. Reload the page to try again.')
+    expect(screen.queryByText(/No orders found|No open disputes found/)).toBeNull()
+  })
+
+  it('shows no empty message while the older-disputes query is still loading', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockImplementation((async (_c: unknown, status?: string) => (status === 'DISPUTED' ? new Promise(() => {}) : [])) as never)
+    mount()
+    await settle()
+    expect(screen.queryByText(/No orders found|No open disputes found/)).toBeNull()
+    expect(screen.getByText('Loading…')).toBeTruthy()
+  })
+
+  it('uses the DISPUTED wording, with the newest-50 limit, when nothing is open', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValue([] as never)
+    mount()
+    expect((await screen.findByText(/No open disputes found/)).textContent).toBe('No open disputes found. Decided disputes do not show here. Unconfirmed disputes show here only if the order is among the newest 50.')
+  })
+
+  it('says a failed refresh of either list in the stale notice, and keeps older disputes on screen', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValue([OPEN] as never)
+    mount()
+    await screen.findByTestId('slash-amount')
+    vi.mocked(apiClient.getAdminOrders).mockImplementation((async (_c: unknown, status?: string) => {
+      if (status === 'DISPUTED') throw new Error('boom')
+      return [OPEN]
+    }) as never)
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['adminOrders'] }) }); await settle()
+    expect(screen.getByTestId('orders-stale')).toBeTruthy()
+    expect(screen.queryByTestId('orders-older-failed')).toBeNull()
+    expect(screen.getByTestId('slash-amount')).toBeTruthy()
+  })
+
+  it('the more recently fetched copy of an order wins, whichever list it came from', async () => {
+    const a = { ...OPEN, dispute_reason: 'PAID_WRONG_AMOUNT' }
+    const b = { ...OPEN, dispute_reason: 'WRONG_AMOUNT' }
+    vi.mocked(apiClient.getAdminOrders).mockImplementation((async (_c: unknown, status?: string) => (status === 'DISPUTED' ? later([b], 80) : [a])) as never)
+    mount()
+    await waitFor(() => expect(screen.getByText(/Wrong amount/)).toBeTruthy())
+    expect(screen.queryByText(/Paid the wrong amount/)).toBeNull()
+    queryClient.clear()
+    cleanup()
+    vi.mocked(apiClient.getAdminOrders).mockImplementation((async (_c: unknown, status?: string) => (status === 'DISPUTED' ? [b] : later([a], 80))) as never)
+    mount()
+    await waitFor(() => expect(screen.getByText(/Paid the wrong amount/)).toBeTruthy())
+    expect(screen.queryByText(/Wrong amount/)).toBeNull()
   })
 })
 
 describe('defaultSubmit', () => {
-  it('does not return until the network has the transaction', async () => {
-    rpcMock.send.mockResolvedValue({ status: 'PENDING', hash: 'abc' })
-    rpcMock.get.mockResolvedValue({ status: 'SUCCESS' })
-    await defaultSubmit('xdr', 'pass')
-    expect(rpcMock.get).toHaveBeenCalledWith('abc')
+  const HASH = 'abc'
+  beforeEach(() => {
+    rpcMock.send.mockReset()
+    rpcMock.poll.mockReset()
+    rpcMock.send.mockResolvedValue({ status: 'PENDING', hash: HASH })
+  })
+
+  it('polls the hash computed from the signed transaction and returns SUCCESS', async () => {
+    rpcMock.poll.mockResolvedValue({ status: 'SUCCESS' })
+    const out = await defaultSubmit('xdr', 'pass')
+    expect(out.status).toBe('SUCCESS')
+    expect(rpcMock.poll).toHaveBeenCalledWith(HASH, expect.anything())
+  })
+
+  it('treats a different hash from the RPC as an unknown outcome and never polls it', async () => {
+    rpcMock.send.mockResolvedValue({ status: 'PENDING', hash: 'other' })
+    await expect(defaultSubmit('xdr', 'pass')).rejects.toBeInstanceOf(OutcomeUnknown)
+    expect(rpcMock.poll).not.toHaveBeenCalled()
+  })
+
+  it('treats a failed status read after PENDING as an unknown outcome, never as a failure', async () => {
+    rpcMock.poll.mockRejectedValue(new Error('Network Error'))
+    await expect(defaultSubmit('xdr', 'pass')).rejects.toBeInstanceOf(OutcomeUnknown)
+  })
+
+  it('treats DUPLICATE as an unknown outcome', async () => {
+    rpcMock.send.mockResolvedValue({ status: 'DUPLICATE', hash: HASH })
+    await expect(defaultSubmit('xdr', 'pass')).rejects.toBeInstanceOf(OutcomeUnknown)
+  })
+
+  it('treats a lost reply to the send as an unknown outcome', async () => {
+    rpcMock.send.mockRejectedValue(new Error('timeout of 15000ms exceeded'))
+    await expect(defaultSubmit('xdr', 'pass')).rejects.toBeInstanceOf(OutcomeUnknown)
+  })
+
+  it('keeps a plain error for a rejection the network gave before accepting', async () => {
+    rpcMock.send.mockResolvedValue({ status: 'ERROR', hash: HASH })
+    const err = await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(OutcomeUnknown)
+  })
+
+  it('returns UNCONFIRMED, with the transaction expiry, when the network still has no answer', async () => {
+    rpcMock.poll.mockResolvedValue({ status: 'NOT_FOUND' })
+    expect(await defaultSubmit('xdr', 'pass')).toEqual({ status: 'UNCONFIRMED', maxTime: 1700000300 })
+  })
+
+  it('says FAILED in the exact sentence, and only for the FAILED status', async () => {
+    rpcMock.poll.mockResolvedValue({ status: 'FAILED' })
+    await expect(defaultSubmit('xdr', 'pass')).rejects.toThrow('The transaction failed on the network. It moved no USDC and changed nothing on this trade.')
   })
 })

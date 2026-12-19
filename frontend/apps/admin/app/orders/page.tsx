@@ -15,35 +15,65 @@ import { client } from '@/lib/client'
 import { formatIDR, formatUSDC } from '@/lib/money'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 
+export type SubmitOutcome = { status: 'SUCCESS' | 'UNCONFIRMED'; maxTime?: number }
+
 export type SubmitFn = (signedXdr: string, networkPassphrase: string) => Promise<unknown>
 
-export async function defaultSubmit(signedXdr: string, networkPassphrase: string) {
-  const server = new rpc.Server(
-    process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org',
-  )
-  const tx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase)
-  const res = await server.sendTransaction(tx)
-  if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
-  await waitForTx(server, res.hash)
-  return res
+export class OutcomeUnknown extends Error {
+  maxTime: number | undefined
+  constructor(maxTime?: number) {
+    super('The outcome of this transaction is not known.')
+    this.maxTime = maxTime
+  }
 }
 
-const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+const TX_FAILED = 'The transaction failed on the network. It moved no USDC and changed nothing on this trade.'
+const BUSY_NOTE = 'Sign in your wallet, then wait here. Do not reload this page. This can take a minute.'
+const UNCONFIRMED_NOTE =
+  'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not send it again now. Wait 5 minutes, reload this page and check how much has been recovered.'
+const RESOLVE_UNCONFIRMED_NOTE =
+  'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not decide again now. Wait 5 minutes and reload this page to see whether the decision was recorded.'
+const STALE_NOTE =
+  'Could not refresh the list. This is the last list that loaded, so it may be out of date. Reload the page to try again.'
+const OLDER_FAILED_NOTE = 'Could not load the full list of disputes. Reload the page to try again.'
+const NEWEST_50_NOTE =
+  'Decided disputes do not show here. Unconfirmed disputes show here only if the order is among the newest 50.'
+const NO_OPEN_DISPUTES = `No open disputes found. ${NEWEST_50_NOTE}`
+const UNIT_NOTE =
+  'Type 10000000 for 1 USDC (a 1 and seven zeros), with no decimal point. Check the amount in USDC on the Recover button before you press it.'
 
-export async function waitForTx(
-  server: { getTransaction: (hash: string) => Promise<{ status: string }> },
-  hash: string,
-  sleep: (ms: number) => Promise<void> = sleepMs,
-  tries = 20,
-  delayMs = 1500,
-): Promise<'SUCCESS' | 'UNCONFIRMED'> {
-  for (let i = 0; i < tries; i++) {
-    const { status } = await server.getTransaction(hash)
-    if (status === 'SUCCESS') return 'SUCCESS'
-    if (status === 'FAILED') throw new Error('The transaction failed on the network.')
-    await sleep(delayMs)
+function unanswered(err: unknown) {
+  if (!(err instanceof Error)) {
+    return typeof err === 'object' && err !== null && 'code' in err && ![-32700, -32600, -32601, -32602].includes((err as { code: number }).code)
   }
-  return 'UNCONFIRMED'
+  const { response } = err as Error & { response?: { status: number } }
+  return !response || response.status >= 500
+}
+
+export async function defaultSubmit(signedXdr: string, networkPassphrase: string): Promise<SubmitOutcome> {
+  const server = new rpc.Server(
+    process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org',
+    { timeout: 15000 },
+  )
+  const tx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase)
+  const maxTime = ('timeBounds' in tx && Number(tx.timeBounds?.maxTime)) || undefined
+  const res = await server.sendTransaction(tx).catch((err: unknown) => {
+    if (unanswered(err)) throw new OutcomeUnknown(maxTime)
+    throw err
+  })
+  if (res.status === 'DUPLICATE') throw new OutcomeUnknown(maxTime)
+  if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
+  const hash = tx.hash().toString('hex')
+  if (res.hash !== hash) throw new OutcomeUnknown(maxTime)
+  const final = await server.pollTransaction(hash, { attempts: 20 }).catch(() => null)
+  if (!final) throw new OutcomeUnknown(maxTime)
+  if (final.status === 'NOT_FOUND') return { status: 'UNCONFIRMED', maxTime }
+  if (final.status === 'SUCCESS') return { status: 'SUCCESS', maxTime }
+  throw new Error(TX_FAILED)
+}
+
+function isUnconfirmed(outcome: unknown): outcome is { status: 'UNCONFIRMED'; maxTime?: number } {
+  return typeof outcome === 'object' && outcome !== null && (outcome as { status?: string }).status === 'UNCONFIRMED'
 }
 
 const TX_HASH = /^[0-9a-f]{64}$/i
@@ -104,6 +134,7 @@ export function ResolveActions({
   const wallet = useWallet()
   const [busy, setBusy] = React.useState<null | 'release' | 'refund'>(null)
   const [error, setError] = React.useState<string | null>(null)
+  const [unconfirmed, setUnconfirmed] = React.useState(false)
 
   async function resolve(outcome: 'release' | 'refund') {
     setBusy(outcome)
@@ -111,10 +142,12 @@ export function ResolveActions({
     try {
       const { xdr, networkPassphrase } = await getResolveTx(client, order.id, outcome)
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
-      await submitFn(signedXdr, networkPassphrase)
-      onResolved()
+      const result = await submitFn(signedXdr, networkPassphrase)
+      if (isUnconfirmed(result)) setUnconfirmed(true)
+      else onResolved()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Resolve failed')
+      if (err instanceof OutcomeUnknown) setUnconfirmed(true)
+      else setError(err instanceof Error ? err.message : 'Resolve failed')
     } finally {
       setBusy(null)
     }
@@ -138,7 +171,7 @@ export function ResolveActions({
       variant={settled ? 'outline' : 'primary'}
       className="flex-1"
       loading={busy === 'release'}
-      disabled={!!busy}
+      disabled={!!busy || unconfirmed}
       onClick={() => resolve('release')}
       data-testid="resolve-release"
       aria-label={releaseLabel}
@@ -151,7 +184,7 @@ export function ResolveActions({
       variant={settled ? 'outline' : 'ghost'}
       className="flex-1"
       loading={busy === 'refund'}
-      disabled={!!busy}
+      disabled={!!busy || unconfirmed}
       onClick={() => resolve('refund')}
       data-testid="resolve-refund"
       aria-label={refundLabel}
@@ -163,6 +196,16 @@ export function ResolveActions({
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-2">
       <p className="text-xs font-semibold text-lp-amber">Resolve dispute</p>
+      {busy && (
+        <p className="text-xs text-lp-muted" role="status" data-testid="resolve-busy">
+          {BUSY_NOTE}
+        </p>
+      )}
+      {unconfirmed && (
+        <p className="text-xs font-semibold text-lp-amber" role="status" data-testid="resolve-unconfirmed">
+          {RESOLVE_UNCONFIRMED_NOTE}
+        </p>
+      )}
       {error && (
         <p className="text-xs text-lp-danger" role="alert">
           {error}
@@ -762,33 +805,57 @@ export function providerDefaulted(order: Order): boolean {
   return order.status === 'DISPUTED' || !!order.dispute_at || !!order.dispute_by || !!order.resolution
 }
 
-function exactUSDC(baseUnits: bigint): string {
+function exactUSDC(baseUnits: bigint, minDecimals = 0): string {
   const whole = baseUnits / 10000000n
-  const frac = (baseUnits % 10000000n).toString().padStart(7, '0').replace(/0+$/, '')
+  const frac = (baseUnits % 10000000n).toString().padStart(7, '0').replace(/0+$/, '').padEnd(minDecimals, '0')
   return frac ? `${whole}.${frac}` : `${whole}`
 }
+
+type SlashRun = {
+  phase: 'busy' | 'confirmed' | 'unconfirmed'
+  sent: string
+  before: string | null
+  until: number
+}
+
+type SlashRuns = {
+  runs: Record<string, SlashRun>
+  set: (orderId: string, run: SlashRun | null) => void
+}
+
+const SlashRunsContext = React.createContext<SlashRuns | null>(null)
 
 export function SlashAction({
   order,
   onSlashed,
   submitFn = defaultSubmit,
+  pollMs = 5000,
 }: {
   order: Order
   onSlashed: () => void
   submitFn?: SubmitFn
+  pollMs?: number
 }) {
   const wallet = useWallet()
   const full = order.usdc_amount
   const [amount, setAmount] = React.useState('')
-  const [sent, setSent] = React.useState(false)
   const fieldId = React.useId()
-  const [busy, setBusy] = React.useState(false)
+  const runStore = React.useContext(SlashRunsContext)
+  const [localRun, setLocalRun] = React.useState<SlashRun | null>(null)
+  const run = runStore ? (runStore.runs[order.id] ?? null) : localRun
+  const setRun = React.useCallback(
+    (next: SlashRun | null) => (runStore ? runStore.set(order.id, next) : setLocalRun(next)),
+    [runStore, order.id],
+  )
+  const busy = run?.phase === 'busy'
+  const locked = run?.phase === 'unconfirmed'
   const [error, setError] = React.useState<string | null>(null)
   const [state, setState] = React.useState<{
     recovered: string
     remaining: string
     deadline: number | null
     established: boolean | null
+    readAt: number
   } | null>(null)
   const [unreadable, setUnreadable] = React.useState(false)
   const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000))
@@ -801,16 +868,20 @@ export function SlashAction({
   const load = React.useCallback(async () => {
     try {
       const st = await getSlashState(client, order.id)
-      setState({
+      const next = {
         recovered: st.recovered,
         remaining: st.remaining,
         deadline: st.slash_deadline,
         established: st.liability_established,
-      })
+        readAt: Math.floor(Date.now() / 1000),
+      }
+      setState(next)
       setUnreadable(st.liability_established === null)
+      return next
     } catch {
       setState(null)
       setUnreadable(true)
+      return null
     }
   }, [order.id])
 
@@ -818,29 +889,67 @@ export function SlashAction({
     void load()
   }, [load, order.status, order.resolution, order.dispute_at])
 
+  React.useEffect(() => {
+    if (!locked || !run) return undefined
+    const t = setInterval(() => {
+      void load().then((read) => {
+        if (!read) return
+        if (run.before !== null && read.recovered !== run.before) setRun({ ...run, phase: 'confirmed' })
+        else if (read.readAt > run.until) setRun(null)
+      })
+    }, pollMs)
+    return () => clearInterval(t)
+  }, [locked, run, load, setRun, pollMs])
+
+  function lock(maxTime: number | undefined, sent: string, before: string | null) {
+    const expires = maxTime ?? Math.floor(Date.now() / 1000) + 300
+    setAmount('')
+    setRun({ phase: 'unconfirmed', sent, before, until: expires + 15 })
+  }
+
   async function slash() {
-    setBusy(true)
+    const sent = amount
+    const before = state?.recovered ?? null
+    setRun({ phase: 'busy', sent, before, until: 0 })
     setError(null)
+    let signedXdr: string
+    let networkPassphrase: string
     try {
-      const { xdr, networkPassphrase } = await getSlashTx(client, order.id, amount)
-      const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
-      await submitFn(signedXdr, networkPassphrase)
+      const tx = await getSlashTx(client, order.id, sent)
+      networkPassphrase = tx.networkPassphrase
+      signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Slash failed')
+      setRun(null)
+      await load()
+      return
+    }
+    try {
+      const outcome = await submitFn(signedXdr, networkPassphrase)
+      if (isUnconfirmed(outcome)) {
+        lock(outcome.maxTime, sent, before)
+        return
+      }
       setAmount('')
-      setSent(true)
+      setRun({ phase: 'confirmed', sent, before, until: 0 })
       await load()
       onSlashed()
     } catch (err) {
+      if (err instanceof OutcomeUnknown) {
+        lock(err.maxTime, sent, before)
+        return
+      }
       setError(err instanceof Error ? err.message : 'Slash failed')
+      setRun(null)
       await load()
-    } finally {
-      setBusy(false)
     }
   }
 
   const decidedAgainstProvider = order.resolution === (order.flow === 'TOP_UP' ? 'released' : 'refunded')
   const notLiable = state?.established === false && !decidedAgainstProvider
   const overRemaining = state !== null && amount !== '' && BigInt(amount) > BigInt(state.remaining)
-  const recoverLabel = amount !== '' && amount !== '0' ? `Recover ${exactUSDC(BigInt(amount))} USDC` : 'Recover'
+  const zero = amount === '' || BigInt(amount) === 0n
+  const recoverLabel = zero ? 'Recover' : `Recover ${exactUSDC(BigInt(amount))} USDC`
   const behindVerdict = state?.established === false && decidedAgainstProvider
   if (notLiable && order.status !== 'DISPUTED') return null
 
@@ -863,8 +972,10 @@ export function SlashAction({
           inputMode="numeric"
           value={amount}
           onChange={(e) => {
-            setSent(false)
-            setAmount(e.target.value.replace(/[^0-9]/g, ''))
+            const v = e.target.value
+            if (!/^(0|[1-9][0-9]*)?$/.test(v)) return
+            if (run?.phase === 'confirmed') setRun(null)
+            setAmount(v)
           }}
           disabled={busy}
           aria-label="Amount to recover, in USDC base units"
@@ -874,26 +985,26 @@ export function SlashAction({
           className="flex-1 rounded bg-lp-surface border border-lp-line px-2 py-1 text-xs text-lp-text"
         />
         <span id={`${fieldId}-unit`} className="text-[11px] text-lp-muted" data-testid="slash-unit">
-          base units of USDC, 10000000 = 1 USDC
+          {UNIT_NOTE}
         </span>
         <Button
           size="sm"
           variant="outline"
-          disabled={busy || !state || state.remaining === '0'}
+          disabled={busy || locked || !state || state.remaining === '0'}
           onClick={() => {
             if (state) {
-              setSent(false)
+              if (run?.phase === 'confirmed') setRun(null)
               setAmount(state.remaining)
             }
           }}
           data-testid="slash-fill"
         >
-          Use all that is left
+          Fill in all that is left
         </Button>
         <Button
           size="sm"
           loading={busy}
-          disabled={busy || notLiable || amount === '' || amount === '0' || overRemaining}
+          disabled={busy || locked || notLiable || zero || overRemaining}
           onClick={slash}
           data-testid="slash-submit"
           aria-label={`${recoverLabel} from bond`}
@@ -901,9 +1012,19 @@ export function SlashAction({
           {recoverLabel}
         </Button>
       </div>
-      {sent && (
-        <p className="text-xs text-lp-muted" role="status" data-testid="slash-sent">
-          Sent. The figures above can take a few seconds to catch up. Check the recovered figure before you send another.
+      {busy && (
+        <p className="text-xs text-lp-muted" role="status" data-testid="slash-busy">
+          {BUSY_NOTE}
+        </p>
+      )}
+      {run?.phase === 'confirmed' && (
+        <p className="text-xs text-lp-muted" role="status" data-testid="slash-confirmed">
+          {`The network confirmed it. The user was paid ${exactUSDC(BigInt(run.sent))} USDC from the provider's stake. If the recovered figure below has not changed, reload this page before you send another.`}
+        </p>
+      )}
+      {locked && (
+        <p className="text-xs font-semibold text-lp-amber" role="status" data-testid="slash-unconfirmed">
+          {UNCONFIRMED_NOTE}
         </p>
       )}
       {overRemaining && state && (
@@ -939,8 +1060,8 @@ export function SlashAction({
       )}
       <p className="text-[11px] leading-relaxed text-lp-muted" data-testid="slash-state">
         {state
-          ? `${formatUSDC(BigInt(state.recovered))} of ${formatUSDC(BigInt(full))} USDC already recovered on this trade; ${formatUSDC(BigInt(state.remaining))} left.`
-          : `Up to ${formatUSDC(BigInt(full))} USDC on this trade.`}{' '}
+          ? `${exactUSDC(BigInt(state.recovered), 2)} of ${exactUSDC(BigInt(full), 2)} USDC already recovered on this trade; ${exactUSDC(BigInt(state.remaining), 2)} left.`
+          : `Up to ${exactUSDC(BigInt(full), 2)} USDC on this trade.`}{' '}
         Pays the counterparty out of the provider&apos;s staked collateral. Partial recovery is
         allowed and may be repeated, but the total can never exceed the trade value — check the
         figure above before signing, because a repeated submission recovers twice. Requires the
@@ -961,21 +1082,47 @@ function OrdersList() {
   const statusParam = filter === 'ALL' || filter === 'DISPUTED' ? undefined : (filter as OrderStatus)
   const qc = useQueryClient()
 
-  const { data: listOrders, isLoading, error } = useQuery({
+  const listQuery = useQuery({
     queryKey: ['adminOrders', filter],
     queryFn: () => getAdminOrders(client, statusParam),
   })
-  const { data: disputedOrders } = useQuery({
+  const { data: listOrders, isLoading, error } = listQuery
+  const {
+    data: disputedOrders,
+    isLoading: disputedLoading,
+    error: disputedError,
+    dataUpdatedAt: disputedAt,
+  } = useQuery({
     queryKey: ['adminOrders', filter, 'by-status'],
     queryFn: () => getAdminOrders(client, 'DISPUTED'),
     enabled: filter === 'DISPUTED',
   })
+  const listAt = listQuery.dataUpdatedAt
   const rawOrders = React.useMemo(() => {
     if (!listOrders) return listOrders
     if (!disputedOrders) return listOrders
-    const seen = new Set(listOrders.map((o) => o.id))
-    return [...listOrders, ...disputedOrders.filter((o) => !seen.has(o.id))]
-  }, [listOrders, disputedOrders])
+    const newest = disputedAt > listAt
+    const byId = new Map(disputedOrders.map((o) => [o.id, o]))
+    const known = new Set(listOrders.map((o) => o.id))
+    return [
+      ...listOrders.map((o) => (newest ? (byId.get(o.id) ?? o) : o)),
+      ...disputedOrders.filter((o) => !known.has(o.id)),
+    ]
+  }, [listOrders, disputedOrders, disputedAt, listAt])
+  const [runs, setRuns] = React.useState<Record<string, SlashRun>>({})
+  const runStore = React.useMemo<SlashRuns>(
+    () => ({
+      runs,
+      set: (orderId, run) =>
+        setRuns((prev) => {
+          const next = { ...prev }
+          if (run) next[orderId] = run
+          else delete next[orderId]
+          return next
+        }),
+    }),
+    [runs],
+  )
   const orders = React.useMemo(
     () =>
       filter === 'DISPUTED'
@@ -1009,7 +1156,7 @@ function OrdersList() {
         ))}
       </div>
 
-      {isLoading && (
+      {(isLoading || (filter === 'DISPUTED' && disputedLoading)) && (
         <p className="text-lp-muted text-sm text-center py-8">Loading…</p>
       )}
 
@@ -1019,27 +1166,43 @@ function OrdersList() {
         </p>
       )}
 
-      {error && !isLoading && orders && (
+      {(error || disputedError) && !isLoading && orders && (
         <p className="text-lp-danger text-xs text-center py-2" role="status" data-testid="orders-stale">
-          Could not refresh the list. Showing the last list that loaded.
+          {STALE_NOTE}
         </p>
       )}
 
-      {!isLoading && orders && orders.length === 0 && !error && (
-        <p className="text-lp-muted text-sm text-center py-8">No orders found.</p>
+      {filter === 'DISPUTED' && disputedError && !disputedOrders && !disputedLoading && (
+        <p className="text-lp-danger text-xs text-center py-2" role="status" data-testid="orders-older-failed">
+          {OLDER_FAILED_NOTE}
+        </p>
+      )}
+
+      {filter === 'DISPUTED' && !isLoading && orders && orders.length > 0 && (
+        <p className="text-lp-muted text-xs text-center py-2" data-testid="orders-newest-50">
+          {NEWEST_50_NOTE}
+        </p>
+      )}
+
+      {!isLoading && orders && orders.length === 0 && !error && !(filter === 'DISPUTED' && (disputedLoading || disputedError)) && (
+        <p className="text-lp-muted text-sm text-center py-8">
+          {filter === 'DISPUTED' ? NO_OPEN_DISPUTES : 'No orders found.'}
+        </p>
       )}
 
       {!isLoading && orders && orders.length > 0 && (
-        <ul className="space-y-3">
-          {orders.map((o) => (
-            <li key={o.id}>
-              <OrderCard
-                order={o}
-                onResolved={() => qc.invalidateQueries({ queryKey: ['adminOrders'] })}
-              />
-            </li>
-          ))}
-        </ul>
+        <SlashRunsContext.Provider value={runStore}>
+          <ul className="space-y-3">
+            {orders.map((o) => (
+              <li key={o.id}>
+                <OrderCard
+                  order={o}
+                  onResolved={() => qc.invalidateQueries({ queryKey: ['adminOrders'] })}
+                />
+              </li>
+            ))}
+          </ul>
+        </SlashRunsContext.Provider>
       )}
     </div>
   )

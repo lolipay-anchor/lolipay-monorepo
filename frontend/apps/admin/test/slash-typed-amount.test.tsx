@@ -37,8 +37,6 @@ const submitBtn = () => screen.getByTestId('slash-submit') as HTMLButtonElement
 const type = (v: string) => fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: v } })
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)) })
 
-const SENT = 'Sent. The figures above can take a few seconds to catch up. Check the recovered figure before you send another.'
-
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' })
@@ -95,7 +93,9 @@ it('leaves the field empty after a successful submission, even when the reload s
   await settle()
   expect(amt()).toBe('')
   expect(submitBtn().disabled).toBe(true)
-  expect(screen.getByTestId('slash-sent').textContent).toBe(SENT)
+  expect(screen.getByTestId('slash-confirmed').textContent).toBe(
+    "The network confirmed it. The user was paid 1 USDC from the provider's stake. If the recovered figure below has not changed, reload this page before you send another.",
+  )
 })
 
 it('starts with an empty field and Recover disabled', async () => {
@@ -184,7 +184,8 @@ it('keeps the amount, resets nothing and reads nothing again while the submissio
   fireEvent.click(submitBtn())
   await settle()
   expect(amt()).toBe('10000000')
-  expect(screen.queryByTestId('slash-sent')).toBeNull()
+  expect(screen.queryByTestId('slash-confirmed')).toBeNull()
+  expect(screen.getByTestId('slash-busy').textContent).toBe('Sign in your wallet, then wait here. Do not reload this page. This can take a minute.')
   expect(vi.mocked(api.getSlashState).mock.calls.length).toBe(reads)
   await act(async () => { done() })
   await settle()

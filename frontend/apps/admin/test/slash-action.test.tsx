@@ -168,15 +168,30 @@ describe('SlashAction', () => {
     expect(btn.disabled).toBe(true)
   })
 
-  it('strips anything that is not a digit, so no decimal ever reaches the contract', async () => {
+  it.each(['12.5e9-', '1.5', '00', '-1', ' 1', '1,5'])('refuses %s instead of rewriting it, so no other number ever reaches the contract', async (typed) => {
     render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
       </TestProviders>,
     )
     const input = screen.getByTestId('slash-amount') as HTMLInputElement
-    fireEvent.change(input, { target: { value: '12.5e9-' } })
-    expect(input.value).toBe('1259')
+    fireEvent.change(input, { target: { value: typed } })
+    expect(input.value).toBe('')
+  })
+
+  it('accepts 0 and plain digits', async () => {
+    render(
+      <TestProviders kit={fakeKit}>
+        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
+      </TestProviders>,
+    )
+    const input = screen.getByTestId('slash-amount') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '0' } })
+    expect(input.value).toBe('0')
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('slash-submit').textContent).toBe('Recover')
+    fireEvent.change(input, { target: { value: '1250' } })
+    expect(input.value).toBe('1250')
   })
 
   it('surfaces the contract refusal to the operator instead of swallowing it', async () => {
