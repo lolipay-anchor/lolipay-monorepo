@@ -949,3 +949,27 @@ describe('a sanctions hit on somebody already refused', () => {
     expect(store.row.rejectionReason).toBe(MILD);
   });
 });
+
+describe('a delivery that names something that is not a wallet', () => {
+  it.each(['MNOTAWALLET', 'M', `MBAD:12`])('counts %s as a customer this anchor cannot read and looks nobody up', async (ref) => {
+    const { s, people, refusals, prisma } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: ref, customerTag: undefined }), AT);
+    expect(people.lookupPerson).not.toHaveBeenCalled();
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
+    expect(refusals.state()).toMatchObject({ count: 1, lastReason: 'a delivery named a customer this anchor cannot read' });
+  });
+
+  it('counts an object in place of the reference as a delivery that named no customer', async () => {
+    const { s, people, refusals } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: { not: 'a string' } as any }), AT);
+    expect(people.lookupPerson).not.toHaveBeenCalled();
+    expect(refusals.state().lastReason).toBe('a delivery named no customer this anchor can read');
+  });
+
+  it('still looks up a muxed account that is valid', async () => {
+    const { s, people } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: REF }), AT);
+    expect(people.lookupPerson).toHaveBeenCalledTimes(1);
+  });
+});
+

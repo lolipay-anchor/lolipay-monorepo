@@ -7,6 +7,7 @@ import { PersonService } from '../person/person.service';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { DiditConclusion } from './didit-decision';
+import { accountOf } from '../sep10/account-signers.service';
 import { customerTagKey, customerTagMatches } from './didit-signature';
 
 import {
@@ -103,6 +104,12 @@ export class Sep12Service {
     }
     if (conclusion.environment !== this.cfg.diditEnvironment) {
       return this.refusals.record('a delivery came from an environment this deployment is not configured for');
+    }
+
+    try {
+      accountOf(customerRef);
+    } catch {
+      return this.refusals.record('a delivery named a customer this anchor cannot read');
     }
 
     const person = await this.people.lookupPerson(customerRef);
