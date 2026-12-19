@@ -181,7 +181,7 @@ export const getSlashState = (c: ApiClient, orderId: string) =>
     recovered: string
     remaining: string
     slash_deadline: number | null
-    liability_established: boolean
+    liability_established: boolean | null
   }>(
     'GET',
     `/orders/${orderId}/slash-state`,

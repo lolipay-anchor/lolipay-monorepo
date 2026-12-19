@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders } from './helpers'
 import { queryClient } from '@/app/providers'
 
@@ -213,5 +213,44 @@ describe('the provider page is pulled out of the sentence the anchor wrote', () 
       null,
       '',
     ])
+  })
+})
+
+describe('the identity card on testnet', () => {
+  const NOTE =
+    'This is a test. Do not upload your own identity document. Use only a sample document that Didit offers you.'
+
+  beforeEach(() => {
+    sessionStorage.clear()
+    sessionStorage.setItem('lp_jwt', 'fake-jwt-token')
+    queryClient.clear()
+    mockRequest.mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('says it is a test next to the Didit link', async () => {
+    vi.stubEnv('NEXT_PUBLIC_STELLAR_NETWORK', 'testnet')
+    answering({ status: 'PROCESSING', message: OPEN_AT_PROVIDER })
+    mount()
+    expect((await screen.findByTestId('identity-test-note')).textContent).toBe(NOTE)
+  })
+
+  it('does not say it on the public network', async () => {
+    vi.stubEnv('NEXT_PUBLIC_STELLAR_NETWORK', 'public')
+    answering({ status: 'PROCESSING', message: OPEN_AT_PROVIDER })
+    mount()
+    await screen.findByTestId('identity-card')
+    expect(screen.queryByTestId('identity-test-note')).toBeNull()
+  })
+
+  it('does not say it where there is no Didit link', async () => {
+    vi.stubEnv('NEXT_PUBLIC_STELLAR_NETWORK', 'testnet')
+    answering({ status: 'ACCEPTED', message: 'verified' })
+    mount()
+    await screen.findByTestId('identity-card')
+    expect(screen.queryByTestId('identity-test-note')).toBeNull()
   })
 })

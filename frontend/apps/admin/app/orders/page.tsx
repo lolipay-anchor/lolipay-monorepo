@@ -59,7 +59,10 @@ const USER_HOLDS_HELP =
   'The user has the USDC, and signing moves none. There is nothing to recover here. Your decision is recorded and can count against the side that loses.'
 
 const SLASH_UNREADABLE =
-  'The recovery state of this trade could not be read, so the amount already recovered and the deadline are unknown. Reload before you sign.'
+  'The recovery status of this trade could not be fully read from the chain. Reload this page. Before you press Recover, check how much has already been recovered and how long you have left, even if you have just signed.'
+const DRAFT_HEADING = 'Dispute draft'
+const DRAFT_TEXT =
+  'Not a dispute yet. The filer has not signed it on the chain. Nothing can be decided until they do.'
 
 function usdcHolder(order: Order): 'provider' | 'user' | null {
   const where = order.settled_status ?? (order.status === 'RELEASED' || order.status === 'REFUNDED' ? order.status : null)
@@ -350,8 +353,10 @@ function DisputePanel({ order }: { order: Order }) {
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-1.5" data-testid="dispute-panel">
       <div className="flex items-center gap-2 flex-wrap">
-        <p className="text-xs font-semibold uppercase tracking-wide text-lp-danger">Open dispute</p>
-        {order.dispute_at && (
+        <p className="text-xs font-semibold uppercase tracking-wide text-lp-danger">
+          {awaitingOnchain ? DRAFT_HEADING : 'Open dispute'}
+        </p>
+        {order.dispute_at && !awaitingOnchain && (
           <span className="text-[11px] text-lp-muted">
             opened {new Date(order.dispute_at).toLocaleString()}
           </span>
@@ -375,7 +380,7 @@ function DisputePanel({ order }: { order: Order }) {
       </div>
       {awaitingOnchain && (
         <p className="text-[11px] leading-relaxed text-lp-muted">
-          The filer hasn&apos;t signed the on-chain raise_dispute yet — resolve unlocks once it lands.
+          {DRAFT_TEXT}
         </p>
       )}
       <p className="text-xs text-lp-muted">
@@ -762,7 +767,7 @@ export function SlashAction({
     recovered: string
     remaining: string
     deadline: number | null
-    established: boolean
+    established: boolean | null
   } | null>(null)
   const [unreadable, setUnreadable] = React.useState(false)
   const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000))
@@ -782,7 +787,7 @@ export function SlashAction({
         established: st.liability_established,
       })
       setAmount(st.remaining)
-      setUnreadable(false)
+      setUnreadable(st.liability_established === null)
     } catch {
       setState(null)
       setUnreadable(true)
@@ -810,7 +815,7 @@ export function SlashAction({
     }
   }
 
-  if (state && !state.established && order.status !== 'DISPUTED') return null
+  if (state && state.established === false && order.status !== 'DISPUTED') return null
 
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-2">
@@ -847,7 +852,7 @@ export function SlashAction({
           Recover
         </Button>
       </div>
-      {state && (
+      {state && state.established !== null && (
         <p
           className={
             state.deadline && state.deadline - now <= 3600

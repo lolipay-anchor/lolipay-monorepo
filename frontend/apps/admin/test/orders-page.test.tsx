@@ -294,6 +294,26 @@ describe('Orders page', () => {
     expect(panel.textContent).not.toContain('Filed by: lp')
   })
 
+  it('a filed dispute that is only a draft is shown as a draft, never as an open dispute', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([
+      { ...DISPUTED_ORDER, status: 'FUNDED', dispute_at: '2026-12-19T09:00:00.000Z' },
+    ])
+    render(
+      <TestProviders kit={fakeKit}>
+        <OrdersPage />
+      </TestProviders>,
+    )
+    const panel = await screen.findByTestId('dispute-panel')
+    expect(panel.textContent).toContain('Dispute draft')
+    expect(panel.textContent).not.toContain('Open dispute')
+    expect(panel.textContent).not.toContain('opened')
+    expect(panel.textContent).toContain(
+      'Not a dispute yet. The filer has not signed it on the chain. Nothing can be decided until they do.',
+    )
+    expect(screen.queryByTestId('resolve-release')).toBeNull()
+    expect(screen.queryByTestId('resolve-refund')).toBeNull()
+  })
+
   it('shows the provider completion chip without a rate when none is known', async () => {
     vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([DISPUTED_ORDER])
     vi.mocked(apiClient.getAdminOrderRisk).mockResolvedValueOnce({

@@ -278,9 +278,34 @@ describe('SlashAction — what has already been recovered', () => {
     const note = await screen.findByTestId('slash-state')
     expect(note.textContent).toContain('Up to 100.00')
     expect((await screen.findByTestId('slash-unreadable')).textContent).toBe(
-      'The recovery state of this trade could not be read, so the amount already recovered and the deadline are unknown. Reload before you sign.',
+      'The recovery status of this trade could not be fully read from the chain. Reload this page. Before you press Recover, check how much has already been recovered and how long you have left, even if you have just signed.',
     )
   })
+
+  it.each(['RELEASED', 'REFUNDED', 'DISPUTED'])(
+    'a %s order whose chain read came back unknown keeps the panel, says so in full, and does not claim there is no liability',
+    async (status) => {
+      vi.mocked(apiClient.getSlashState).mockResolvedValue({
+        trade_amount: '1000000000',
+        recovered: '0',
+        remaining: '1000000000',
+        slash_deadline: null,
+        liability_established: null,
+      } as any)
+      render(
+        <TestProviders kit={fakeKit}>
+          <SlashAction order={order('WITHDRAW', status)} onSlashed={vi.fn()} submitFn={vi.fn()} />
+        </TestProviders>,
+      )
+      const note = await screen.findByTestId('slash-unreadable')
+      expect(note.textContent).toBe(
+        'The recovery status of this trade could not be fully read from the chain. Reload this page. Before you press Recover, check how much has already been recovered and how long you have left, even if you have just signed.',
+      )
+      expect(screen.getByTestId('slash-submit')).toBeTruthy()
+      expect(screen.queryByTestId('slash-window')).toBeNull()
+      expect(document.body.textContent).not.toContain('No liability established yet')
+    },
+  )
 
   it('says nothing about an unreadable state while the state can be read', async () => {
     vi.mocked(apiClient.getSlashState).mockResolvedValue({

@@ -75,9 +75,20 @@ function IdentityForm({ fields }: { fields: Record<string, KycFieldDescriptor> }
   )
 }
 
+const TEST_NOTE =
+  'This is a test. Do not upload your own identity document. Use only a sample document that Didit offers you.'
+
+function onTestnet(): boolean {
+  const named = process.env.NEXT_PUBLIC_STELLAR_NETWORK
+  if (named) return named === 'testnet'
+  const rpc = process.env.NEXT_PUBLIC_RPC_URL ?? ''
+  return rpc === '' || rpc.includes('testnet')
+}
+
 export function IdentityCard() {
   const { data } = useCustomer()
   if (!data) return null
+  const providerLink = data.message ? splitProviderLink(data.message)[1] : null
 
   return (
     <div
@@ -98,6 +109,12 @@ export function IdentityCard() {
       {data.message && (
         <p className="mt-2.5 text-xs leading-[1.45] text-lp-ink-soft">
           <AnchorSentence message={data.message} />
+        </p>
+      )}
+
+      {providerLink && onTestnet() && (
+        <p className="mt-2 text-xs font-semibold leading-[1.45] text-lp-amber" data-testid="identity-test-note">
+          {TEST_NOTE}
         </p>
       )}
 
