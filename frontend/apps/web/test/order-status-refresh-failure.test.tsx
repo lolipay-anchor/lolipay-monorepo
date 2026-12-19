@@ -1,0 +1,125 @@
+import * as React from 'react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { TestProviders, fakeKit } from './helpers'
+import { makeFakeSocket } from './realtime-helpers'
+import { queryClient } from '@/app/providers'
+import type { Order } from '@lolipay/api-client'
+
+vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }: { href: string; children: React.ReactNode; [k: string]: unknown }) => (
+    <a href={href} {...props}>{children}</a>
+  ),
+}))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
+
+let lastSocket: ReturnType<typeof makeFakeSocket>
+const mockIo = vi.hoisted(() => vi.fn())
+vi.mock('socket.io-client', () => ({ io: mockIo }))
+const mockGetOrder = vi.hoisted(() => vi.fn())
+
+vi.mock('@lolipay/api-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@lolipay/api-client')>()
+  return { ...actual, getOrder: mockGetOrder }
+})
+
+const { OrderStatus } = await import('@/components/OrderStatus')
+const { ApiError } = await import('@lolipay/api-client')
+
+const ORDER: Order = {
+  id: 'ord-rf-1',
+  trade_id: 'tr-1',
+  user_address: 'GDXXX',
+  lp_wallet: 'GDYYY',
+  flow: 'WITHDRAW',
+  rail: 'BANK',
+  usdc_amount: '1000000000',
+  fiat_amount: '1600000',
+  fiat_currency: 'IDR',
+  rate_snapshot: '16000',
+  platform_fee_bps: 30,
+  lp_fee_bps: 120,
+  status: 'FIAT_PAID',
+  pay_deadline: Math.floor(Date.now() / 1000) + 3600,
+  confirm_deadline: Math.floor(Date.now() / 1000) + 7200,
+  refund_opens_at: Math.floor(Date.now() / 1000) + 7200,
+  dispute_deadline: Math.floor(Date.now() / 1000) + 86400,
+  expires_at: new Date(Date.now() + 3600000).toISOString(),
+  created_at: new Date().toISOString(),
+}
+
+const REFRESH_NOTICE = /could not refresh this order/i
+
+function mount() {
+  render(
+    <TestProviders kit={fakeKit}>
+      <OrderStatus id="ord-rf-1" />
+    </TestProviders>,
+  )
+}
+
+function pollAgain() {
+  lastSocket.__trigger('order:update', { id: 'ord-rf-1', status: 'FIAT_PAID', flow: 'WITHDRAW', updated_at: new Date().toISOString() })
+}
+
+describe('OrderStatus: a failed refresh', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    sessionStorage.setItem('lp_jwt', 'fake-jwt-token')
+    sessionStorage.setItem('lp_addr', 'GDXXX')
+    queryClient.clear()
+    mockIo.mockReset()
+    mockGetOrder.mockReset()
+    lastSocket = makeFakeSocket()
+    mockIo.mockImplementation(() => lastSocket)
+  })
+
+  it('keeps the page and the typed dispute reason when one refresh fails, and says so', async () => {
+    mockGetOrder.mockResolvedValueOnce(ORDER)
+    mount()
+    fireEvent.click(await screen.findByTestId('open-dispute'))
+    const reason = await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED')
+    fireEvent.click(reason)
+    fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'I paid at 09:12' } })
+    expect(reason.getAttribute('aria-pressed')).toBe('true')
+
+    mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+    pollAgain()
+
+    await waitFor(() => expect(screen.getByText(REFRESH_NOTICE)).toBeTruthy())
+    expect(screen.queryByText('network down')).toBeNull()
+    expect(screen.getByTestId('dispute-reason-PAYMENT_NOT_RECEIVED').getAttribute('aria-pressed')).toBe('true')
+    expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('I paid at 09:12')
+  })
+
+  it('drops the notice when the next refresh succeeds', async () => {
+    mockGetOrder.mockResolvedValueOnce(ORDER)
+    mount()
+    await screen.findByTestId('open-dispute')
+    mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+    pollAgain()
+    await screen.findByText(REFRESH_NOTICE)
+    mockGetOrder.mockResolvedValueOnce(ORDER)
+    pollAgain()
+    await waitFor(() => expect(screen.queryByText(REFRESH_NOTICE)).toBeNull())
+  })
+
+  it('shows the error screen when the first load fails', async () => {
+    mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+    mount()
+    expect(await screen.findByText('network down')).toBeTruthy()
+    expect(screen.queryByText(REFRESH_NOTICE)).toBeNull()
+  })
+
+  it.each([401, 403])('a %i on a later refresh is not a failed refresh: the page is replaced by the error', async (status) => {
+    mockGetOrder.mockResolvedValueOnce(ORDER)
+    mount()
+    await screen.findByTestId('open-dispute')
+    mockGetOrder.mockRejectedValueOnce(new ApiError(status, 'not allowed'))
+    pollAgain()
+    expect(await screen.findByText('not allowed')).toBeTruthy()
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
+    expect(screen.queryByText(REFRESH_NOTICE)).toBeNull()
+  })
+})

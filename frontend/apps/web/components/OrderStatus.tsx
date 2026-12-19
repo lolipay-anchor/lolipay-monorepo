@@ -22,6 +22,7 @@ import {
   getCreateTradeTx,
   getConfirmReleaseTx,
   cancelOrder,
+  ApiError,
 } from '@lolipay/api-client'
 import { DarkHeroCard, StatusPill, Stepper, Countdown, HoldToRelease, SkeletonList } from '@lolipay/ui'
 import { client } from '@/lib/client'
@@ -170,7 +171,9 @@ export function OrderStatus({ id, submitFn }: Props) {
     )
   }
 
-  if (error || !order) {
+  const accessLost = error instanceof ApiError && (error.status === 401 || error.status === 403)
+
+  if (!order || accessLost) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-lp-paper">
         <p className="text-sm text-lp-muted">
@@ -203,6 +206,12 @@ export function OrderStatus({ id, submitFn }: Props) {
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
       <main className="flex flex-1 flex-col gap-3.5 px-[18px] pt-4 animate-lp-rise">
+        {error && (
+          <p role="status" className="text-[11.5px] text-lp-faint" data-testid="refresh-failed">
+            We could not refresh this order. What you see may be out of date.
+          </p>
+        )}
+
         {}
         <DarkHeroCard>
           <div className="flex items-start justify-between gap-2">
