@@ -266,7 +266,7 @@ describe('SlashAction', () => {
         <SlashAction
           order={order('WITHDRAW', 'RELEASED')}
           onSlashed={onSlashed}
-          submitFn={vi.fn(async () => { throw new Error('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.') })}
+          submitFn={vi.fn(async () => { throw new Error('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.') })}
         />
       </TestProviders>,
     )
@@ -275,7 +275,7 @@ describe('SlashAction', () => {
     await screen.findByText(/already recovered/)
     fireEvent.click(screen.getByTestId('slash-submit'))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.')
+    expect(alert.textContent).toBe('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.')
     expect(onSlashed).not.toHaveBeenCalled()
   })
 })

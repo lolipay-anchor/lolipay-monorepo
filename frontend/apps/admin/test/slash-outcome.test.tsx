@@ -33,7 +33,7 @@ const UNCONFIRMED_NOTE =
 const T2 =
   'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
 const T3 =
-  'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'
+  'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.'
 const amt = () => (screen.getByTestId('slash-amount') as HTMLInputElement).value
 const btn = (id: string) => screen.getByTestId(id) as HTMLButtonElement
 const type = (v: string) => fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: v } })

@@ -253,7 +253,7 @@ describe('the list, part three', () => {
 
 describe('the verdict panel reads the same network answers', () => {
   const NOT_YET = 'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
-  const REJECTED = 'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'
+  const REJECTED = 'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.'
   it.each([['TRY_AGAIN_LATER', NOT_YET], ['ERROR', REJECTED]])('%s shows its sentence', async (status, message) => {
     vi.clearAllMocks()
     vi.mocked(apiClient.getResolveTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' } as never)
@@ -286,6 +286,12 @@ describe('defaultSubmit', () => {
     expect(rpcMock.poll).not.toHaveBeenCalled()
   })
 
+  it('returns UNCONFIRMED, when the network still has no answer', async () => {
+    rpcMock.send.mockResolvedValue({ status: 'PENDING', hash: 'abc' })
+    rpcMock.poll.mockResolvedValue({ status: 'NOT_FOUND' })
+    expect(await defaultSubmit('xdr', 'pass')).toEqual({ status: 'UNCONFIRMED' })
+  })
+
   it('polls the hash for 20 attempts', async () => {
     rpcMock.send.mockResolvedValue({ status: 'PENDING', hash: 'abc' })
     rpcMock.poll.mockResolvedValue({ status: 'SUCCESS' })
@@ -307,8 +313,12 @@ describe('defaultSubmit', () => {
   })
 
   it('names the result code of any other refusal, and the closed window', async () => {
-    rpcMock.send.mockResolvedValue({ status: 'SOMETHING', hash: 'abc', errorResult: { result: { type: 'txBadSeq' } } })
-    expect(((await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)) as Error).message).toBe('Submission failed (SOMETHING, txBadSeq)')
+    rpcMock.send.mockResolvedValue({ status: 'ERROR', hash: 'abc', errorResult: { result: { type: 'txBadSeq' } } })
+    expect(((await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)) as Error).message).toBe('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message. Code: txBadSeq.')
+    rpcMock.send.mockResolvedValue({ status: 'ERROR', hash: 'abc' })
+    expect(((await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)) as Error).message).toBe('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.')
+    rpcMock.send.mockResolvedValue({ status: 'SOMETHING', hash: 'abc' })
+    expect(((await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)) as Error).message).toBe('Submission failed (SOMETHING)')
     rpcMock.send.mockResolvedValue({ status: 'ERROR', hash: 'abc', errorResult: { result: { type: 'txTooLate' } } })
     expect(((await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)) as Error).message).toBe('This transaction expired before it reached the network. Try again to get a fresh one.')
   })
@@ -330,7 +340,7 @@ describe('defaultSubmit', () => {
 
   it.each([
     ['TRY_AGAIN_LATER', 'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'],
-    ['ERROR', 'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'],
+    ['ERROR', 'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.'],
   ])('answers %s with its own sentence and a plain error, never an unknown outcome', async (status, message) => {
     rpcMock.send.mockResolvedValue({ status, hash: HASH })
     const err = await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)

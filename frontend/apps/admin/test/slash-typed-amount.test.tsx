@@ -416,3 +416,53 @@ it('after a refusal the amount is bound to the figure that was shown, so a chang
   await settle()
   expect(amt()).toBe('')
 })
+
+it('a second press while the read after a declined popup is loading keeps the note and the button off during the second popup', async () => {
+  let release: (v: SlashState) => void = () => {}
+  let signs = 0
+  const second = new Promise<never>(() => {})
+  const kit = { ...fakeKit, signTransaction: vi.fn(() => (signs++ === 0 ? Promise.reject(new Error('The user rejected this request.')) : second)) }
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockImplementationOnce(() => new Promise<SlashState>((res) => { release = res })).mockResolvedValue(st())
+  render(<TestProviders kit={kit as typeof fakeKit}><SlashAction order={B} onSlashed={vi.fn()} submitFn={vi.fn()} /></TestProviders>)
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(screen.getByTestId('slash-busy')).toBeTruthy()
+  await act(async () => { release(st()) })
+  await settle()
+  expect(screen.getByTestId('slash-busy')).toBeTruthy()
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it('a slow old successful read does not overwrite a newer figure', async () => {
+  let releaseOld: (v: SlashState) => void = () => {}
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockImplementationOnce(() => new Promise<SlashState>((res) => { releaseOld = res })).mockResolvedValue(st('20000000'))
+  const r = render(wrap(B))
+  await settle()
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' } as Order))
+  await settle()
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T11:00:00Z' } as Order))
+  await settle()
+  expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00')
+  await act(async () => { releaseOld(st('0')) })
+  await settle()
+  expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00')
+})
+
+it('a slow old failed read does not make the panel unreadable after a newer success', async () => {
+  let failOld: (e: Error) => void = () => {}
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockImplementationOnce(() => new Promise<SlashState>((_, rej) => { failOld = rej })).mockResolvedValue(st('20000000'))
+  const r = render(wrap(B))
+  await settle()
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' } as Order))
+  await settle()
+  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T11:00:00Z' } as Order))
+  await settle()
+  await act(async () => { failOld(new Error('x')) })
+  await settle()
+  expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00')
+  expect((screen.getByTestId('slash-amount') as HTMLInputElement).disabled).toBe(false)
+})

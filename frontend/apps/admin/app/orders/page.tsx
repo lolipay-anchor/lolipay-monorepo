@@ -32,7 +32,7 @@ export const unconfirmedNote = (amount: string, before: string) =>
 const NETWORK_BUSY_NOTE =
   'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
 const NETWORK_REJECTED_NOTE =
-  'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try again.'
+  'The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.'
 const RESOLVE_UNCONFIRMED_NOTE =
   'Sent, but not confirmed yet. It can still go through for up to 5 minutes. Do not decide again now. Wait 5 minutes and reload this page to see whether the decision was recorded.'
 const STALE_NOTE =
@@ -71,7 +71,9 @@ export async function defaultSubmit(signedXdr: string, networkPassphrase: string
   if (res.status === 'TRY_AGAIN_LATER') throw new Error(NETWORK_BUSY_NOTE)
   if (res.status === 'ERROR') {
     const failure = submissionFailure(res)
-    throw new Error(failure === SUBMISSION_WINDOW_CLOSED ? failure : NETWORK_REJECTED_NOTE)
+    if (failure === SUBMISSION_WINDOW_CLOSED) throw new Error(failure)
+    const code = /, (\w+)\)$/.exec(failure)?.[1]
+    throw new Error(code ? `${NETWORK_REJECTED_NOTE} Code: ${code}.` : NETWORK_REJECTED_NOTE)
   }
   if (res.status !== 'PENDING') throw new Error(submissionFailure(res))
   const hash = tx.hash().toString('hex')
@@ -855,9 +857,12 @@ export function SlashAction({
     return () => clearInterval(t)
   }, [])
 
+  const latestRead = React.useRef(0)
   const load = React.useCallback(async () => {
+    const mine = ++latestRead.current
     try {
       const st = await getSlashState(client, order.id)
+      if (mine !== latestRead.current) return null
       const next = {
         recovered: st.recovered,
         remaining: st.remaining,
@@ -872,6 +877,7 @@ export function SlashAction({
       setUnreadable(st.liability_established === null)
       return next
     } catch {
+      if (mine !== latestRead.current) return null
       setState(null)
       setUnreadable(true)
       return null
@@ -889,46 +895,42 @@ export function SlashAction({
     setBusy(true)
     if (phase === 'confirmed') setPhase('idle')
     setError(null)
+    let signedXdr: string
+    let networkPassphrase: string
     try {
-      let signedXdr: string
-      let networkPassphrase: string
-      try {
-        const tx = await getSlashTx(client, order.id, sent, shown)
-        networkPassphrase = tx.networkPassphrase
-        signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Slash failed')
-        setBusy(false)
-        await load()
-        return
-      }
-      try {
-        const outcome = await submitFn(signedXdr, networkPassphrase)
-        setBusy(false)
-        setAmount('')
-        if (isConfirmed(outcome)) {
-          setSentAmount(sent)
-          setPhase('confirmed')
-          await load()
-          onSlashed()
-        } else {
-          setUnconfirmedPair({ amount: sent, before: shown })
-          setPhase('unconfirmed')
-          await load()
-        }
-      } catch (err) {
-        if (err instanceof OutcomeUnknown) {
-          setAmount('')
-          setUnconfirmedPair({ amount: sent, before: shown })
-          setPhase('unconfirmed')
-        } else {
-          setError(err instanceof Error ? err.message : 'Slash failed')
-        }
-        setBusy(false)
-        await load()
-      }
-    } finally {
+      const tx = await getSlashTx(client, order.id, sent, shown)
+      networkPassphrase = tx.networkPassphrase
+      signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Slash failed')
       setBusy(false)
+      await load()
+      return
+    }
+    try {
+      const outcome = await submitFn(signedXdr, networkPassphrase)
+      setBusy(false)
+      setAmount('')
+      if (isConfirmed(outcome)) {
+        setSentAmount(sent)
+        setPhase('confirmed')
+        await load()
+        onSlashed()
+      } else {
+        setUnconfirmedPair({ amount: sent, before: shown })
+        setPhase('unconfirmed')
+        await load()
+      }
+    } catch (err) {
+      if (err instanceof OutcomeUnknown) {
+        setAmount('')
+        setUnconfirmedPair({ amount: sent, before: shown })
+        setPhase('unconfirmed')
+      } else {
+        setError(err instanceof Error ? err.message : 'Slash failed')
+      }
+      setBusy(false)
+      await load()
     }
   }
 
