@@ -895,7 +895,7 @@ async function withdrawToCompleted(a: Actors): Promise<{ id: string; hash: strin
   const released = (await signAndSubmit(a.demo, await popupXdrFor(session, 'release-tx'), a.escrow, 'confirm_and_release', { tradeIdHex: funded.tradeIdHex })).hash;
   say(`  escrow released by the demo account: ${released}`);
   const hash = await settledHash(a, session.id, record);
-  if (hash !== released) throw new Error(`recorded hash ${hash} is not the release transaction ${released}`);
+  if (hash !== funded.hash) throw new Error(`recorded hash ${hash} is not the lock transaction ${funded.hash}`);
   return { id: session.id, hash };
 }
 

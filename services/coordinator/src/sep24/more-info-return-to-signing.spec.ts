@@ -21,7 +21,7 @@ const cfg = {
 const ID = 'tx-1';
 const OWNER = 'GOWNER';
 
-function build(flow: 'TOP_UP' | 'WITHDRAW', status: string | null, opts: { known?: boolean; payDeadline?: bigint; settlementTxHash?: string | null } = {}) {
+function build(flow: 'TOP_UP' | 'WITHDRAW', status: string | null, opts: { known?: boolean; payDeadline?: bigint; settlementTxHash?: string | null; lockTxHash?: string | null } = {}) {
   const order = status && {
     id: 'order-1',
     status,
@@ -40,6 +40,7 @@ function build(flow: 'TOP_UP' | 'WITHDRAW', status: string | null, opts: { known
     userPaymentDetails: 'BCA 1234567890',
     rail: 'BANK',
     settlementTxHash: opts.settlementTxHash ?? null,
+    lockTxHash: opts.lockTxHash ?? null,
     settledAt: null,
   };
   const row = { id: ID, orderId: order ? 'order-1' : null, stellarAccount: OWNER, personId: 'person-1', flow, startedAt: new Date('2026-12-18T00:00:00Z'), kycVerified: true, order };
@@ -168,6 +169,21 @@ describe('the public more-info page reads the settlement hash from the order', (
     const { controller } = build('WITHDRAW', status, { settlementTxHash: HASH });
     const out = await controller.returnToSigning(reqWith(), ID, resMock());
     expect(out).toContain(HASH);
+  });
+
+  it.each(['RELEASED', 'REFUNDED'])('shows the settlement hash, and never the lock hash a withdrawal serves as its transaction id, at %s', async (status) => {
+    const LOCK = 'c'.repeat(64);
+    const { controller } = build('WITHDRAW', status, { settlementTxHash: HASH, lockTxHash: LOCK });
+    const out = await controller.returnToSigning(reqWith(), ID, resMock());
+    expect(out).toContain(HASH);
+    expect(out).not.toContain(LOCK);
+  });
+
+  it('shows no settlement line when only the lock is known, rather than the lock under the settlement label', async () => {
+    const LOCK = 'c'.repeat(64);
+    const { controller } = build('WITHDRAW', 'RELEASED', { settlementTxHash: null, lockTxHash: LOCK });
+    const out = await controller.returnToSigning(reqWith(), ID, resMock());
+    expect(out).not.toContain(LOCK);
   });
 
   it('shows no settlement line while the order is still open, whatever the hash field holds', async () => {

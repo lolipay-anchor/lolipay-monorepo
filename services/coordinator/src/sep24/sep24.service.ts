@@ -50,6 +50,7 @@ const ORDER_FIELDS = {
   fiatCurrency: true,
   platformFeeBps: true,
   lpFeeBps: true,
+  lockTxHash: true,
   settlementTxHash: true,
   settledAt: true,
   personId: true,
@@ -199,7 +200,12 @@ export class Sep24Service {
     const where = query.id
       ? { id: query.id }
       : query.stellar_transaction_id
-        ? { order: { settlementTxHash: query.stellar_transaction_id } }
+        ? {
+            OR: [
+              { flow: 'WITHDRAW' as const, order: { lockTxHash: query.stellar_transaction_id } },
+              { flow: 'TOP_UP' as const, order: { settlementTxHash: query.stellar_transaction_id } },
+            ],
+          }
         : query.external_transaction_id
           ? { order: { ref: query.external_transaction_id } }
           : null;

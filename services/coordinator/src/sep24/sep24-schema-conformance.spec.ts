@@ -24,6 +24,7 @@ const order = {
   fiatCurrency: 'IDR',
   platformFeeBps: 30,
   lpFeeBps: 0,
+  lockTxHash: null,
   settlementTxHash: null,
   settledAt: null,
   ref: null,
@@ -47,6 +48,7 @@ const settled = {
     confirmDeadline: 1_790_003_600n,
     userClaimedPaidAt: null,
   },
+  lockTxHash: 'c'.repeat(64),
   settlementTxHash: 'a'.repeat(64),
   settledAt: new Date('2026-09-01T01:00:00.000Z'),
 };

@@ -14,6 +14,7 @@ export interface Sep24Order {
   fiatCurrency: string;
   platformFeeBps: number;
   lpFeeBps: number;
+  lockTxHash: string | null;
   settlementTxHash: string | null;
   settledAt: Date | null;
   ref: string | null;
@@ -111,8 +112,9 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
     json.message = awaited.message;
   }
   if (order.ref) json.external_transaction_id = order.ref;
+  if (withdrawing && order.lockTxHash) json.stellar_transaction_id = order.lockTxHash;
   if (status === 'completed' || status === 'refunded') {
-    json.stellar_transaction_id = order.settlementTxHash ?? null;
+    json.stellar_transaction_id = withdrawing ? (order.lockTxHash ?? null) : (order.settlementTxHash ?? null);
     json.completed_at = order.settledAt?.toISOString() ?? null;
   }
   return json;

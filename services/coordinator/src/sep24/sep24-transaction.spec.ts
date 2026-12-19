@@ -30,6 +30,7 @@ const order = (over: Record<string, unknown> = {}) => ({
   platformFeeBps: 50,
   lpFeeBps: 100,
   spreadBps: 0,
+  lockTxHash: null,
   settlementTxHash: null,
   settledAt: null,
   ref: null,
@@ -382,6 +383,52 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
 
     it('says nothing before an order exists, where the popup itself is the message', () => {
       expect(serializeSep24(tx({ flow: 'WITHDRAW' }), BASE)).not.toHaveProperty('message');
+    });
+  });
+
+  describe('stellar_transaction_id names the transfer that started a withdrawal and the transfer that settled a deposit', () => {
+    const LOCK = 'a'.repeat(64);
+    const SETTLE = 'b'.repeat(64);
+    const settled = new Date('2026-12-19T00:00:00.000Z');
+
+    it('is the lock hash on a finished withdrawal, never the settlement hash', () => {
+      const out = serializeSep24(
+        tx({ flow: 'WITHDRAW', order: order({ status: 'RELEASED', lockTxHash: LOCK, settlementTxHash: SETTLE, settledAt: settled }) }),
+        BASE,
+      );
+      expect(out.status).toBe('completed');
+      expect(out.stellar_transaction_id).toBe(LOCK);
+    });
+
+    it('is the lock hash on a refunded withdrawal too', () => {
+      const out = serializeSep24(
+        tx({ flow: 'WITHDRAW', order: order({ status: 'REFUNDED', lockTxHash: LOCK, settlementTxHash: SETTLE, settledAt: settled }) }),
+        BASE,
+      );
+      expect(out.stellar_transaction_id).toBe(LOCK);
+    });
+
+    it('is the lock hash as soon as a withdrawal has one, before it settles', () => {
+      const out = serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status: 'FUNDED', lockTxHash: LOCK }) }), BASE);
+      expect(out.stellar_transaction_id).toBe(LOCK);
+    });
+
+    it('is null for a withdrawal recorded before the lock hash was kept, never its settlement hash', () => {
+      const out = serializeSep24(
+        tx({ flow: 'WITHDRAW', order: order({ status: 'RELEASED', lockTxHash: null, settlementTxHash: SETTLE, settledAt: settled }) }),
+        BASE,
+      );
+      expect(out.stellar_transaction_id).toBeNull();
+    });
+
+    it('stays the settlement hash on a deposit, and is absent from an unfinished one', () => {
+      const done = serializeSep24(
+        tx({ flow: 'TOP_UP', order: order({ status: 'RELEASED', lockTxHash: LOCK, settlementTxHash: SETTLE, settledAt: settled }) }),
+        BASE,
+      );
+      expect(done.stellar_transaction_id).toBe(SETTLE);
+      const open = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'FUNDED', lockTxHash: LOCK }) }), BASE);
+      expect(open).not.toHaveProperty('stellar_transaction_id');
     });
   });
 
