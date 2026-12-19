@@ -89,9 +89,11 @@ describe('the sweep cancels the pre-chain orders of every provider whose person 
   it('locks the orders it is about to cancel, in id order, before it updates them', async () => {
     const { tx } = build(refused, rowsOf());
     await cancelPreChainOrdersOfRefused(tx);
-    const [strings, ids] = tx.$queryRaw.mock.calls[0];
+    const [strings, ids, statuses] = tx.$queryRaw.mock.calls[0];
     expect(strings.join('?')).toMatch(/ORDER BY id\s+FOR UPDATE/);
-    expect(ids).toEqual(expect.arrayContaining(['matched', 'awaiting']));
+    expect(strings.join('?')).toMatch(/status::text = ANY\(/);
+    expect([...ids].sort()).toEqual(['awaiting', 'matched']);
+    expect(statuses).toEqual(['CREATED', 'MATCHED', 'AWAITING_ONCHAIN']);
     const at = tx.$queryRaw.mock.invocationCallOrder[0];
     expect(at).toBeGreaterThan(tx.order.findMany.mock.invocationCallOrder[0]);
     expect(at).toBeLessThan(tx.order.updateManyAndReturn.mock.invocationCallOrder[0]);

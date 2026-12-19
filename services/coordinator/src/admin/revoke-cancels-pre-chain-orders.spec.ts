@@ -238,8 +238,11 @@ describe('standing a provider down takes the capacity lock first, so order creat
   it('locks the orders it is about to cancel before it updates them', async () => {
     const { svc, client } = build();
     await svc.setStatus(LP_ID, 'REVOKED', 'stood down', 'GADMINTEST');
-    const [strings] = client.$queryRaw.mock.calls[0];
+    const [strings, ids, statuses] = client.$queryRaw.mock.calls[0];
     expect(strings.join('?')).toMatch(/ORDER BY id\s+FOR UPDATE/);
+    expect(strings.join('?')).toMatch(/status::text = ANY\(/);
+    expect([...ids].sort()).toEqual(['awaiting', 'created', 'matched']);
+    expect(statuses).toEqual(['CREATED', 'MATCHED', 'AWAITING_ONCHAIN']);
     expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.order.updateMany.mock.invocationCallOrder[0]);
   });
 

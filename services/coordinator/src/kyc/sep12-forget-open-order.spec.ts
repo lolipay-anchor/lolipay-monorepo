@@ -77,7 +77,7 @@ describe('forgetting a customer is refused while a payment for an open order may
 
   const INDEXER_FUNDS_FROM = (() => {
     const src = readFileSync(join(__dirname, '../indexer/indexer.service.ts'), 'utf8');
-    const line = src.match(/FUNDED:\s*\[([^\]]*)\]/)![1];
+    const line = src.match(/\bFUNDED:\s*\[([^\]]*)\]/)![1];
     return [...line.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort();
   })();
 
