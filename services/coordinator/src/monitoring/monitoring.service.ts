@@ -500,18 +500,20 @@ export class MonitoringService {
     }
 
     if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
+      const n = refusals.outOfSession;
       const refusalsNote =
         refusals.outOfSessionRefusals > 0
-          ? ` including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (the most recent for session ${refusals.outOfSessionRefusalSession ?? 'none'})`
+          ? `, including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (most recent sessions first: ${refusals.outOfSessionRefusalSessions.join(', ')})`
           : '';
       alerts.push({
         key: 'didit_out_of_session_deliveries',
-        fingerprint: `${10 ** Math.floor(Math.log10(refusals.outOfSession))}+${refusals.outOfSessionRefusals > 0 ? `:r${refusals.outOfSessionRefusals}` : ''}`,
+        fingerprint: [`${10 ** Math.floor(Math.log10(n))}+`, ...refusals.outOfSessionRefusalSessions.slice(0, 1)].join('/'),
         urgency: 'routine',
         text:
-          `${refusals.outOfSession} ${refusals.outOfSession === 1 ? 'delivery' : 'deliveries'} since this coordinator started, within the last 24 hours, were dropped${refusalsNote} ` +
-          `— the most recent because ${refusals.outOfSessionReason}. A late approval for a session a customer abandoned and re-registered after is normal and stays dropped while the newer session still holds the row; ` +
-          `a refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: a stranger naming a customer, a session opened before signing began, or a replaced webhook secret.`,
+          `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
+          `A refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: ` +
+          `a stranger naming a customer, a replaced webhook secret, or a session from before signing began, which needs no action. ` +
+          `Most recent reason: ${refusals.outOfSessionReason}.`,
       });
     }
 

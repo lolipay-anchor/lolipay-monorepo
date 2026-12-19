@@ -7,9 +7,8 @@ export class DiditRefusalsService {
   private count = 0;
   private lastReason?: string;
   private outOfSessionAt: number[] = [];
-  private outOfSessionRefusalsAt: number[] = [];
+  private outOfSessionRefused: { at: number; session: string }[] = [];
   private outOfSessionReason?: string;
-  private outOfSessionRefusalSession?: string;
   private providerFailures = 0;
   private providerReason?: string;
   private unauthenticated = 0;
@@ -29,11 +28,9 @@ export class DiditRefusalsService {
   }
 
   droppedOutOfSession(reason: string, refusing = false, session?: string): void {
-    this.outOfSessionAt.push(Date.now());
-    if (refusing) {
-      this.outOfSessionRefusalsAt.push(Date.now());
-      this.outOfSessionRefusalSession = session;
-    }
+    const at = Date.now();
+    this.outOfSessionAt.push(at);
+    if (refusing) this.outOfSessionRefused.push({ at, session: session ?? 'none' });
     this.outOfSessionReason = reason;
   }
 
@@ -74,9 +71,8 @@ export class DiditRefusalsService {
   private outOfSessionInWindow(): number {
     const since = Date.now() - OUT_OF_SESSION_WINDOW_MS;
     this.outOfSessionAt = this.outOfSessionAt.filter((t) => t > since);
-    this.outOfSessionRefusalsAt = this.outOfSessionRefusalsAt.filter((t) => t > since);
+    this.outOfSessionRefused = this.outOfSessionRefused.filter((r) => r.at > since);
     if (this.outOfSessionAt.length === 0) this.outOfSessionReason = undefined;
-    if (this.outOfSessionRefusalsAt.length === 0) this.outOfSessionRefusalSession = undefined;
     return this.outOfSessionAt.length;
   }
 
@@ -85,7 +81,7 @@ export class DiditRefusalsService {
     lastReason?: string;
     outOfSession: number;
     outOfSessionRefusals: number;
-    outOfSessionRefusalSession?: string;
+    outOfSessionRefusalSessions: string[];
     outOfSessionReason?: string;
     providerFailures: number;
     providerReason?: string;
@@ -100,8 +96,8 @@ export class DiditRefusalsService {
       count: this.count,
       lastReason: this.lastReason,
       outOfSession,
-      outOfSessionRefusals: this.outOfSessionRefusalsAt.length,
-      outOfSessionRefusalSession: this.outOfSessionRefusalSession,
+      outOfSessionRefusals: this.outOfSessionRefused.length,
+      outOfSessionRefusalSessions: [...new Set(this.outOfSessionRefused.map((r) => r.session).reverse())].slice(0, 5),
       outOfSessionReason: this.outOfSessionReason,
       providerFailures: this.providerFailures,
       providerReason: this.providerReason,

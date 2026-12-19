@@ -4,6 +4,7 @@ import { createHmac } from 'crypto';
 import { customerTag } from './didit-signature';
 import { bootAuthApp, sessionToken } from '../auth/auth-test-helpers';
 import { Keypair } from '@stellar/stellar-sdk';
+import { PersonService } from '../person/person.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 
@@ -38,6 +39,13 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
     'x-signature': createHmac('sha256', secret).update(Buffer.from(raw, 'utf8')).digest('hex'),
     'x-timestamp': ts,
   });
+
+  const follow = async (kp: Keypair, session: string) => {
+    const person = await app.get(PersonService).lookupPerson(kp.publicKey());
+    await prisma.kycVerification.create({
+      data: { customerRef: kp.publicKey(), personId: person!.id, status: 'PROCESSING', providerRef: session },
+    });
+  };
 
   const vd = (ref: string) => `${ref}.${customerTag(secret, ref)}`;
 
@@ -145,6 +153,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('records a screened approval against a person the anchor already knows', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-1');
 
     const raw = JSON.stringify({
       event_id: 'e-1',
@@ -171,6 +180,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('leaves a verified customer alone when a stranger names them in an unsigned refusal from a session nobody here opened', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-own');
 
     const accept = JSON.stringify({
       event_id: 'e-own',
@@ -204,6 +214,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('keeps the door to the vendor open on the Not Started delivery Didit sends at session creation: PROCESSING with no delivery time', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-not-started');
 
     const raw = JSON.stringify({
       event_id: 'e-ns',
@@ -225,6 +236,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('refuses an approval whose screening carried a hit, records the refusal against the person', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-hit');
 
     const raw = JSON.stringify({
       event_id: 'e-hit',
@@ -249,6 +261,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('asks a customer again when the vendor approved them with a screening this anchor cannot read, and marks the row so the monitor can count it', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-unreadable');
 
     const raw = JSON.stringify({
       event_id: 'e-unreadable',
@@ -273,6 +286,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('asks a customer again with the did-not-run marker when the vendor approved them but could not run the screening, so a vendor outage is counted apart from an unreadable payload', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-didnotrun');
 
     const raw = JSON.stringify({
       event_id: 'e-didnotrun',
@@ -381,6 +395,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('still applies a delivery with no event name at all, so a real verdict is never dropped by the event filter', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-noname');
     const raw = JSON.stringify({
       event_id: 'e-noname',
       timestamp: Math.floor(Date.now() / 1000),

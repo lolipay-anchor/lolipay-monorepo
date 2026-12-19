@@ -308,6 +308,7 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(dropped).toBeDefined();
     expect(dropped.urgency).toBe('routine');
     expect(dropped.text).toContain('1 refusal');
+    expect(dropped.text).toContain('1 delivery in the last 24 hours was dropped');
     expect(dropped.text).not.toContain('late refusal lands');
     expect(dropped.text).toContain('a replaced webhook secret');
   });
@@ -331,8 +332,8 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     refusals.droppedOutOfSession('x', true, '7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47');
     await svc.checkAndAlert();
     const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
-    expect(dropped.text).toContain('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47');
-    expect(dropped.text).not.toContain('sess-old');
+    expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeGreaterThan(-1);
+    expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeLessThan(dropped.text.indexOf('sess-old'));
   });
 
   it('keeps the threshold of three for drops that are not refusals', async () => {
