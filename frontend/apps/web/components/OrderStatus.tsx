@@ -267,15 +267,17 @@ export function OrderStatus({ id, submitFn }: Props) {
         )}
 
         {}
-        <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
-          <Stepper
-            steps={steps.map((s, i) => ({
-              label: s.label,
-              state: s.state,
-              at: i === 0 ? new Date(order.created_at).toLocaleString('id-ID') : undefined,
-            }))}
-          />
-        </div>
+        {!(!lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed) && (
+          <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
+            <Stepper
+              steps={steps.map((s, i) => ({
+                label: s.label,
+                state: s.state,
+                at: i === 0 ? new Date(order.created_at).toLocaleString('id-ID') : undefined,
+              }))}
+            />
+          </div>
+        )}
 
         {}
         {}

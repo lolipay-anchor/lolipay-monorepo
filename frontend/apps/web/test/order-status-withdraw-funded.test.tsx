@@ -50,6 +50,8 @@ const ORDER = {
   created_at: new Date().toISOString(),
 } as Order
 
+let lastSocket: ReturnType<typeof makeFakeSocket>
+
 function when(seconds: number): string {
   return new Date(seconds * 1000).toLocaleString('en-GB', {
     day: 'numeric',
@@ -77,7 +79,8 @@ describe('OrderStatus: withdrawal FUNDED', () => {
     sessionStorage.setItem('lp_addr', 'GDXXX')
     mockIo.mockReset()
     mockGetOrder.mockReset()
-    mockIo.mockImplementation(() => makeFakeSocket())
+    lastSocket = makeFakeSocket()
+    mockIo.mockImplementation(() => lastSocket)
   })
 
   it('says the USDC is locked, the amount not yet marked as sent, and until when the refund can happen', async () => {
@@ -107,5 +110,41 @@ describe('OrderStatus: withdrawal FUNDED', () => {
     mount({ ...ORDER, refund_opens_at: NOW + 30, confirm_deadline: NOW + 30 } as Order)
     await screen.findByText(/Your USDC is locked\. The provider has not marked/)
     expect(screen.queryByText('The merchant did not confirm your payout in time.')).toBeNull()
+  })
+
+  it('a top-up after the payment deadline shows no step list that says to pay', async () => {
+    mount({
+      ...ORDER,
+      flow: 'TOP_UP',
+      pay_deadline: NOW - 120,
+      payment_instructions: '1234567890',
+    } as Order)
+    await screen.findByText(/Payment window closed/)
+    expect(screen.queryByText('Pay the merchant')).toBeNull()
+  })
+
+  it('a top-up before the payment deadline still shows the step list', async () => {
+    mount({ ...ORDER, flow: 'TOP_UP', payment_instructions: '1234567890' } as Order)
+    expect(await screen.findByText('Pay the merchant')).toBeTruthy()
+  })
+
+  it('a withdrawal keeps its step list after the pay deadline', async () => {
+    mount({ ...ORDER, pay_deadline: NOW - 120 } as Order)
+    expect(await screen.findByText('Merchant pays your bank')).toBeTruthy()
+  })
+
+  it('the step list comes back by itself when the order turns FIAT_PAID', async () => {
+    const lateTopUp = { ...ORDER, flow: 'TOP_UP', pay_deadline: NOW - 120, payment_instructions: '1234567890' } as Order
+    mockGetOrder.mockResolvedValueOnce(lateTopUp)
+    render(
+      <TestProviders kit={fakeKit}>
+        <OrderStatus id="ord-wf-1" />
+      </TestProviders>,
+    )
+    await screen.findByText(/Payment window closed/)
+    expect(screen.queryByText('Pay the merchant')).toBeNull()
+    mockGetOrder.mockResolvedValue({ ...lateTopUp, status: 'FIAT_PAID' } as Order)
+    lastSocket.__trigger('order:update', { id: 'ord-wf-1', status: 'FIAT_PAID', flow: 'TOP_UP', updated_at: new Date().toISOString() })
+    expect(await screen.findByText('Pay the merchant')).toBeTruthy()
   })
 })
