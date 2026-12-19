@@ -30,6 +30,12 @@ function speaksFor(subject: string): { account: string; memo?: string } {
   }
 }
 
+function assertOwnId(id: string | undefined, subject: string) {
+  if (id !== undefined && id !== subject) {
+    throw new NotFoundException('no customer by that id belongs to this account');
+  }
+}
+
 @Controller('customer')
 @UseGuards(AuthGuard('jwt'))
 export class Sep12Controller {
@@ -40,9 +46,7 @@ export class Sep12Controller {
   async get(@Req() req: any, @Query() query: CustomerQueryDto) {
     const subject: string = req.user.address;
     const speaking = speaksFor(subject);
-    if (query.id !== undefined && query.id !== subject) {
-      throw new NotFoundException('no customer by that id belongs to this account');
-    }
+    assertOwnId(query.id, subject);
     if (query.account !== undefined && query.account !== speaking.account) {
       throw new NotFoundException('no customer by that account belongs to this token');
     }
@@ -71,13 +75,14 @@ export class Sep12Controller {
   async put(@Req() req: any, @Body() dto: CustomerPutDto) {
     const subject: string = req.user.address;
     const speaking = speaksFor(subject);
+    assertOwnId(dto.id, subject);
     if (dto.account !== undefined && dto.account !== speaking.account) {
       throw new BadRequestException('account does not match the account this token speaks for');
     }
     if (dto.memo !== undefined && dto.memo !== speaking.memo) {
       throw new BadRequestException('memo does not match the memo this token carries');
     }
-    const { account: _a, memo: _m, memo_type: _mt, type: _t, ...fields } = dto;
+    const { id: _i, account: _a, memo: _m, memo_type: _mt, type: _t, ...fields } = dto;
     return this.sep12.put(subject, fields as Record<string, string>);
   }
 }
