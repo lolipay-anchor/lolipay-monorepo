@@ -61,4 +61,24 @@ describe('the refusal sweep', () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining('db timeout'));
     error.mockRestore();
   });
+
+  it('does not start a second sweep while one is still running, and runs again once it ends', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { svc, prisma } = make([]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    prisma.$transaction.mockImplementationOnce(async () => {
+      await gate;
+      return [];
+    });
+    const first = svc.sweepRefusedProviderOrders();
+    await svc.sweepRefusedProviderOrders();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('still running'));
+    release();
+    await first;
+    await svc.sweepRefusedProviderOrders();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
 });
