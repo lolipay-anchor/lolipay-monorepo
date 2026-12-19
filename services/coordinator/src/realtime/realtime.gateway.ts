@@ -189,6 +189,16 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     if (role === 'lp') {
       await socket.join('lp:assignments');
+      try {
+        const after = await resolveRole(address, this.prisma, this.cfg.adminAddresses, cls);
+        if (after !== role) await this.applyRoleChange(socket, socket.data as SocketData, after);
+      } catch (err) {
+        this.log.warn(
+          `connect could not re-check ${address}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        await socket.leave('lp:assignments');
+        socket.data = { address, role: 'user', cls } satisfies SocketData;
+      }
     }
   }
 

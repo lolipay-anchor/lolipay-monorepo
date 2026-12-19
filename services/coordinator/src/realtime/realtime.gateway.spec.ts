@@ -930,6 +930,38 @@ describe('a provider who is stood down stops receiving every order id and status
     expect(socket.join).toHaveBeenCalledWith('lp:assignments');
   });
 
+  it('a provider socket that connects while the suspension commits does not keep the feed', async () => {
+    const { gw, prisma } = makeGateway();
+    (prisma.lp.findUnique as jest.Mock)
+      .mockResolvedValueOnce({ stellarAddress: LP_ADDR, status: 'APPROVED' })
+      .mockResolvedValue({ stellarAddress: LP_ADDR, status: 'SUSPENDED' });
+    const socket = makeSocket({ handshake: { auth: { token: 'valid-lp' }, headers: {} } });
+    await gw.handleConnection(socket);
+    expect(socket.join).toHaveBeenCalledWith('lp:assignments');
+    expect(socket.leave).toHaveBeenCalledWith('lp:assignments');
+    expect(socket.data.role).toBe('user');
+  });
+
+  it('a provider socket whose second role check fails is taken out of the feed', async () => {
+    const { gw, prisma } = makeGateway();
+    (prisma.lp.findUnique as jest.Mock)
+      .mockResolvedValueOnce({ stellarAddress: LP_ADDR, status: 'APPROVED' })
+      .mockRejectedValue(new Error('db down'));
+    jest.spyOn((gw as any).log, 'warn').mockImplementation(() => undefined);
+    const socket = makeSocket({ handshake: { auth: { token: 'valid-lp' }, headers: {} } });
+    await gw.handleConnection(socket);
+    expect(socket.leave).toHaveBeenCalledWith('lp:assignments');
+    expect(socket.data.role).toBe('user');
+  });
+
+  it('a provider that stays approved keeps the feed after the second check', async () => {
+    const { gw } = makeGateway();
+    const socket = makeSocket({ handshake: { auth: { token: 'valid-lp' }, headers: {} } });
+    await gw.handleConnection(socket);
+    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.data.role).toBe('lp');
+  });
+
   it('does nothing for a wallet with no open socket', async () => {
     const { gw } = makeGateway();
     serve(gw, []);
