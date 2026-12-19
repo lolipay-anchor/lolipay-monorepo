@@ -48,6 +48,9 @@ import { assertLiveResolver, assertResolverMayRead } from '../auth/resolver-scop
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export const APPLICATION_CHANGED_WHILE_LOOKING =
+  'The applicant changed their contact or proof after you opened it. Read the new details and decide again.';
+
 const NOT_FOUND = 'This order was not found.';
 
 const WINDOW_CLOSED =
@@ -202,12 +205,16 @@ export class AdminService {
     status: 'APPROVED' | 'SUSPENDED' | 'REVOKED',
     note: string | null | undefined,
     actorAddress: string,
+    seen?: { contact: string; liquidityProof: string },
   ) {
     const standingDown = status === 'SUSPENDED' || status === 'REVOKED';
     const { updated, cancelled } = await this.prisma.$transaction(async (tx) => {
       if (standingDown) await lockProviderCapacity(tx, id);
       const lp = await tx.lp.findUnique({ where: { id }, omit: { alertEmail: false } });
       if (!lp) throw new NotFoundException();
+      if (seen && (lp.contact !== seen.contact || lp.liquidityProof !== seen.liquidityProof)) {
+        throw new ConflictException(APPLICATION_CHANGED_WHILE_LOOKING);
+      }
       if (lp.status === status && (note == null || note === lp.approvalNote)) {
         return { updated: lp, cancelled: [] as { id: string }[] };
       }

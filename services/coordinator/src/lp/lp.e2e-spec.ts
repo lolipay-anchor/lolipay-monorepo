@@ -137,7 +137,7 @@ describe('LP registry + admin actions (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post(`/admin/lps/${lpId}/approve`)
       .set('Authorization', `Bearer ${adminJwt}`)
-      .send({ note: 'Looks good' })
+      .send({ note: 'Looks good', contact: 'lp@test.com', liquidityProof: 'proof-of-liquidity' })
       .expect(200);
     expect(res.body.status).toBe('APPROVED');
   });
@@ -214,7 +214,7 @@ describe('LP registry + admin actions (e2e)', () => {
     await request(app.getHttpServer())
       .post(`/admin/lps/${lpId}/approve`)
       .set('Authorization', `Bearer ${adminJwt}`)
-      .send({ note: 'Re-approved' });
+      .send({ note: 'Re-approved', contact: 'lp@test.com', liquidityProof: 'proof-of-liquidity' });
 
     const freshLpJwt = await mintJwt(app, lpKp);
     const res = await request(app.getHttpServer())
@@ -327,7 +327,7 @@ describe('LP registry + admin actions (e2e)', () => {
     await request(app.getHttpServer())
       .post(`/admin/lps/${lpId}/approve`)
       .set('Authorization', `Bearer ${adminJwt}`)
-      .send({ note: 'Re-approved for update test' });
+      .send({ note: 'Re-approved for update test', contact: 'lp@test.com', liquidityProof: 'proof-of-liquidity' });
     const freshLpJwt = await mintJwt(app, lpKp);
 
     const addRes = await request(app.getHttpServer())
@@ -351,7 +351,7 @@ describe('LP registry + admin actions (e2e)', () => {
     await request(app.getHttpServer())
       .post(`/admin/lps/${lpId}/approve`)
       .set('Authorization', `Bearer ${adminJwt}`)
-      .send({ note: 'for live-role test' })
+      .send({ note: 'for live-role test', contact: 'lp@test.com', liquidityProof: 'proof-of-liquidity' })
       .expect(200);
 
     const lpTokenWhileApproved = await mintJwt(app, lpKp);
@@ -404,7 +404,7 @@ describe('LP registry + admin actions (e2e)', () => {
     const res = await request(app.getHttpServer())
       .post(`/admin/lps/${lpId}/approve`)
       .set('Authorization', `Bearer ${adminJwt}`)
-      .send({});
+      .send({ contact: 'lp@test.com', liquidityProof: 'proof-of-liquidity' });
     spy.mockRestore();
     expect(res.status).toBe(409);
     expect(res.body.message).toBe("the provider's status changed while you were deciding — reload and decide again");
@@ -497,6 +497,55 @@ describe('LP registry + admin actions (e2e)', () => {
     expect(row?.personId).toBeNull();
     const link = await prisma.walletLink.findUnique({ where: { stellarAddress: kp.publicKey() } });
     expect(link).toBeNull();
+  });
+
+  it('refuses to approve an application whose contact or proof changed after the admin looked, and writes nothing', async () => {
+    const kp = Keypair.random();
+    const jwt = await mintJwt(app, kp);
+    const applied = await request(app.getHttpServer())
+      .post('/lp/apply')
+      .set('Authorization', `Bearer ${jwt}`)
+      .send({ contact: 'seen@test.com', liquidityProof: 'seen-proof' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post('/lp/apply')
+      .set('Authorization', `Bearer ${jwt}`)
+      .send({ contact: 'changed@test.com', liquidityProof: 'changed-proof' })
+      .expect(201);
+    const audits = await prisma.adminAudit.count({ where: { targetId: applied.body.id } });
+
+    const res = await request(app.getHttpServer())
+      .post(`/admin/lps/${applied.body.id}/approve`)
+      .set('Authorization', `Bearer ${adminJwt}`)
+      .send({ contact: 'seen@test.com', liquidityProof: 'seen-proof' });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('The applicant changed their contact or proof after you opened it. Read the new details and decide again.');
+    const row = await prisma.lp.findUnique({ where: { id: applied.body.id } });
+    expect(row?.status).toBe('PENDING');
+    expect(row?.approvedAt).toBeNull();
+    expect(await prisma.adminAudit.count({ where: { targetId: applied.body.id } })).toBe(audits);
+
+    await request(app.getHttpServer())
+      .post(`/admin/lps/${applied.body.id}/approve`)
+      .set('Authorization', `Bearer ${adminJwt}`)
+      .send({ contact: 'changed@test.com', liquidityProof: 'changed-proof' })
+      .expect(200);
+  });
+
+  it('answers 400 to an approve call that carries no contact and proof, and leaves the application pending', async () => {
+    const kp = Keypair.random();
+    const jwt = await mintJwt(app, kp);
+    const applied = await request(app.getHttpServer())
+      .post('/lp/apply')
+      .set('Authorization', `Bearer ${jwt}`)
+      .send({ contact: 'c@test.com', liquidityProof: 'p' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/admin/lps/${applied.body.id}/approve`)
+      .set('Authorization', `Bearer ${adminJwt}`)
+      .send({ note: 'old admin page' })
+      .expect(400);
+    expect((await prisma.lp.findUnique({ where: { id: applied.body.id } }))?.status).toBe('PENDING');
   });
 
   it("the database refuses to delete a person an Lp's own foreign key still points at", async () => {
