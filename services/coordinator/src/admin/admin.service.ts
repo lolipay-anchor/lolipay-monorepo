@@ -48,8 +48,13 @@ import { assertLiveResolver, assertResolverMayRead } from '../auth/resolver-scop
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const APPLICATION_CHANGED_WHILE_LOOKING =
-  'The applicant changed their contact or proof after you opened it. Read the new details and decide again.';
+const shortAddress = (addr: string): string => (addr.length <= 12 ? addr : `${addr.slice(0, 6)}…${addr.slice(-4)}`);
+
+export const applicationChangedWhileLooking = (address: string): string =>
+  `Not approved: ${shortAddress(address)} changed their contact or proof after this list was loaded. Read the new details below, then decide again.`;
+
+export const RECORD_CHANGED_WHILE_DECIDING =
+  "This provider's record changed while you were deciding, so nothing was saved. Read it again, then decide.";
 
 const NOT_FOUND = 'This order was not found.';
 
@@ -213,7 +218,7 @@ export class AdminService {
       const lp = await tx.lp.findUnique({ where: { id }, omit: { alertEmail: false } });
       if (!lp) throw new NotFoundException();
       if (seen && (lp.contact !== seen.contact || lp.liquidityProof !== seen.liquidityProof)) {
-        throw new ConflictException(APPLICATION_CHANGED_WHILE_LOOKING);
+        throw new ConflictException(applicationChangedWhileLooking(lp.stellarAddress));
       }
       if (lp.status === status && (note == null || note === lp.approvalNote)) {
         return { updated: lp, cancelled: [] as { id: string }[] };
@@ -231,7 +236,7 @@ export class AdminService {
         })
         .catch((e: unknown) => {
           if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2025') {
-            throw new ConflictException("the provider's status changed while you were deciding — reload and decide again");
+            throw new ConflictException(RECORD_CHANGED_WHILE_DECIDING);
           }
           throw e;
         });

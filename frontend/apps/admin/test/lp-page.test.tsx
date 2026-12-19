@@ -262,11 +262,37 @@ describe('LPs page', () => {
     expect(callArgs[4]).toEqual({ contact: MOCK_LP.contact, liquidityProof: MOCK_LP.liquidityProof })
   })
 
+  it('sends the contact and proof from the moment Approve was pressed, even when the list reloaded with new ones before Confirm', async () => {
+    vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
+    vi.mocked(apiClient.setLpStatus).mockResolvedValueOnce({ ...MOCK_LP, status: 'APPROVED' as const })
+
+    render(
+      <TestProviders kit={fakeKit}>
+        <LPsPage />
+      </TestProviders>,
+    )
+
+    await waitFor(() => expect(screen.getByText('Approve')).toBeTruthy())
+    fireEvent.click(screen.getByText('Approve'))
+    await waitFor(() => expect(screen.getByTestId('confirm-action')).toBeTruthy())
+
+    vi.mocked(apiClient.getLps).mockResolvedValue([{ ...MOCK_LP, contact: 'changed@example.com', liquidityProof: 'https://changed.example.com' }])
+    await queryClient.invalidateQueries({ queryKey: ['lps'] })
+    await waitFor(() => expect(screen.getByText('changed@example.com')).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId('confirm-action'))
+    await waitFor(() => expect(apiClient.setLpStatus).toHaveBeenCalledOnce())
+    expect(vi.mocked(apiClient.setLpStatus).mock.calls[0][4]).toEqual({
+      contact: MOCK_LP.contact,
+      liquidityProof: MOCK_LP.liquidityProof,
+    })
+  })
+
   it('obeys its own 409: a decision refused because the provider moved collapses the card and reloads the list before the administrator can click again', async () => {
     const { ApiError } = await import('@lolipay/api-client')
     vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
     vi.mocked(apiClient.setLpStatus).mockRejectedValueOnce(
-      new ApiError(409, "the provider's status changed while you were deciding — reload and decide again"),
+      new ApiError(409, "This provider's record changed while you were deciding, so nothing was saved. Read it again, then decide."),
     )
 
     render(
@@ -294,7 +320,7 @@ describe('LPs page', () => {
     fireEvent.click(screen.getByTestId('confirm-action'))
 
     await waitFor(() => {
-      expect(screen.getByText("the provider's status changed while you were deciding — reload and decide again")).toBeTruthy()
+      expect(screen.getByText("This provider's record changed while you were deciding, so nothing was saved. Read it again, then decide.")).toBeTruthy()
     })
     expect(screen.queryByTestId('confirm-action')).toBeNull()
     await waitFor(() => {

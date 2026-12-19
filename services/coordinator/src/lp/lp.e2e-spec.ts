@@ -407,7 +407,7 @@ describe('LP registry + admin actions (e2e)', () => {
       .send({ contact: 'lp@test.com', liquidityProof: 'proof-of-liquidity' });
     spy.mockRestore();
     expect(res.status).toBe(409);
-    expect(res.body.message).toBe("the provider's status changed while you were deciding — reload and decide again");
+    expect(res.body.message).toBe("This provider's record changed while you were deciding, so nothing was saved. Read it again, then decide.");
     expect(await prisma.adminAudit.count({ where: { targetId: lpId, action: 'lp.setStatus' } })).toBe(seen);
     expect(moved).toBe(true);
     const row = await prisma.lp.findUnique({ where: { id: lpId } });
@@ -519,7 +519,7 @@ describe('LP registry + admin actions (e2e)', () => {
       .set('Authorization', `Bearer ${adminJwt}`)
       .send({ contact: 'seen@test.com', liquidityProof: 'seen-proof' });
     expect(res.status).toBe(409);
-    expect(res.body.message).toBe('The applicant changed their contact or proof after you opened it. Read the new details and decide again.');
+    expect(res.body.message).toBe(`Not approved: ${applied.body.stellarAddress.slice(0, 6)}…${applied.body.stellarAddress.slice(-4)} changed their contact or proof after this list was loaded. Read the new details below, then decide again.`);
     const row = await prisma.lp.findUnique({ where: { id: applied.body.id } });
     expect(row?.status).toBe('PENDING');
     expect(row?.approvedAt).toBeNull();
