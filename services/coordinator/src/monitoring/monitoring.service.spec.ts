@@ -222,9 +222,7 @@ describe('open_dispute urgency', () => {
     expect(texts).toHaveLength(3);
     expect(texts.filter((t: string) => t.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
     expect(texts[0]).toContain(
-      'From 24 hours after a dispute opened on chain, the contract admin can decide it as well as the resolver. ' +
-        'Ask the other party for their side first. If the order was already settled, a stake payment must be signed ' +
-        'within 24 hours after the verdict and at most 96 hours after settlement. Steps: ADR 0061, decision 2.',
+      'Ask the resolver first: can they decide, and when does the answer time end? If a side was not asked, ask now. Sign nothing against a side before it answers or its answer time ends. After that, the contract admin signs only if the resolver cannot decide or has not replied for 12 hours. Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.',
     );
     for (const t of texts) expect(t).toContain('nobody has resolved it');
   });
@@ -497,10 +495,11 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
       const { svc, raised } = make({ disputes: 1, disputeAt: new Date(Date.UTC(2026, 11, 19, 12) - 25 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
       await svc.checkAndAlert();
       const a = raised[0].list.find((x: any) => x.key === 'open_dispute:d0');
-      expect(a.text).toContain('and nobody has resolved it. From 24 hours after a dispute opened on chain, the contract admin can decide it as well as the resolver.');
+      expect(a.text).toContain('and nobody has resolved it. Ask the resolver first: can they decide, and when does the answer time end?');
       expect(a.text).not.toContain('needs a decision now');
       expect(a.text.endsWith('Steps: ADR 0061, decision 2.')).toBe(true);
       expect(a.text).not.toContain('can decide now');
+      expect(a.text).not.toContain('It is settled');
     } finally {
       spy.mockRestore();
     }
@@ -995,5 +994,67 @@ describe('a funded order past its deadline is described without claiming the fia
     expect(notice.text).toBe(
       `at least ${ALERT_SAMPLE_LIMIT} orders still FUNDED past their deadline — the list is truncated and nothing in this family will be reported as cleared until it is not`,
     );
+  });
+});
+
+describe('dispute alerts follow the hearing rule', () => {
+  const HOUR = 60 * 60 * 1000;
+  const now = Date.UTC(2026, 11, 19, 12);
+  const SETTLED = new Date(Date.UTC(2026, 11, 19, 10, 33, 20));
+  const sec = (ms: number) => BigInt(Math.floor(ms / 1000));
+  let spy: jest.SpyInstance;
+  beforeEach(() => { spy = jest.spyOn(Date, 'now').mockReturnValue(now); });
+  afterEach(() => spy.mockRestore());
+
+  const raise = async (extra: Record<string, unknown>, disputeAt: Date | null, count = 1) => {
+    const { svc, raised, prisma } = make({ disputes: count, disputeAt, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    prisma.order.findMany = jest
+      .fn()
+      .mockResolvedValueOnce(Array.from({ length: count }, (_, i) => ({ id: `d${i}`, tradeId: `td${i}`, disputeAt, createdAt: new Date(now), ...extra })))
+      .mockResolvedValue([]);
+    await svc.checkAndAlert();
+    return { alerts: raised[0].list.filter((a: any) => a.key.startsWith('open_dispute:')), prisma };
+  };
+
+  const ROUTINE = 'order d0 (trade td0) is disputed. Ask both sides now, unless the e-mail thread shows it was done. Write the answer time there.';
+
+  it('asks for both sides on every routine line, and adds no date for an unsettled order', async () => {
+    const { alerts } = await raise({ settledAt: null, postSettleDeadline: null }, new Date(now - HOUR));
+    expect(alerts[0].text).toBe(ROUTINE);
+  });
+
+  it('names the contract ceiling, post-settle deadline plus 72 hours, to the minute in UTC', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) }, new Date(now - HOUR));
+    expect(alerts[0].text).toBe(`${ROUTINE} It is settled: if the provider has the USDC, a stake payment is possible until 23 Dec 2026, 10:33 UTC at the latest.`);
+  });
+
+  it('gives an earlier date when the trade window was shorter than 24 hours', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 6 * HOUR) }, new Date(now - HOUR));
+    expect(alerts[0].text).toContain('until 22 Dec 2026, 16:33 UTC at the latest.');
+  });
+
+  it('falls back to settlement plus 96 hours only when the post-settle deadline is empty', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: null }, new Date(now - HOUR));
+    expect(alerts[0].text).toContain('until 23 Dec 2026, 10:33 UTC at the latest.');
+  });
+
+  it('writes no date sentence when both are empty', async () => {
+    const { alerts } = await raise({ settledAt: null, postSettleDeadline: null }, new Date(now - HOUR));
+    expect(alerts[0].text).not.toContain('settled');
+  });
+
+  it('puts the settled sentence on every overdue dispute and the advice once, after the first line', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) }, new Date(now - 30 * HOUR), 3);
+    const settled = 'It is settled: if the provider has the USDC, a stake payment is possible until 23 Dec 2026, 10:33 UTC at the latest.';
+    for (const a of alerts) expect(a.text).toContain(`nobody has resolved it. ${settled}`);
+    expect(alerts.filter((a: any) => a.text.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
+    expect(alerts[0].text).toContain(`${settled} Ask the resolver first:`);
+  });
+
+  it('asks the database for both fields', async () => {
+    const { prisma } = await raise({}, new Date(now - HOUR));
+    const select = (prisma.order.findMany as jest.Mock).mock.calls[0][0].select;
+    expect(select.settledAt).toBe(true);
+    expect(select.postSettleDeadline).toBe(true);
   });
 });

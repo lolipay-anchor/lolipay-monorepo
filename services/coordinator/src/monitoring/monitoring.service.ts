@@ -38,9 +38,25 @@ import {
 const INDEXER_LAG_ALERT_SECONDS = 120;
 
 const DISPUTE_URGENT_ADVICE =
-  'From 24 hours after a dispute opened on chain, the contract admin can decide it as well as the resolver. ' +
-  'Ask the other party for their side first. If the order was already settled, a stake payment must be signed ' +
-  'within 24 hours after the verdict and at most 96 hours after settlement. Steps: ADR 0061, decision 2.';
+  'Ask the resolver first: can they decide, and when does the answer time end? If a side was not asked, ask now. ' +
+  'Sign nothing against a side before it answers or its answer time ends. ' +
+  'After that, the contract admin signs only if the resolver cannot decide or has not replied for 12 hours. ' +
+  'Sign any stake payment right after the verdict. Steps: ADR 0061, decision 2.';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const HOUR_MS = 60 * 60 * 1000;
+
+function stakePaymentSentence(o: { settledAt?: Date | null; postSettleDeadline?: bigint | null }): string {
+  const ceiling = o.postSettleDeadline
+    ? Number(o.postSettleDeadline) * 1000 + 72 * HOUR_MS
+    : o.settledAt
+      ? o.settledAt.getTime() + 96 * HOUR_MS
+      : null;
+  if (ceiling === null) return '';
+  const d = new Date(ceiling);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return ` It is settled: if the provider has the USDC, a stake payment is possible until ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC at the latest.`;
+}
 
 const OUT_OF_SESSION_REFUSAL_ADVICE =
   'None of these was saved, so someone approved before may still trade. ' +
@@ -270,8 +286,8 @@ export class MonitoringService {
         const text = stale
           ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
           : overdue
-            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it.${adviceGiven ? '' : ` ${DISPUTE_URGENT_ADVICE}`}`
-            : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`;
+            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it.${stakePaymentSentence(o)}${adviceGiven ? '' : ` ${DISPUTE_URGENT_ADVICE}`}`
+            : `order ${o.id} (trade ${o.tradeId}) is disputed. Ask both sides now, unless the e-mail thread shows it was done. Write the answer time there.${stakePaymentSentence(o)}`;
         if (overdue) adviceGiven = true;
         return {
           key: `open_dispute:${o.id}`,
@@ -673,10 +689,10 @@ export class MonitoringService {
 
   private async sample(
     where: Prisma.OrderWhereInput,
-  ): Promise<{ id: string; tradeId: string; disputeAt: Date | null; createdAt: Date }[]> {
+  ): Promise<{ id: string; tradeId: string; disputeAt: Date | null; createdAt: Date; settledAt: Date | null; postSettleDeadline: bigint | null }[]> {
     return this.prisma.order.findMany({
       where,
-      select: { id: true, tradeId: true, disputeAt: true, createdAt: true },
+      select: { id: true, tradeId: true, disputeAt: true, createdAt: true, settledAt: true, postSettleDeadline: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: ALERT_SAMPLE_LIMIT,
     });
