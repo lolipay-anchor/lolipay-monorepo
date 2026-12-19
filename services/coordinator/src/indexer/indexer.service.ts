@@ -52,9 +52,6 @@ type EscrowEvent = {
   contractId?: any;
   txHash?: string;
   ledgerClosedAt?: string;
-  ledger?: number;
-  transactionIndex?: number;
-  operationIndex?: number;
 };
 
 function settlementHashOf(ev: { txHash?: string }): string | undefined {
@@ -244,7 +241,7 @@ export class IndexerService {
         }
         extra = {
           settledStatus: target as any,
-          settledAt: onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : new Date(),
+          settledAt: onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : disputeStampFor(ev),
           ...(onChain?.postSettleDeadline ? { postSettleDeadline: onChain.postSettleDeadline } : {}),
           ...(hash ? { settlementTxHash: hash } : {}),
         };
@@ -397,7 +394,7 @@ export class IndexerService {
 
       const resolution = val.released ? 'released' : 'refunded';
       const settledAt =
-        onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : new Date();
+        onChain && onChain.settledAt > 0 ? new Date(onChain.settledAt * 1000) : disputeStampFor(ev);
       const latched = onChain?.postSettleDeadline
         ? { postSettleDeadline: onChain.postSettleDeadline }
         : {};
@@ -557,7 +554,7 @@ export class IndexerService {
 
 function disputeStampFor(ev: { ledgerClosedAt?: string }): Date {
   const closed = ev.ledgerClosedAt ? new Date(ev.ledgerClosedAt) : null;
-  if (!closed || Number.isNaN(closed.getTime())) throw new Error('dispute event: the ledger close time is missing or unreadable');
+  if (!closed || Number.isNaN(closed.getTime())) throw new Error('event: the ledger close time is missing or unreadable');
   return closed;
 }
 

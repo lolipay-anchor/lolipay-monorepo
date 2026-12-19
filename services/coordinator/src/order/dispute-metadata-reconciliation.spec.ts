@@ -3,6 +3,7 @@ import { nativeToScVal } from '@stellar/stellar-sdk';
 import { OrderService } from './order.service';
 import { makeUserReputationStub, orderStatusFor, orderTxFor } from './test-helpers';
 import { IndexerService } from '../indexer/indexer.service';
+import { eventAt } from '../indexer/indexer-test-kit';
 
 const fakeStorage = {} as any;
 
@@ -134,9 +135,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       value: eventValue,
       contractId: 'CTEST',
       ledgerClosedAt: '2026-01-01T00:00:00.000Z',
-      ledger: 100,
-      transactionIndex: 0,
-      operationIndex: 0,
+      ...eventAt(100, 0, 0),
     });
     expect(advanced).toBe(1);
     expect(getCurrent().status).toBe('DISPUTED');

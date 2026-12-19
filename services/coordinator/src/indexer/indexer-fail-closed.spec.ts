@@ -1,5 +1,5 @@
 import { nativeToScVal, xdr } from '@stellar/stellar-sdk';
-import { withDefaultPosition } from './indexer-test-kit';
+import { eventAt, withDefaultPosition } from './indexer-test-kit';
 import { IndexerService } from './indexer.service';
 
 const TRADE_ID_A = 'a'.repeat(64);
@@ -139,7 +139,7 @@ describe('the indexer refuses to lose an event it could not verify', () => {
       getTradeStatus: jest.fn().mockRejectedValue(new Error('rpc down')),
     });
     const advanced = await svc.applyEvent({
-      id: 'ev-127',
+      id: eventAt(100, 0, 127).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',
@@ -189,7 +189,7 @@ describe('a dispute cannot act on an order whose trade was never verified', () =
       getTradeStatusStrict: jest.fn().mockResolvedValue(null),
     });
     const advanced = await svc.applyEvent({
-      id: 'ev-176',
+      id: eventAt(100, 0, 176).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',
