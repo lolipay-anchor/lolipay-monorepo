@@ -179,14 +179,58 @@ describe('OrderStatus: a failed refresh', () => {
       expect(screen.queryByText(DANGER)).toBeNull()
     })
 
-    it('after the payment window the card is gone, so the general line stays', async () => {
-      mockGetOrder.mockResolvedValueOnce({ ...TOP_UP, pay_deadline: Math.floor(Date.now() / 1000) - 60 })
+    it.each([
+      ['before the refund opens', 7200],
+      ['after the refund opens', -60],
+    ])('after the payment window, %s, the card tells what the page does not know', async (_name, refundIn) => {
+      const nowS = Math.floor(Date.now() / 1000)
+      mockGetOrder.mockResolvedValueOnce({
+        ...TOP_UP,
+        pay_deadline: nowS - 120,
+        refund_opens_at: nowS + refundIn,
+        confirm_deadline: nowS + refundIn,
+      })
       mount()
       await screen.findByText(/Payment window closed/)
+      expect(screen.getByText(/Funds locked in escrow/)).toBeTruthy()
       mockGetOrder.mockRejectedValueOnce(new Error('network down'))
       pollTopUp()
       await screen.findByTestId('refresh-failed')
-      expect(screen.queryByText(DANGER)).toBeNull()
+      expect(screen.getByText('When this page last refreshed, this order was not marked as paid. This page tries again by itself while it is open.')).toBeTruthy()
+      expect(screen.getByText(/Do not send it again, and keep your receipt\. Once this page refreshes, it shows what happened to the order\. If the USDC went back to the provider, you can open a dispute from this page, but only for a limited time\. If the page still does not refresh, try another connection or write to support@lolipay\.app\./)).toBeTruthy()
+      expect(screen.queryByText(/Your USDC has not moved/)).toBeNull()
+      expect(screen.queryByText(/stay on this page/)).toBeNull()
+      expect(screen.queryByText(/Can still be confirmed for/)).toBeNull()
+      expect(screen.queryByText(/Funds locked in escrow/)).toBeNull()
+      expect(screen.getByText('1234567890')).toBeTruthy()
+      expect(screen.getByText('Do not start a transfer now.')).toBeTruthy()
+    })
+
+    it('hides the escrow card while the page cannot refresh, for a withdrawal too, and shows it again after a good refresh', async () => {
+      mockGetOrder.mockResolvedValueOnce(ORDER)
+      mount()
+      await screen.findByText(/Funds locked in escrow/)
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      pollAgain()
+      await screen.findByTestId('refresh-failed')
+      expect(screen.queryByText(/Funds locked in escrow/)).toBeNull()
+      mockGetOrder.mockResolvedValueOnce(ORDER)
+      pollAgain()
+      await screen.findByText(/Funds locked in escrow/)
+    })
+
+    it('does not say funds are locked on a dispute decided after settlement, but does before', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...ORDER, status: 'DISPUTED', settled_at: new Date().toISOString() } as Order)
+      mount()
+      await screen.findByText(/Dispute open/)
+      expect(screen.queryByText(/Funds locked in escrow/)).toBeNull()
+    })
+
+    it('says funds are locked on a dispute that was not settled', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...ORDER, status: 'DISPUTED' } as Order)
+      mount()
+      await screen.findByText(/Dispute open/)
+      expect(screen.getByText(/Funds locked in escrow/)).toBeTruthy()
     })
 
     it('another state shows only the general line', async () => {
@@ -209,9 +253,19 @@ describe('OrderStatus: a failed refresh', () => {
       payment_institution: 'BCA',
     } as Order
     const DANGER = /do not send the rupiah yet/i
+    const pollTopUp = () =>
+      lastSocket.__trigger('order:update', { id: 'ord-rf-1', status: 'FUNDED', flow: 'TOP_UP', updated_at: new Date().toISOString() })
     const hang = () => mockGetOrder.mockReturnValue(new Promise(() => {}))
     const seed = (o: Order, ageMs: number) =>
       queryClient.setQueryData(['order', 'ord-rf-1'], o, { updatedAt: Date.now() - ageMs })
+
+    it('keeps the escrow card on a finished order that is only old', async () => {
+      seed({ ...TOP, status: 'RELEASED' } as Order, 600_000)
+      hang()
+      mount()
+      await screen.findByTestId('terminal-panel')
+      expect(screen.getByText(/USDC released from escrow/)).toBeTruthy()
+    })
 
     it('the amber box is an alert and carries the whole instruction', async () => {
       seed(TOP, 30_000)

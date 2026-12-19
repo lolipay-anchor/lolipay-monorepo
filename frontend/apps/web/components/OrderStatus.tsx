@@ -206,6 +206,7 @@ export function OrderStatus({ id, submitFn }: Props) {
   const paymentWindowClosed = pastDeadline || (payDeadlineMs !== null && payDeadlineMs <= Date.now())
   const cannotRefresh =
     !!error || fetchStatus === 'paused' || wentOld || (oldAtMs !== null && oldAtMs <= Date.now())
+  const closedStale = cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed
   const dangerousStale =
     cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
   const refundWindowOpen = refundElapsed || (refundOpensAtMs !== null && refundOpensAtMs <= Date.now())
@@ -245,7 +246,7 @@ export function OrderStatus({ id, submitFn }: Props) {
         {!lpPaysFiat && !isTerminal(order.status) && <TrustlineNotice />}
 
         {}
-        {cd && !(cd.expired && cannotRefresh) && (
+        {cd && !(cd.expired && cannotRefresh) && !closedStale && (
           <div className="flex items-center justify-between rounded-lp-card border border-lp-line bg-lp-surface px-4 py-[14px]">
             <span className="text-[13px] text-lp-muted">{cd.label}</span>
             {cd.expired ? (
@@ -261,7 +262,9 @@ export function OrderStatus({ id, submitFn }: Props) {
         )}
 
         {}
-        <EscrowLocked status={order.status} />
+        {!(cannotRefresh && !isTerminal(order.status)) && !(order.status === 'DISPUTED' && order.settled_at) && (
+          <EscrowLocked status={order.status} />
+        )}
 
         {}
         <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
@@ -287,7 +290,9 @@ export function OrderStatus({ id, submitFn }: Props) {
                   Do not start a transfer now.
                 </p>
                 <p className="text-[13px] text-lp-ink-soft">
-                  {refundWindowOpen ? (
+                  {closedStale
+                    ? 'When this page last refreshed, this order was not marked as paid. This page tries again by itself while it is open.'
+                    : refundWindowOpen ? (
                     <>
                       Your USDC has not moved, but lolipay can no longer confirm a transfer for
                       you. The escrow can now be returned to the provider.
@@ -318,9 +323,10 @@ export function OrderStatus({ id, submitFn }: Props) {
                   </>
                 )}
                 <p className="mt-3 text-[13px] text-lp-ink-soft">
-                  <span className="font-semibold text-lp-ink">Already transferred?</span> Keep
-                  your receipt and stay on this page — it updates on its own. If the escrow is
-                  returned to the provider and you did pay, open a dispute from this page.
+                  <span className="font-semibold text-lp-ink">Already transferred?</span>{' '}
+                  {closedStale
+                    ? 'Do not send it again, and keep your receipt. Once this page refreshes, it shows what happened to the order. If the USDC went back to the provider, you can open a dispute from this page, but only for a limited time. If the page still does not refresh, try another connection or write to support@lolipay.app.'
+                    : 'Keep your receipt and stay on this page — it updates on its own. If the escrow is returned to the provider and you did pay, open a dispute from this page.'}
                 </p>
               </div>
             ) : order.payment_instructions ? (
