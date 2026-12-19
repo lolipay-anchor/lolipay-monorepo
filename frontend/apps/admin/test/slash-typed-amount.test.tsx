@@ -239,6 +239,27 @@ it('shows the new figure after the server refuses because the figure moved', asy
   await settle()
   expect(screen.getByRole('alert').textContent).toContain('The recovered figure on the chain differs')
   expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00 USDC already recovered')
+  expect(amt()).toBe('10000000')
+})
+
+it('sends the recovered figure the page showed, not a fresh read', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st('20000000')).mockResolvedValue(st('30000000'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(vi.mocked(api.getSlashTx).mock.calls[0].slice(2)).toEqual(['10000000', '20000000'])
+})
+
+it('sends nothing while no figure is on screen', async () => {
+  vi.mocked(api.getSlashState).mockRejectedValue(new Error('rpc down'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(api.getSlashTx).not.toHaveBeenCalled()
 })
 
 it('lets Recover be used again when the read after an outcome never answers', async () => {

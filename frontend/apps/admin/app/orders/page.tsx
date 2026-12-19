@@ -882,7 +882,9 @@ export function SlashAction({
   }, [load, order.status, order.resolution, order.dispute_at])
 
   async function slash() {
+    if (!state) return
     const sent = amount
+    const shown = state.recovered
     setSentAmount(sent)
     setBusy(true)
     if (phase === 'confirmed') setPhase('idle')
@@ -891,12 +893,13 @@ export function SlashAction({
       let signedXdr: string
       let networkPassphrase: string
       try {
-        const tx = await getSlashTx(client, order.id, sent)
+        const tx = await getSlashTx(client, order.id, sent, shown)
         networkPassphrase = tx.networkPassphrase
         signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Slash failed')
         setBusy(false)
+        typedAgainst.current = null
         await load()
         return
       }
