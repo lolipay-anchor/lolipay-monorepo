@@ -317,7 +317,7 @@ describe('the provider app shows the identity check as a row with an honest badg
     fireEvent.change(screen.getByLabelText(/Email address/), { target: { value: 'x@y.id' } })
     fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe(
-      'Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.',
+      'Too many attempts. Wait a minute, then try again.',
     )
   })
 

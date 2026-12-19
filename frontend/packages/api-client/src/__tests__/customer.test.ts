@@ -75,7 +75,7 @@ describe('isTooManyAttempts', () => {
 describe('every 429 reads the same sentence, whatever the framework wrote', () => {
   afterEach(() => { vi.restoreAllMocks() })
   const SENTENCE =
-    'Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.'
+    'Too many attempts. Wait a minute, then try again.'
 
   it.each([
     ['a framework body', { message: 'ThrottlerException: Too Many Requests' }],

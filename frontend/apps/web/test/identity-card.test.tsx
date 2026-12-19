@@ -234,7 +234,7 @@ describe('the identity card is this app’s own door to verification', () => {
       fireEvent.change(document.querySelector(`[name="${name}"]`)!, { target: { value: 'x' } })
     }
     fireEvent.submit(screen.getByTestId('identity-form'))
-    expect((await screen.findByRole('alert')).textContent).toBe('Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.')
+    expect((await screen.findByRole('alert')).textContent).toBe('Too many attempts. Wait a minute, then try again.')
   })
 
   it('renders nothing at all when the anchor cannot be reached, so no status is fabricated', async () => {
@@ -251,7 +251,7 @@ describe('explainIdentityRefusal keeps what our server wrote and drops raw reque
   it.each([[400,'account does not match the account this token speaks for'],[403,'this identity was refused and cannot be resubmitted here'],[403,'this wallet is no longer permitted to register a customer'],[404,'this token names an account that cannot be read'],[503,'this anchor has already opened 40 verifications in the last day, which is its whole budget'],[503,'identity verification could not be started']])('kept %s %s',(s,m)=>expect(x(new ApiError(s,m))).toBe(m))
   it.each([401,429,403,413,503,202])('no raw request line %s',(s)=>expect(x(new ApiError(s,`PUT /customer → ${s}`))).not.toContain('→'))
   it('429 explains the shared connection by status, whatever the text',()=>{
-    const want = 'Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.'
+    const want = 'Too many attempts. Wait a minute, then try again.'
     expect(x(new ApiError(429,'Too many attempts — please wait a moment and try again'))).toBe(want)
     expect(x(new ApiError(429,'ThrottlerException: Too Many Requests'))).toBe(want)
   })

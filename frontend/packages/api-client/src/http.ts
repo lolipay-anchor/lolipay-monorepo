@@ -2,7 +2,7 @@ export const SESSION_EXPIRED_EVENT = 'lolipay:session-expired'
 export const SESSION_EXPIRED = 'Your session expired. Reconnect your wallet to continue.'
 
 export const TOO_MANY_ATTEMPTS =
-  'Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.'
+  'Too many attempts. Wait a minute, then try again.'
 
 export class ApiError extends Error { constructor(public status: number, msg: string){ super(msg) } }
 export class ApiClient {
