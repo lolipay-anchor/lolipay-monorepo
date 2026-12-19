@@ -5,7 +5,15 @@ import { RPC_TIMEOUT_MS } from '../stellar/stellar-read.service';
 const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
 const OTHER_WALLET = 'GCMUR7GXQPMY4XSMHEQO4EHPGXQ72RQTLYSMJ2VQ7NPCBHKRJ7NTTUSD';
 
-afterEach(() => jest.restoreAllMocks());
+const savedDiditEnvironment = process.env.DIDIT_ENVIRONMENT;
+beforeEach(() => {
+  process.env.DIDIT_ENVIRONMENT = 'live';
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  if (savedDiditEnvironment === undefined) delete process.env.DIDIT_ENVIRONMENT;
+  else process.env.DIDIT_ENVIRONMENT = savedDiditEnvironment;
+});
 
 function makePrisma(row: Record<string, unknown>) {
   const configApi = {
@@ -268,17 +276,21 @@ describe('a provider whose environment cannot be told is refused on every networ
     return new ConfigBootService(prisma, cfg, makeStellar()).onModuleInit();
   };
 
-  it.each([undefined, '', '   ', 'Live', 'staging'])('refuses %p and names DIDIT_ENVIRONMENT', async (value) => {
-    const err = await boot({ diditEnvironment: value }).catch((e: unknown) => e as Error);
+  it.each([undefined, '', '   ', 'Live', ' live ', 'staging'])('refuses %p and names DIDIT_ENVIRONMENT', async (value) => {
+    if (value === undefined) delete process.env.DIDIT_ENVIRONMENT;
+    else process.env.DIDIT_ENVIRONMENT = value;
+    const err = await boot({}).catch((e: unknown) => e as Error);
     expect(String((err as Error).message)).toMatch(/refusing to start: DIDIT_ENVIRONMENT must be live or sandbox/);
   });
 
   it.each(['live', 'sandbox'])('starts with %s', async (value) => {
+    process.env.DIDIT_ENVIRONMENT = value;
     await expect(boot({ diditEnvironment: value })).resolves.toBeUndefined();
   });
 
   it('does not ask for an environment when no provider is configured', async () => {
-    await expect(boot({ diditApiKey: '', diditWorkflowId: '', diditEnvironment: undefined })).resolves.toBeUndefined();
+    delete process.env.DIDIT_ENVIRONMENT;
+    await expect(boot({ diditApiKey: '', diditWorkflowId: '' })).resolves.toBeUndefined();
   });
 });
 

@@ -76,7 +76,7 @@ export class ConfigBootService implements OnModuleInit {
       }
     }
 
-    if (this.cfg.diditApiKey?.trim() && this.cfg.diditWorkflowId?.trim() && !['live', 'sandbox'].includes(this.cfg.diditEnvironment ?? '')) {
+    if (this.cfg.diditApiKey?.trim() && this.cfg.diditWorkflowId?.trim() && !['live', 'sandbox'].includes(process.env.DIDIT_ENVIRONMENT as string)) {
       throw new Error(
         'refusing to start: DIDIT_ENVIRONMENT must be live or sandbox while identity checks run through Didit, because without it no delivery can be matched to the environment that sent it',
       );
