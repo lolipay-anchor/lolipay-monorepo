@@ -1,7 +1,8 @@
 import { Controller, Get, INestApplication } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { HeartbeatThrottlerGuard } from '../lp/heartbeat-throttler.guard';
 import { createHmac } from 'crypto';
 import request from 'supertest';
 import { RATE_LIMIT_POLICY } from '../app.module';
@@ -29,7 +30,7 @@ describe('the webhook route is not held to the per-address request limit, becaus
       imports: [ThrottlerModule.forRoot(RATE_LIMIT_POLICY)],
       controllers: [DiditWebhookController, ProbeController],
       providers: [
-        { provide: APP_GUARD, useClass: ThrottlerGuard },
+        { provide: APP_GUARD, useClass: HeartbeatThrottlerGuard },
         { provide: AppConfigService, useValue: { diditWebhookSecret: SECRET, kycRequireAml: true } },
         { provide: Sep12Service, useValue: { applyDelivery } },
         DiditRefusalsService,
