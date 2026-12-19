@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common';
 import { Sep12Service } from './sep12.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { customerTag } from './didit-signature';
+import { readDiditDecision } from './didit-decision';
+import { FINAL_DECLINE } from './screening-requirement';
 
 const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
 const OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
@@ -979,3 +981,22 @@ describe('a delivery that names something that is not a wallet', () => {
   });
 });
 
+
+describe('a person who declined an older session by hand', () => {
+  it('ends the identity even though a newer session was accepted', async () => {
+    const { s, store } = svc({ customerRef: REF, status: 'ACCEPTED', providerRef: 'sess-2', deliveredAt: EARLIER, screenedAt: EARLIER });
+    const conclusion = readDiditDecision({
+      status: 'Declined',
+      session_id: 'sess-1',
+      environment: 'sandbox',
+      vendor_data: `${REF}.${customerTag(SECRET, REF)}`,
+      decision: {
+        aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }],
+        id_verifications: [{ status: 'Declined' }],
+        reviews: [{ new_status: 'Declined', comment: 'decided by hand' }],
+      },
+    });
+    await s.applyDelivery(conclusion, AT);
+    expect(store.row).toMatchObject({ status: 'REJECTED', rejectionReason: FINAL_DECLINE });
+  });
+});
