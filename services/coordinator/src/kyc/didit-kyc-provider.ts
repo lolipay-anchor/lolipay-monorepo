@@ -1,6 +1,7 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
+import { accountOf } from '../sep10/account-signers.service';
 import { customerTag, customerTagKey } from './didit-signature';
 import { KycDecision, KycProvider } from './kyc-provider';
 
@@ -9,6 +10,17 @@ export const DIDIT_WORKFLOWS_URL = 'https://verification.didit.me/v3/workflows/'
 export const DIDIT_TIMEOUT_MS = 10_000;
 export const DIDIT_BOOT_PROBE_MS = 5_000;
 export const DIDIT_WORKFLOW_RETRY_MS = 60_000;
+
+export const SESSIONS_PER_ACCOUNT_PER_DAY = 5;
+export const TOO_MANY_SESSIONS_SENTENCE = 'You have started identity checks too many times today. Try again tomorrow.';
+
+function accountKey(customerRef: string): string {
+  try {
+    return accountOf(customerRef);
+  } catch {
+    return customerRef;
+  }
+}
 
 type Fetcher = (url: string, init: any) => Promise<any>;
 
@@ -20,12 +32,12 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     private fetcher: Fetcher = fetch,
   ) {}
 
-  private started: number[] = [];
+  private started: { at: number; account: string }[] = [];
   private workflowRetry: ReturnType<typeof setInterval> | null = null;
 
   private overBudget(): boolean {
     const cutoff = Date.now() - 86_400_000;
-    this.started = this.started.filter((t) => t > cutoff);
+    this.started = this.started.filter((s) => s.at > cutoff);
     return this.started.length >= this.cfg.diditDailySessionBudget;
   }
 
@@ -112,6 +124,12 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       this.refuse('identity verification is not configured');
     }
 
+    const account = accountKey(customerRef);
+    const cutoff = Date.now() - 86_400_000;
+    if (this.started.filter((s) => s.account === account && s.at > cutoff).length >= SESSIONS_PER_ACCOUNT_PER_DAY) {
+      throw new HttpException(TOO_MANY_SESSIONS_SENTENCE, HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     if (!this.overBudget()) this.refusals.spendResumed();
     if (this.overBudget()) {
       const reason = `this anchor has already opened ${this.started.length} verifications in the last day, which is its whole budget`;
@@ -119,7 +137,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       throw new ServiceUnavailableException(reason);
     }
 
-    const reserved = Date.now();
+    const reserved = { at: Date.now(), account };
     this.started.push(reserved);
     try {
       return await this.open(customerRef, fields);

@@ -1,7 +1,7 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { customerTag } from './didit-signature';
-import { DIDIT_SESSION_URL, DIDIT_WORKFLOWS_URL, DiditKycProvider } from './didit-kyc-provider';
+import { DIDIT_SESSION_URL, DIDIT_WORKFLOWS_URL, DiditKycProvider, TOO_MANY_SESSIONS_SENTENCE } from './didit-kyc-provider';
 
 const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
 const fields = {
@@ -151,6 +151,42 @@ describe('opening a verification a customer can actually complete', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(refusals.state().overBudget).toBe(1);
     expect(refusals.state().providerFailures).toBe(0);
+  });
+
+  it('refuses the sixth session of one wallet account in a day, also with another memo, while another account still gets one', async () => {
+    const { p, fetcher, refusals } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) await p.start(`${REF}:${i}`, fields);
+    await expect(p.start(`${REF}:99`, fields)).rejects.toMatchObject({ status: 429, message: TOO_MANY_SESSIONS_SENTENCE });
+    await expect(p.start(REF, fields)).rejects.toMatchObject({ status: 429 });
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    await p.start('GOTHERACCOUNT', fields);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+    expect(refusals.state().overBudget).toBe(0);
+    expect(refusals.state().providerFailures).toBe(0);
+  });
+
+  it('does not count a session the provider failed to open toward the five', async () => {
+    const { p, fetcher } = provider({ status: 502, body: {} });
+    for (let i = 0; i < 6; i++) await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+
+  it('counts a muxed address as the account under it', async () => {
+    const muxed = 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAABQHF6OU';
+    const { p } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) await p.start(REF, fields);
+    await expect(p.start(muxed, fields)).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('lets the account start again once a day has passed', async () => {
+    const { p } = provider({ status: 201, body: created });
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    for (let i = 0; i < 5; i++) await p.start(REF, fields);
+    await expect(p.start(REF, fields)).rejects.toMatchObject({ status: 429 });
+    clock.mockReturnValue(now + 86_400_001);
+    await expect(p.start(REF, fields)).resolves.toMatchObject({ status: 'PROCESSING' });
+    clock.mockRestore();
   });
 
   it('refuses a session the provider answered with an error status, however well formed the body', async () => {
