@@ -53,7 +53,7 @@ export const IDENTITY_TRY_AGAIN_SENTENCE =
   'Your last identity check does not count at the moment. Send your details again to start a new one. ' +
   'Enter your name the way it is on the document. Do the face check in good light, with nothing covering your face.';
 
-const sessionLabel = (ref: unknown) => String(ref ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+const sessionLabel = (ref: unknown) => Buffer.from(String(ref ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)).toString();
 
 const PROVIDED = Object.fromEntries(
   REQUIRED_KYC_FIELDS.map((f) => [f, KYC_FIELD_DESCRIPTORS[f]]),
