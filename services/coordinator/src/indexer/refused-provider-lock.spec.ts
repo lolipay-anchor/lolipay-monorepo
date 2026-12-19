@@ -39,10 +39,11 @@ function make(orderStatus: string, standing: Standing = {}, orderOver: Record<st
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     lp: {
-      findUnique: jest.fn().mockResolvedValue({
-        status: standing.status ?? 'APPROVED',
-        personId: standing.personId === undefined ? 'person-lp' : standing.personId,
-      }),
+      findUnique: jest.fn(async ({ where }: any) =>
+        where.id === 'lp-1'
+          ? { status: standing.status ?? 'APPROVED', personId: standing.personId === undefined ? 'person-lp' : standing.personId }
+          : null,
+      ),
     },
     kycVerification: {
       findFirst: jest.fn(async ({ where }: any) =>
@@ -74,6 +75,7 @@ describe('a lock that lands after the provider stood down does not fund a top-up
     ['MATCHED', 'refused', { refused: true }],
     ['CANCELLED', 'refused', { refused: true }],
     ['AWAITING_ONCHAIN', 'refused', { refused: true }],
+    ['EXPIRED', 'refused', { refused: true }],
     ['MATCHED', 'suspended', { status: 'SUSPENDED' }],
     ['CANCELLED', 'revoked', { status: 'REVOKED' }],
   ])('a %s top-up of a %s provider: the hash is kept, no status is written, nobody is told', async (status, _n, standing) => {
