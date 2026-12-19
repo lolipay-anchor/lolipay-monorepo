@@ -67,6 +67,20 @@ describe('LPs page', () => {
     queryClient.clear()
   })
 
+  it('asks for the provider list again every minute, so Here now does not go stale on an open page', async () => {
+    vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
+    render(
+      <TestProviders kit={fakeKit}>
+        <LPsPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(apiClient.getLps).toHaveBeenCalled())
+    const interval = (key: unknown[]) =>
+      (queryClient.getQueryCache().find({ queryKey: key })?.options as { refetchInterval?: unknown }).refetchInterval
+    expect(interval(['lps', 'ALL'])).toBe(60_000)
+    expect(interval(['lps-all'])).toBe(60_000)
+  })
+
   it('registers an LP via the admin form, unapproved unless the administrator ticks the box', async () => {
     vi.mocked(apiClient.getLps).mockResolvedValue([])
     vi.mocked(apiClient.registerLp).mockResolvedValueOnce({ ...MOCK_LP, status: 'PENDING' })
