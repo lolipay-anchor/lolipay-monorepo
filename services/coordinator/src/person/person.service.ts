@@ -49,8 +49,8 @@ export class PersonService {
     }
   }
 
-  async lookupPerson(subject: string): Promise<Person | null> {
-    const link = await this.prisma.walletLink.findUnique({
+  async lookupPerson(subject: string, db: { walletLink: PrismaService['walletLink'] } = this.prisma): Promise<Person | null> {
+    const link = await db.walletLink.findUnique({
       where: { stellarAddress: accountOf(subject) },
       include: { person: true },
     });

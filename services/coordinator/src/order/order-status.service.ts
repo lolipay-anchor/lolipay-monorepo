@@ -10,6 +10,7 @@ import { contractIdFor } from './order.params';
 import { MAX_DISPUTE_WINDOW_SECS, RESOLVER_WINDOW_SECS } from '../config/contract-limits';
 import { notYetBoundOnChain } from './trade-binding';
 import { providerStoodDown } from '../lp/lp-standing';
+import { Prisma } from '../generated/prisma/client';
 
 export const REFRESH_FROM_CHAIN_STATUSES = [
   'MATCHED',
@@ -83,14 +84,11 @@ export class OrderStatusService {
     private notifications?: NotificationService,
   ) {}
 
-  private async notifySafely(order: any, status: string): Promise<void> {
-    try {
-      await this.notifications?.notifyOrderStatus(order, status);
-    } catch (err) {
-      this.log.warn(
-        `notification for order ${order.id} at ${status} failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
+  async writeNotice(tx: Prisma.TransactionClient, order: any, onChain: TradeOnChain): Promise<void> {
+    if (!this.notifications) return;
+    const { disputeAt } = disputeTimeFrom(onChain);
+    if (onChain.status === 'DISPUTED' && !disputeAt) return;
+    await this.notifications.writeOrderStatus(tx, order, onChain.status, { disputedAt: disputeAt });
   }
 
   contractIdFor(order: { contractId?: string | null }): string {
@@ -155,22 +153,32 @@ export class OrderStatusService {
     if (onChain && isAhead(onChain.status, order.status)) {
       const where = chainWriteWhere(id, order.status, onChain);
       if (!where) return order;
-      const written = await this.prisma.order.updateMany({
-        where,
-        data: {
-          status: onChain.status as any,
-          ...disputeTimeFrom(onChain),
-          ...settlementFieldsFrom(onChain),
-        },
-      });
+      let written: { count: number };
+      try {
+        written = await this.prisma.$transaction(async (tx) => {
+          const w = await tx.order.updateMany({
+            where,
+            data: {
+              status: onChain.status as any,
+              ...disputeTimeFrom(onChain),
+              ...settlementFieldsFrom(onChain),
+            },
+          });
+          if (w.count > 0) await this.writeNotice(tx, order, onChain);
+          return w;
+        });
+      } catch (err) {
+        this.log.warn(
+          `status refresh of order ${id} to ${onChain.status} failed and was not written: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return order;
+      }
       const updated = await this.prisma.order.findUnique({
         where: { id },
         include: { lp: true },
       });
       if (!updated) return order;
       if (written.count === 0) return updated;
-
-      await this.notifySafely(order, onChain.status);
 
       this.realtime?.emitOrderUpdate({
         id: updated.id,

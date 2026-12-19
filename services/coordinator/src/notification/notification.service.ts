@@ -8,6 +8,7 @@ import { EMAIL_OUTBOX_KIND } from '../email/email.service';
 import { signingCutoffSecs } from '../config/contract-limits';
 import { refundOpensAt } from '../order/dispute.util';
 import { formatDeadline } from '../sep24/interactive-page';
+import { decidedMessage, DecidedInput } from './dispute-decided';
 
 const NOTIFICATIONS_PAGE_SIZE = 50;
 const NOTIFICATIONS_ORDER: Prisma.NotificationOrderByWithRelationInput[] = [
@@ -16,6 +17,16 @@ const NOTIFICATIONS_ORDER: Prisma.NotificationOrderByWithRelationInput[] = [
 ];
 
 type Role = 'user' | 'lp';
+export interface NoticeOrder {
+  id: string;
+  userAddress: string;
+  lpWallet: string | null;
+  lpId?: string | null;
+  flow: string;
+  settledAt?: Date | null;
+  payDeadline?: bigint | number | null;
+  confirmDeadline?: bigint | number | null;
+}
 interface Ref {
   id: string;
   payDeadline?: bigint | number | null;
@@ -176,62 +187,12 @@ export class NotificationService {
     private realtime?: RealtimeGateway,
   ) {}
 
-  async notifyOrderStatus(
+  async notifyOrderStatus(order: NoticeOrder, status: string, lpPenalized = false): Promise<void> {
+    await this.prisma.$transaction((tx) => this.writeOrderStatus(tx, order, status, { lpPenalized }));
+    this.emitOrderStatus(order, status);
+  }
 
-    order: {
-      id: string;
-      userAddress: string;
-      lpWallet: string | null;
-      lpId?: string | null;
-      flow: string;
-      settledAt?: Date | null;
-      payDeadline?: bigint | number | null;
-      confirmDeadline?: bigint | number | null;
-    },
-    status: string,
-    lpPenalized = false,
-  ): Promise<void> {
-    const rows: any[] = [];
-    const u = messageFor(order.flow, status, 'user', order.settledAt, order.payDeadline, lpPenalized, order);
-    if (u) rows.push({ address: order.userAddress, orderId: order.id, event: status, ...u });
-    const l = messageFor(order.flow, status, 'lp', order.settledAt, order.payDeadline, lpPenalized, order);
-    if (l && order.lpWallet && order.lpWallet !== order.userAddress) {
-      rows.push({ address: order.lpWallet, orderId: order.id, event: status, ...l });
-    }
-    if (rows.length > 0) {
-      const lpId = order.lpId ?? null;
-      const recipients = await Promise.all(
-        rows.map(async (r) => {
-          const isLpRow = r.address === order.lpWallet;
-          const person = isLpRow ? null : await this.people.lookupPerson(r.address);
-          const lp = isLpRow && lpId
-            ? await this.prisma.lp.findUnique({ where: { id: lpId }, select: { id: true, alertEmail: true } })
-            : null;
-          return { row: r, isLpRow, person, lp };
-        }),
-      );
-      await this.prisma.$transaction(async (tx) => {
-        await tx.notification.createMany({ data: rows, skipDuplicates: true });
-        for (const { row, isLpRow, person, lp } of recipients) {
-          if (isLpRow) {
-            if (!lp?.alertEmail) continue;
-            await this.outbox.enqueue(tx, {
-              kind: EMAIL_OUTBOX_KIND,
-              dedupeKey: `${EMAIL_OUTBOX_KIND}:${order.id}:${status}:${lp.id}`,
-              payload: { personId: null, lpId: lp.id, subject: row.title, text: row.body },
-            });
-            continue;
-          }
-          if (!person?.email) continue;
-          await this.outbox.enqueue(tx, {
-            kind: EMAIL_OUTBOX_KIND,
-            dedupeKey: `${EMAIL_OUTBOX_KIND}:${order.id}:${status}:${person.id}`,
-            payload: { personId: person.id, lpId: null, subject: row.title, text: row.body },
-          });
-        }
-      });
-    }
-
+  emitOrderStatus(order: NoticeOrder, status: string): void {
     this.realtime?.emitOrderUpdate({
       id: order.id,
       status,
@@ -239,6 +200,69 @@ export class NotificationService {
       userAddress: order.userAddress,
       lpWallet: order.lpWallet,
     });
+  }
+
+  async writeOrderStatus(
+    tx: Prisma.TransactionClient,
+    order: NoticeOrder,
+    status: string,
+    opts: { lpPenalized?: boolean; disputedAt?: Date } = {},
+  ): Promise<void> {
+    const key = status === 'DISPUTED' && opts.disputedAt ? `DISPUTED:${Math.floor(opts.disputedAt.getTime() / 1000)}` : status;
+    const u = messageFor(order.flow, status, 'user', order.settledAt, order.payDeadline, opts.lpPenalized ?? false, order);
+    const l = messageFor(order.flow, status, 'lp', order.settledAt, order.payDeadline, opts.lpPenalized ?? false, order);
+    await this.writeRows(tx, order, key, u, l);
+  }
+
+  async writeDisputeDecided(tx: Prisma.TransactionClient, order: NoticeOrder, eventId: string, input: DecidedInput): Promise<void> {
+    await this.writeRows(
+      tx,
+      order,
+      `DISPUTE_DECIDED:${eventId}`,
+      decidedMessage(input, 'user'),
+      decidedMessage(input, 'lp'),
+    );
+  }
+
+  private async writeRows(
+    tx: Prisma.TransactionClient,
+    order: NoticeOrder,
+    key: string,
+    u: Msg | null,
+    l: Msg | null,
+  ): Promise<void> {
+    const rows: any[] = [];
+    if (u) rows.push({ address: order.userAddress, orderId: order.id, event: key, ...u });
+    if (l && order.lpWallet && order.lpWallet !== order.userAddress) {
+      rows.push({ address: order.lpWallet, orderId: order.id, event: key, ...l });
+    }
+    if (rows.length === 0) return;
+    const lpId = order.lpId ?? null;
+    const recipients = [];
+    for (const r of rows) {
+      const isLpRow = r.address === order.lpWallet;
+      const person = isLpRow ? null : await this.people.lookupPerson(r.address, tx);
+      const lp = isLpRow && lpId ? await tx.lp.findUnique({ where: { id: lpId }, select: { id: true, alertEmail: true } }) : null;
+      recipients.push({ row: r, isLpRow, person, lp });
+    }
+    await tx.notification.createMany({ data: rows, skipDuplicates: true });
+    for (const { row, isLpRow, person, lp } of recipients) {
+      if (isLpRow) {
+        if (!lp?.alertEmail) continue;
+        await this.outbox.enqueue(tx, {
+          kind: EMAIL_OUTBOX_KIND,
+          dedupeKey: `${EMAIL_OUTBOX_KIND}:${order.id}:${key}:${lp.id}`,
+          payload: { personId: null, lpId: lp.id, subject: row.title, text: row.body },
+        });
+        continue;
+      }
+      if (!person?.email) continue;
+      await this.outbox.enqueue(tx, {
+        kind: EMAIL_OUTBOX_KIND,
+        dedupeKey: `${EMAIL_OUTBOX_KIND}:${order.id}:${key}:${person.id}`,
+        payload: { personId: person.id, lpId: null, subject: row.title, text: row.body },
+      });
+    }
   }
 
   list(address: string, take = NOTIFICATIONS_PAGE_SIZE) {

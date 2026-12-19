@@ -4,7 +4,9 @@ import { xdr, scValToNative } from '@stellar/stellar-sdk';
 import { Server } from '@stellar/stellar-sdk/rpc';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
-import { NotificationService } from '../notification/notification.service';
+import { NotificationService, NoticeOrder, caseOf } from '../notification/notification.service';
+import { DecidedInput } from '../notification/dispute-decided';
+import { RESOLVER_WINDOW_SECS } from '../config/contract-limits';
 import { StellarReadService, withRpcTimeout } from '../stellar/stellar-read.service';
 import { contractIdFor } from '../order/order.params';
 import { providerStoodDown } from '../lp/lp-standing';
@@ -14,16 +16,9 @@ import { UserReputationService } from '../reputation/user-reputation.service';
 import { recordAudit } from '../admin/admin-audit';
 import { Prisma } from '../generated/prisma/client';
 import { eventPosOf } from './event-position';
+import { attributeDisputer } from '../order/dispute.util';
 
-export function attributeDisputer(
-  by: string,
-  userAddress: string,
-  lpWallet: string | null,
-): 'user' | 'lp' | 'resolver' {
-  if (by === userAddress) return 'user';
-  if (lpWallet && by === lpWallet) return 'lp';
-  return 'resolver';
-}
+export { attributeDisputer };
 
 export const EVENT_STATUS: Record<string, string> = {
   trade_created: 'FUNDED',
@@ -340,42 +335,42 @@ export class IndexerService {
 
     const pos = eventPosOf(ev);
     const raisedAt = disputeStampFor(ev);
-    const res = await this.prisma.order.updateMany({
-      where: { id: order.id, eventPos: { lt: pos } },
-      data: { status: 'DISPUTED', disputeAt: raisedAt, eventPos: pos },
+    const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
+    return this.prisma.$transaction(async (tx) => {
+      const moved = await tx.order.updateMany({
+        where: { id: order.id, eventPos: { lt: pos } },
+        data: { eventPos: pos },
+      });
+      if (moved.count === 0) return 0;
+      const fresh = await tx.order.findUnique({ where: { id: order.id } });
+      if (!fresh) return 0;
+      if (fresh.onChainDisputedBy) await this.closeDisputeRound(tx, order.id, contractId);
+      const role = disputedBy ? attributeDisputer(disputedBy, fresh.userAddress, fresh.lpWallet) : null;
+      await tx.order.updateMany({
+        where: { id: order.id },
+        data: {
+          status: 'DISPUTED',
+          disputeAt: raisedAt,
+          ...(disputedBy ? { onChainDisputedBy: disputedBy } : {}),
+          ...(role === 'resolver' ? { resolverDisputed: true } : {}),
+        },
+      });
+      if (disputedBy && fresh.disputeBy && role !== fresh.disputeBy) {
+        this.log.warn(
+          `order ${order.id}: the chain says ${disputedBy} raised the dispute (${role}) but the filing on record is from ${fresh.disputeBy} — both are kept, and the console shows the divergence`,
+        );
+      }
+      const settledAt = fresh.settledAt;
+      if (!settledAt || raisedAt.getTime() >= settledAt.getTime()) {
+        await this.notifications.writeOrderStatus(tx, fresh, 'DISPUTED', { disputedAt: raisedAt });
+      }
+      return 1;
     });
-    if (res.count === 0) return 0;
-    await this.reconcileDisputeMetadata(order.id, disputedBy);
-    const settledAt = (order as { settledAt?: Date | null }).settledAt;
-    if (!settledAt || raisedAt.getTime() >= settledAt.getTime()) await this.notifySafely(order, 'DISPUTED');
-    return 1;
-  }
-
-  private async reconcileDisputeMetadata(orderId: string, by: string | undefined): Promise<void> {
-    if (!by) return;
-    const fresh = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!fresh) return;
-
-    const actualRole = attributeDisputer(by, fresh.userAddress, fresh.lpWallet);
-
-    await this.prisma.order.updateMany({
-      where: { id: orderId },
-      data: {
-        onChainDisputedBy: by,
-        ...(actualRole === 'resolver' ? { resolverDisputed: true } : {}),
-      },
-    });
-
-    if (fresh.disputeBy && actualRole !== fresh.disputeBy) {
-      this.log.warn(
-        `order ${orderId}: the chain says ${by} raised the dispute (${actualRole}) but the filing on record is from ${fresh.disputeBy} — both are kept, and the console shows the divergence`,
-      );
-    }
   }
 
   private async applyResolvedEvent(
     ev: EscrowEvent,
-    order: { id: string; tradeId: string; status: string; userAddress: string; flow: string },
+    order: NoticeOrder & { tradeId: string; status: string },
     toScVal: (t: any) => any,
   ): Promise<number> {
     const eventId = ev.id;
@@ -395,6 +390,30 @@ export class IndexerService {
     if (typeof val?.released !== 'boolean') return 0;
 
     const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
+
+    const closedAt = ev.ledgerClosedAt ? Date.parse(ev.ledgerClosedAt) : NaN;
+    const verdictAtSecs = Math.floor((Number.isNaN(closedAt) ? Date.now() : closedAt) / 1000);
+    const decided = (arm: 'pre' | 'post', released: boolean, settledStatus: string | null, chain: any, signer: any): DecidedInput => ({
+      caseNo: caseOf(order.id),
+      flow: order.flow,
+      arm,
+      released,
+      verdictAtSecs,
+      nowSecs: Math.floor(Date.now() / 1000),
+      settledStatus,
+      chain: chain
+        ? {
+            status: chain.status,
+            disputeAtSecs:
+              chain.status === 'DISPUTED' && chain.resolverDeadline
+                ? Number(chain.resolverDeadline) - RESOLVER_WINDOW_SECS
+                : null,
+            postSettleDeadline: chain.postSettleDeadline ? Number(chain.postSettleDeadline) : null,
+            slashDeadline: chain.slashDeadline !== undefined && chain.slashDeadline !== null ? Number(chain.slashDeadline) : null,
+          }
+        : null,
+      signer,
+    });
 
     if (val.post_settle !== true) {
       const pos = eventPosOf(ev);
@@ -425,7 +444,10 @@ export class IndexerService {
           },
           data: { status: target as any, settledStatus: target as any, settledAt, resolution, ...latched, ...(hash ? { settlementTxHash: hash } : {}) },
         });
-        if (written.count > 0) await this.closeDisputeRound(tx, order.id, contractId);
+        if (written.count > 0) {
+          const signer = await this.closeDisputeRound(tx, order.id, contractId);
+          await this.notifications.writeDisputeDecided(tx, order, eventId, decided('pre', val.released === true, target, onChain, signer));
+        }
         await tx.order.updateMany({ where: { id: order.id, eventPos: { lt: pos } }, data: { eventPos: pos } });
         return { replay: false, written: written.count };
       });
@@ -438,12 +460,36 @@ export class IndexerService {
         return 0;
       }
       await this.accrueDisputeLossIfApplicable(order, resolution);
-      await this.notifySafely(order, target);
+      this.notifications.emitOrderStatus(order, target);
       return 1;
     }
 
     const settled = await this.stellar.getTradeStatusStrict(contractId, order.tradeId);
     if (!settled) return 0;
+    const verdict = val.released ? 'released' : 'refunded';
+    if (settled.status === 'DISPUTED') {
+      const late = await this.prisma.$transaction(async (tx) => {
+        if (!(await this.claimEvent(tx, eventId))) return false;
+        const written = await tx.order.updateMany({ where: { id: order.id }, data: { resolution: verdict } });
+        if (written.count === 0) return false;
+        const fresh = await tx.order.findUnique({ where: { id: order.id }, select: { settledStatus: true } });
+        const signer = await this.closeDisputeRound(tx, order.id, contractId);
+        await this.notifications.writeDisputeDecided(
+          tx,
+          order,
+          eventId,
+          decided('post', val.released === true, fresh?.settledStatus ?? null, settled, signer),
+        );
+        return true;
+      });
+      if (!late) {
+        this.log.debug(`post-settlement verdict ${eventId} on ${order.id} has already been applied — ignoring the replay`);
+        return 0;
+      }
+      await this.accrueDisputeLossIfApplicable(order, verdict);
+      this.notifications.emitOrderStatus(order, 'DISPUTED');
+      return 1;
+    }
     if (!(POST_SETTLE_TERMINAL as readonly string[]).includes(settled.status)) {
       await this.claimEvent(this.prisma, eventId);
       this.log.warn(
@@ -453,7 +499,6 @@ export class IndexerService {
     }
     const finalStatus = settled.status;
 
-    const verdict = val.released ? 'released' : 'refunded';
     const res = await this.prisma.$transaction(async (tx) => {
       if (!(await this.claimEvent(tx, eventId))) return { replay: true, written: 0 };
       const written = await tx.order.updateMany({
@@ -472,7 +517,10 @@ export class IndexerService {
             : {}),
         },
       });
-      if (written.count > 0) await this.closeDisputeRound(tx, order.id, contractId);
+      if (written.count > 0) {
+        const signer = await this.closeDisputeRound(tx, order.id, contractId);
+        await this.notifications.writeDisputeDecided(tx, order, eventId, decided('post', val.released === true, finalStatus, settled, signer));
+      }
       return { replay: false, written: written.count };
     });
     if (res.replay) {
@@ -484,7 +532,7 @@ export class IndexerService {
       return 0;
     }
     await this.accrueDisputeLossIfApplicable(order, verdict);
-    await this.notifySafely(order, finalStatus);
+    this.notifications.emitOrderStatus(order, finalStatus);
     return 1;
   }
 
@@ -493,24 +541,57 @@ export class IndexerService {
     return claimed.count > 0;
   }
 
-  private async closeDisputeRound(tx: Prisma.TransactionClient, orderId: string, contractId: string): Promise<void> {
+  private async closeDisputeRound(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    contractId: string,
+  ): Promise<'user' | 'lp' | 'resolver' | null> {
     const open = await tx.order.findUnique({
       where: { id: orderId },
       select: {
+        userAddress: true,
+        lpWallet: true,
         disputeBy: true,
         disputeReason: true,
         disputeNote: true,
         disputeEvidenceUrl: true,
         disputeAt: true,
         onChainDisputedBy: true,
+        disputeUserStatement: true,
+        disputeUserStatementFile: true,
+        disputeLpStatement: true,
+        disputeLpStatementFile: true,
       },
     });
-    if (!open || (!open.disputeBy && !open.onChainDisputedBy)) return;
+    if (!open) return null;
+    const signer = open.onChainDisputedBy ? attributeDisputer(open.onChainDisputedBy, open.userAddress, open.lpWallet) : null;
+    if (!open.disputeBy && !open.onChainDisputedBy && !open.disputeUserStatement && !open.disputeLpStatement) return signer;
+    const keepsFile = open.disputeBy === null || signer === open.disputeBy;
     const closed = await tx.order.updateMany({
-      where: { id: orderId, OR: [{ disputeBy: { not: null } }, { onChainDisputedBy: { not: null } }] },
-      data: { disputeBy: null, disputeReason: null, disputeNote: null, onChainDisputedBy: null, resolverDisputed: false, disputeClosedAt: new Date() },
+      where: {
+        id: orderId,
+        OR: [
+          { disputeBy: { not: null } },
+          { onChainDisputedBy: { not: null } },
+          { disputeUserStatement: { not: null } },
+          { disputeLpStatement: { not: null } },
+        ],
+      },
+      data: {
+        disputeBy: null,
+        disputeReason: null,
+        disputeNote: null,
+        onChainDisputedBy: null,
+        resolverDisputed: false,
+        disputeClosedAt: new Date(),
+        disputeUserStatement: null,
+        disputeUserStatementFile: null,
+        disputeLpStatement: null,
+        disputeLpStatementFile: null,
+        ...(keepsFile ? {} : { disputeEvidenceUrl: null }),
+      },
     });
-    if (closed.count !== 1) return;
+    if (closed.count !== 1) return signer;
     await recordAudit(tx as any, {
       actorAddress: contractId,
       action: 'order.disputeRoundClosed',
@@ -523,9 +604,14 @@ export class IndexerService {
         disputeEvidenceUrl: open.disputeEvidenceUrl,
         disputeAt: open.disputeAt,
         onChainDisputedBy: open.onChainDisputedBy,
+        disputeUserStatement: open.disputeUserStatement,
+        disputeUserStatementFile: open.disputeUserStatementFile,
+        disputeLpStatement: open.disputeLpStatement,
+        disputeLpStatementFile: open.disputeLpStatementFile,
       },
       after: null,
     });
+    return signer;
   }
 
   private async accrueDisputeLossIfApplicable(

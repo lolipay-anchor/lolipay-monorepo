@@ -454,30 +454,33 @@ export class OrderService {
       }
       if (onChain && (await this.status.tradeBindsToOrder(onChain, order)) && isAhead(onChain.status, order.status)) {
         const where = chainWriteWhere(id, order.status, onChain);
-        const written = where
-          ? await this.prisma.order.updateMany({
-              where,
-              data: {
-                status: onChain.status as any,
-                ...disputeTimeFrom(onChain),
-                ...settlementFieldsFrom(onChain),
-              },
-            })
-          : { count: 0 };
-        if (written.count === 0) {
+        let writtenCount = 0;
+        if (where) {
+          try {
+            writtenCount = await this.prisma.$transaction(async (tx) => {
+              const w = await tx.order.updateMany({
+                where,
+                data: {
+                  status: onChain.status as any,
+                  ...disputeTimeFrom(onChain),
+                  ...settlementFieldsFrom(onChain),
+                },
+              });
+              if (w.count > 0) await this.status.writeNotice(tx, order, onChain);
+              return w.count;
+            });
+          } catch (err) {
+            this.log.warn(
+              `cancelOrder: the chain status of order ${id} was not written: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            throw new HttpException('cannot verify on-chain status, retry', HttpStatus.CONFLICT);
+          }
+        }
+        if (writtenCount === 0) {
           throw new ConflictException('cannot cancel order at this stage');
         }
         const updated = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
         if (updated) currentStatus = updated.status;
-        if (updated) {
-          try {
-            await this.notifications.notifyOrderStatus(order as any, onChain.status);
-          } catch (err) {
-            this.log.warn(
-              `cancelOrder: notify failed for order ${id}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
       }
     }
 
@@ -581,6 +584,7 @@ export class OrderService {
           disputeReason: prior.disputeReason,
           disputeNote: prior.disputeNote,
           disputeEvidenceUrl: prior.disputeEvidenceUrl,
+          onChainDisputedBy: null,
           ...(role === 'lp' ? { OR: [{ disputeBy: null }, { disputeBy: 'lp' }] } : {}),
         },
         data: {
@@ -591,7 +595,12 @@ export class OrderService {
         },
       });
       if (claimed.count === 0) return false;
-      if (prior.disputeBy && (prior.disputeBy !== role || prior.disputeAt)) {
+      const changed =
+        prior.disputeBy !== role ||
+        prior.disputeReason !== reason ||
+        prior.disputeNote !== sanitizedNote ||
+        prior.disputeEvidenceUrl !== (evidenceUrl ?? null);
+      if (prior.disputeBy && changed) {
         await recordAudit(tx as any, {
           actorAddress: callerAddress,
           action: 'order.disputeFilingReplaced',

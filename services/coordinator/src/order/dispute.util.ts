@@ -9,9 +9,20 @@ export function postSettleDeadlineMs(
   return order.settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000;
 }
 
+export function attributeDisputer(
+  by: string,
+  userAddress: string,
+  lpWallet: string | null,
+): 'user' | 'lp' | 'resolver' {
+  if (by === userAddress) return 'user';
+  if (lpWallet && by === lpWallet) return 'lp';
+  return 'resolver';
+}
+
 export function canDispute(
-  order: { status: string; settledAt: Date | null; postSettleDeadline?: bigint | null },
+  order: { status: string; settledAt: Date | null; postSettleDeadline?: bigint | null; onChainDisputedBy?: string | null },
 ): boolean {
+  if (order.onChainDisputedBy) return false;
   if (order.status === 'FIAT_PAID') return true;
   if (order.status === 'RELEASED' || order.status === 'REFUNDED') {
     const deadlineMs = postSettleDeadlineMs(order);
@@ -71,16 +82,27 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function isUnsignedFiling(order: { disputeBy?: string | null; status: string }): boolean {
-  return order.disputeBy != null && order.status !== 'DISPUTED';
+type FilingOrder = {
+  disputeBy?: string | null;
+  onChainDisputedBy?: string | null;
+  userAddress?: string;
+  lpWallet?: string | null;
+};
+
+function filingIsSigned(order: FilingOrder): boolean {
+  if (!order.disputeBy || !order.onChainDisputedBy) return false;
+  return attributeDisputer(order.onChainDisputedBy, order.userAddress ?? '', order.lpWallet ?? null) === order.disputeBy;
 }
 
-export function canSeeFiling(
-  order: { disputeBy?: string | null; status: string },
-  viewer: 'user' | 'lp' | 'admin' | undefined,
-): boolean {
+export function isUnsignedFiling(order: FilingOrder & { status?: string }): boolean {
+  return order.disputeBy != null && !filingIsSigned(order);
+}
+
+export function canSeeFiling(order: FilingOrder & { status?: string }, viewer: 'user' | 'lp' | 'admin' | undefined): boolean {
   if (!isUnsignedFiling(order)) return true;
-  return viewer === 'admin' || (viewer !== undefined && viewer === order.disputeBy);
+  if (viewer === undefined) return false;
+  if (viewer === order.disputeBy) return true;
+  return viewer === 'admin' && !order.onChainDisputedBy;
 }
 
 export function postSettleDisputeDeadline(
@@ -88,8 +110,10 @@ export function postSettleDisputeDeadline(
     status: string;
     settledAt: Date | null;
     postSettleDeadline?: bigint | null;
+    onChainDisputedBy?: string | null;
   },
 ): string | null {
+  if (order.onChainDisputedBy) return null;
   if (order.status !== 'RELEASED' && order.status !== 'REFUNDED') return null;
   const deadlineMs = postSettleDeadlineMs(order);
   if (deadlineMs === null) return null;
