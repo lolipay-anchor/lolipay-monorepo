@@ -1,5 +1,3 @@
-const ONE_MINUTE_MS = 60_000
-
 let offsetMs = 0
 
 export const deviceNow = () => Date.now()
@@ -25,5 +23,5 @@ export function noteServerTime(date: string | null, sentAt: number, receivedAt: 
   const next = slow
     ? Math.min(Math.max(offsetMs, parsed - receivedAt), parsed + 1000 - sentAt)
     : parsed + 500 - (sentAt + receivedAt) / 2
-  offsetMs = Math.abs(next) < ONE_MINUTE_MS ? 0 : next
+  offsetMs = next
 }
