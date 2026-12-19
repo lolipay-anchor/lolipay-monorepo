@@ -118,7 +118,7 @@ describe('providerDefaulted — who the bond can answer for', () => {
 describe('SlashAction', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('asks for the full trade value by default and sends exactly that', async () => {
+  it('sends exactly the amount typed, here the full trade value', async () => {
     vi.mocked(apiClient.getSlashTx).mockResolvedValue({
       xdr: 'XDR',
       networkPassphrase: 'NP',
@@ -133,7 +133,8 @@ describe('SlashAction', () => {
     )
 
     const input = screen.getByTestId('slash-amount') as HTMLInputElement
-    expect(input.value).toBe('1000000000')
+    expect(input.value).toBe('')
+    fireEvent.change(input, { target: { value: '1000000000' } })
 
     fireEvent.click(screen.getByTestId('slash-submit'))
     await waitFor(() => expect(apiClient.getSlashTx).toHaveBeenCalled())
@@ -188,6 +189,7 @@ describe('SlashAction', () => {
         <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={onSlashed} submitFn={vi.fn()} />
       </TestProviders>,
     )
+    fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '1000000000' } })
     fireEvent.click(screen.getByTestId('slash-submit'))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('resolve the dispute first')
@@ -206,6 +208,7 @@ describe('SlashAction', () => {
         />
       </TestProviders>,
     )
+    fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '1000000000' } })
     fireEvent.click(screen.getByTestId('slash-submit'))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('Submission failed')
@@ -216,7 +219,7 @@ describe('SlashAction', () => {
 describe('SlashAction — what has already been recovered', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('defaults the amount to what is left, not to the full trade value', async () => {
+  it('puts what is left in the field only when the button is pressed, not the full trade value', async () => {
     vi.mocked(apiClient.getSlashState).mockResolvedValue({
       trade_amount: '1000000000',
       recovered: '600000000',
@@ -229,9 +232,11 @@ describe('SlashAction — what has already been recovered', () => {
         <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
       </TestProviders>,
     )
-    await waitFor(() => {
-      expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('400000000')
-    })
+    await screen.findByTestId('slash-state')
+    await waitFor(() => expect((screen.getByTestId('slash-fill') as HTMLButtonElement).disabled).toBe(false))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('')
+    fireEvent.click(screen.getByTestId('slash-fill'))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('400000000')
   })
 
   it('tells the operator how much was already taken, so a repeat is visible', async () => {
@@ -268,14 +273,14 @@ describe('SlashAction — what has already been recovered', () => {
         />
       </TestProviders>,
     )
-    await waitFor(() =>
-      expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('1000000000'),
-    )
+    await waitFor(() => expect((screen.getByTestId('slash-fill') as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByTestId('slash-fill'))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('1000000000')
     fireEvent.click(screen.getByTestId('slash-submit'))
-    await waitFor(() =>
-      expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('0'),
-    )
+    await waitFor(() => expect(screen.getByTestId('slash-state').textContent).toContain('0.00 left'))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('')
     expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('slash-fill') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('falls back to the trade value when the running total cannot be read', async () => {

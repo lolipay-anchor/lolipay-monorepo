@@ -37,6 +37,8 @@ const submitBtn = () => screen.getByTestId('slash-submit') as HTMLButtonElement
 const type = (v: string) => fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: v } })
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)) })
 
+const SENT = 'Sent. The figures above can take a few seconds to catch up. Check the recovered figure before you send another.'
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(api.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'N' })
@@ -84,14 +86,43 @@ it('keeps a typed amount when an attempt is refused', async () => {
   expect(amt()).toBe('10000000')
 })
 
-it('prefills the new remainder again after a successful submission', async () => {
-  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('10000000'))
+it('leaves the field empty after a successful submission, even when the reload still answers nothing recovered', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
   render(wrap(B))
   await settle()
   type('10000000')
   fireEvent.click(submitBtn())
   await settle()
+  expect(amt()).toBe('')
+  expect(submitBtn().disabled).toBe(true)
+  expect(screen.getByTestId('slash-sent').textContent).toBe(SENT)
+})
+
+it('starts with an empty field and Recover disabled', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  render(wrap(B))
+  await settle()
+  expect(amt()).toBe('')
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it('puts the full remainder in the field only when the button is pressed', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('10000000'))
+  render(wrap(B))
+  await settle()
+  expect(amt()).toBe('')
+  fireEvent.click(screen.getByTestId('slash-fill'))
   expect(amt()).toBe('40000000')
+  expect(submitBtn().disabled).toBe(false)
+})
+
+it('keeps Recover enabled when the typed amount is exactly what remains', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('10000000'))
+  render(wrap(B))
+  await settle()
+  type('40000000')
+  expect(submitBtn().disabled).toBe(false)
+  expect(screen.queryByTestId('slash-over')).toBeNull()
 })
 
 it('warns and blocks Recover when the typed amount exceeds what remains after a reload', async () => {

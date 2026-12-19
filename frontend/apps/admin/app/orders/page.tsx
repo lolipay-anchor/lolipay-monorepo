@@ -760,7 +760,8 @@ export function SlashAction({
 }) {
   const wallet = useWallet()
   const full = order.usdc_amount
-  const [amount, setAmount] = React.useState(full)
+  const [amount, setAmount] = React.useState('')
+  const [sent, setSent] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [state, setState] = React.useState<{
@@ -771,7 +772,6 @@ export function SlashAction({
   } | null>(null)
   const [unreadable, setUnreadable] = React.useState(false)
   const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000))
-  const typed = React.useRef(false)
 
   React.useEffect(() => {
     const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000)
@@ -787,7 +787,6 @@ export function SlashAction({
         deadline: st.slash_deadline,
         established: st.liability_established,
       })
-      if (!typed.current) setAmount(st.remaining)
       setUnreadable(st.liability_established === null)
     } catch {
       setState(null)
@@ -806,7 +805,8 @@ export function SlashAction({
       const { xdr, networkPassphrase } = await getSlashTx(client, order.id, amount)
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       await submitFn(signedXdr, networkPassphrase)
-      typed.current = false
+      setAmount('')
+      setSent(true)
       await load()
       onSlashed()
     } catch (err) {
@@ -842,7 +842,7 @@ export function SlashAction({
           inputMode="numeric"
           value={amount}
           onChange={(e) => {
-            typed.current = true
+            setSent(false)
             setAmount(e.target.value.replace(/[^0-9]/g, ''))
           }}
           disabled={busy}
@@ -850,6 +850,20 @@ export function SlashAction({
           data-testid="slash-amount"
           className="flex-1 rounded bg-lp-surface border border-lp-line px-2 py-1 text-xs text-lp-text"
         />
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !state || state.remaining === '0'}
+          onClick={() => {
+            if (state) {
+              setSent(false)
+              setAmount(state.remaining)
+            }
+          }}
+          data-testid="slash-fill"
+        >
+          Use all that is left
+        </Button>
         <Button
           size="sm"
           loading={busy}
@@ -861,6 +875,11 @@ export function SlashAction({
           Recover
         </Button>
       </div>
+      {sent && (
+        <p className="text-xs text-lp-muted" role="status" data-testid="slash-sent">
+          Sent. The figures above can take a few seconds to catch up. Check the recovered figure before you send another.
+        </p>
+      )}
       {overRemaining && state && (
         <p className="text-xs font-semibold text-lp-danger" role="alert" data-testid="slash-over">
           {state.remaining === '0'
