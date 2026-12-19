@@ -9,13 +9,17 @@ import {
 } from '@nestjs/common';
 import { signingCutoffSecs } from '../config/contract-limits';
 import { PrismaService } from '../prisma/prisma.service';
-import { StellarReadService } from '../stellar/stellar-read.service';
+import { RecoveredFigureMovedError, StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ConfigCache } from '../config/config-cache';
 import { OrderStatusService } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute } from './dispute.util';
+import { assertResolverMayRead } from '../auth/resolver-scope';
+
+export const RECOVERED_FIGURE_MOVED_SENTENCE =
+  'The recovered figure on the chain differs from the one on this page, so nothing was sent this time. Check the figure below again. Any amount you type now is paid on top of what was already recovered.';
 
 const CLOCK_SKEW_MARGIN_SECS = 900n;
 const ESCROW_INVALID_STATE_RE = /Error\(Contract,\s*#9\)/i;
@@ -231,6 +235,16 @@ export class OrderTxService {
         'cannot read who may settle this dispute right now — refusing rather than sending you to sign something that will be rejected',
       );
     }
+    if (this.cfg.resolverAddress) {
+      if (callerAddress !== signers.resolver) {
+        const only =
+          contract === 'escrow'
+            ? `the escrow lets only its resolver ${signers.resolver} settle this dispute`
+            : `the staking contract lets only its resolver ${signers.resolver} slash a provider`;
+        throw new ForbiddenException(`${only}; ${callerAddress} is not it`);
+      }
+      return;
+    }
     if (callerAddress !== signers.resolver && callerAddress !== signers.admin) {
       const rule =
         contract === 'escrow'
@@ -251,11 +265,11 @@ export class OrderTxService {
     });
     if (!order) throw new NotFoundException('order not found');
 
+    await this.assertDisputeSigner(this.status.contractIdFor(order), callerAddress, 'escrow');
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
     if (currentOrder.status !== 'DISPUTED') {
       throw new ConflictException('order is not in DISPUTED status');
     }
-    await this.assertDisputeSigner(this.status.contractIdFor(currentOrder), callerAddress, 'escrow');
     try {
       return await this.stellar.buildResolveTx(
         this.status.contractIdFor(currentOrder),
@@ -272,12 +286,18 @@ export class OrderTxService {
     orderId: string,
     callerAddress: string,
     amount: bigint,
+    role: string,
+    expectedRecovered: bigint,
   ): Promise<{ xdr: string; networkPassphrase: string }> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: { lp: true },
     });
     if (!order) throw new NotFoundException('order not found');
+    if (role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, this.status.contractIdFor(order), callerAddress);
+    }
+    await this.assertDisputeSigner(this.cfg.stakingContractId, callerAddress, 'staking contract');
     const lp = requireLp(order);
 
     if (amount <= 0n) {
@@ -300,8 +320,6 @@ export class OrderTxService {
         'a slash is restitution after settlement — this order has not settled, and while it has not, releasing or refunding the escrow is the remedy',
       );
     }
-
-    await this.assertDisputeSigner(this.cfg.stakingContractId, callerAddress, 'staking contract');
 
     let chain;
     try {
@@ -341,6 +359,9 @@ export class OrderTxService {
     }
 
     const { recovered, remaining } = await this.slashState(current);
+    if (recovered !== expectedRecovered) {
+      throw new ConflictException(RECOVERED_FIGURE_MOVED_SENTENCE);
+    }
     if (remaining <= 0n) {
       throw new ConflictException(
         'this trade has already been recovered in full — nothing is left to take',
@@ -358,8 +379,12 @@ export class OrderTxService {
         lp.stellarAddress,
         current.tradeId,
         amount,
+        expectedRecovered,
       );
     } catch (err) {
+      if (err instanceof RecoveredFigureMovedError) {
+        throw new ConflictException(RECOVERED_FIGURE_MOVED_SENTENCE);
+      }
       const raw = err instanceof Error ? err.message : String(err);
       const contractProblem = describeStakingError(err);
       if (contractProblem) {
@@ -373,11 +398,19 @@ export class OrderTxService {
     }
   }
 
+  stakingContractId(): string {
+    return this.cfg.stakingContractId;
+  }
+
   async orderForSlashState(
     orderId: string,
+    caller?: { role: string; address: string },
   ): Promise<{ tradeId: string; usdcAmount: bigint; contractId: string | null }> {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('order not found');
+    if (caller?.role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, this.status.contractIdFor(order), caller.address);
+    }
     return {
       tradeId: order.tradeId,
       usdcAmount: order.usdcAmount,

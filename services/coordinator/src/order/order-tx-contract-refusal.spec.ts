@@ -190,7 +190,7 @@ describe('OrderTxService — a contract refusal is a warn carrying the order id,
     });
     const svc = orderTxFor(makePrisma(order), stellar, CFG);
 
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'))).rejects.toThrow('resolver');
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toThrow('resolver');
 
     expect(errSpy).not.toHaveBeenCalled();
     const lines = warnLinesNaming(warnSpy, 'buildSlashTx');

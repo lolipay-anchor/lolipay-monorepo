@@ -19,6 +19,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
     register: jest.fn().mockResolvedValue({ id: VALID_UUID_V4, status: 'APPROVED' }),
     list: jest.fn().mockResolvedValue([]),
     listOrders: jest.fn().mockResolvedValue([]),
+    currentEscrowId: jest.fn().mockReturnValue('CCURRENT'),
     config: jest.fn().mockResolvedValue({ id: 1 }),
     updateConfigTransactional: jest.fn(),
     listMarkets: jest.fn().mockResolvedValue([]),
@@ -646,7 +647,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
       .get(`/admin/orders/${VALID_UUID_V4}/risk`)
       .expect(200);
 
-    expect(mockAdminService.getOrderRisk).toHaveBeenCalledWith(VALID_UUID_V4);
+    expect(mockAdminService.getOrderRisk).toHaveBeenCalledWith(VALID_UUID_V4, { address: 'GADMIN', role: 'admin' });
     expect(res.body).toEqual({
       wallet_age_days: 42,
       user_dispute_velocity_30d: 1,
