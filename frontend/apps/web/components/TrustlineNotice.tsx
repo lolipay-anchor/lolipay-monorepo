@@ -2,13 +2,11 @@
 
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { rpc, TransactionBuilder } from '@stellar/stellar-sdk'
 import { useWallet } from '@lolipay/wallet'
 import { checkUsdcTrustline, buildChangeTrustXdr, networkPassphrase } from '@/lib/trustline'
 import { USDC_CODE } from '@/lib/usdcAsset'
 import { useToast } from '@/components/Toast'
-
-const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org'
+import { defaultSubmit } from '@/hooks/useSignOrderTx'
 
 export function TrustlineNotice() {
   const wallet = useWallet()
@@ -45,11 +43,7 @@ export function TrustlineNotice() {
     try {
       const xdr = await buildChangeTrustXdr(address)
       const signed = await wallet.signTransaction(xdr, networkPassphrase)
-      const server = new rpc.Server(RPC_URL)
-      const tx = TransactionBuilder.fromXDR(signed, networkPassphrase)
-      const res = await server.sendTransaction(tx)
-      if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
-      await new Promise((r) => setTimeout(r, 4000))
+      await defaultSubmit(signed, networkPassphrase)
       await qc.invalidateQueries({ queryKey: ['trustline', address] })
       toast(`${USDC_CODE} enabled — you can now receive USDC`, 'success')
     } catch (e) {

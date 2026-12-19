@@ -69,4 +69,27 @@ describe('DisputeForm: the chain decides, not the network taking the transaction
     expect(screen.getByTestId('dispute-submit')).toBeDisabled()
     expect(mockPostDispute).toHaveBeenCalledTimes(1)
   })
+
+  it('closing and opening the form again clears the still-confirming state and the typed text', async () => {
+    rpcState.poll.mockRejectedValue(new Error('network down'))
+    const onSubmitted = vi.fn()
+    const view = render(
+      <TestProviders>
+        <DisputeForm orderId="ord-d1" flow="WITHDRAW" open onClose={vi.fn()} onSubmitted={onSubmitted} />
+      </TestProviders>,
+    )
+    fireEvent.click(screen.getByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+    fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: NOTE } })
+    fireEvent.click(screen.getByTestId('dispute-submit'))
+    await screen.findByTestId('dispute-unconfirmed')
+    const again = (open: boolean) => (
+      <TestProviders>
+        <DisputeForm orderId="ord-d1" flow="WITHDRAW" open={open} onClose={vi.fn()} onSubmitted={onSubmitted} />
+      </TestProviders>
+    )
+    view.rerender(again(false))
+    view.rerender(again(true))
+    expect(screen.queryByTestId('dispute-unconfirmed')).toBeNull()
+    expect(screen.getByTestId('dispute-note')).toHaveValue('')
+  })
 })
