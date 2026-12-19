@@ -1,7 +1,7 @@
 import vm from 'node:vm';
 import { renderSignScript } from './sign-script';
 
-const KIND_LIST: Array<'fund' | 'release'> = ['fund', 'release'];
+const KINDS: Array<'fund' | 'release'> = ['fund', 'release'];
 const RPC = 'https://rpc.example.test';
 
 type Reply = { status?: string; error?: any; reject?: boolean };
@@ -48,7 +48,7 @@ function run(
   };
   const go = {
     disabled: false,
-    focus: () => { focused.push('go'); },
+    focus: () => { if (go.disabled) return; focused.push('go'); },
     getAttribute: (n: string) => (n === 'data-account' && !wallet.noAccountAttr ? ACCOUNT : null),
     addEventListener: (_: string, fn: any) => { clicked = fn; },
   };
@@ -152,7 +152,7 @@ function run(
       fn({ source: sandbox.window, data: { source: 'FREIGHTER_EXTERNAL_MSG_RESPONSE', messagedId: pendingSubmit.messageId, signedTransaction: 'LATE', signerAddress: ACCOUNT } });
     }
   };
-  return { said, sent, attrs, deliverSignature, wallet, focused, deliverConnection, fetched: () => fetches, click: () => clicked(), reloads: () => reloads, go, polls: () => polls };
+  return { said, sent, attrs, deliverSignature, focused, deliverConnection, fetched: () => fetches, click: () => clicked(), reloads: () => reloads, go, polls: () => polls };
 }
 
 const settle = async (h: ReturnType<typeof run>) => {
@@ -245,7 +245,7 @@ describe('running the signing script, rather than reading it', () => {
     expect(h.go.disabled).toBe(true);
   });
 
-  it.each(KIND_LIST)('keeps the %s button off, and says it is checking, until the wallet answers', async (kind) => {
+  it.each(KINDS)('keeps the %s button off, and says it is checking, until the wallet answers', async (kind) => {
     const h = run([{ status: 'SUCCESS' }], kind, true, { hold: true });
     for (let i = 0; i < 50; i += 1) await Promise.resolve();
     expect(h.go.disabled).toBe(true);
@@ -292,7 +292,6 @@ describe('running the signing script, rather than reading it', () => {
   });
 });
 
-const KINDS: Array<'fund' | 'release'> = ['fund', 'release'];
 const TEST_NET = 'Test Net';
 const MAIN = 'Public Global Stellar Network ; September 2015';
 

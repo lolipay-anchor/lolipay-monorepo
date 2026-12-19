@@ -337,7 +337,7 @@ export class Sep24Service {
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && ['FUNDED', 'FIAT_PAID', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
+      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && !(row.order as any)?.settledAt && ['FUNDED', 'FIAT_PAID', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
@@ -416,7 +416,7 @@ export class Sep24Service {
       return page(
         funding ? 'Sign to lock your USDC' : 'Confirm your rupiah arrived',
         [
-          '<div id="out" role="status" aria-live="polite"><p>Checking for Varial in this browser. The button turns on when it answers.</p></div>',
+          '<div id="out" role="status"><p>Checking for Varial in this browser. The button turns on when it answers.</p></div>',
           `<p>Sign with the Varial browser extension, formerly called Freighter, using the account <code>${escapeHtml(shortAccount(signer))}</code>.</p>`,
           ...(funding
             ? [

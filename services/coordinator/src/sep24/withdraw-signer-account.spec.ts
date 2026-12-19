@@ -17,7 +17,7 @@ const G = Keypair.random().publicKey();
 const M = new MuxedAccount(new Account(G, '0'), '42').accountId();
 const SHORT = `${G.slice(0, 5)}…${G.slice(-5)}`;
 
-function render(flow: 'TOP_UP' | 'WITHDRAW', orderStatus: string | null, stellarAccount: string, refused = false) {
+function render(flow: 'TOP_UP' | 'WITHDRAW', orderStatus: string | null, stellarAccount: string, refused = false, settledAt: Date | null = null) {
   const order = orderStatus && {
     id: 'order-1',
     status: orderStatus,
@@ -33,6 +33,7 @@ function render(flow: 'TOP_UP' | 'WITHDRAW', orderStatus: string | null, stellar
     ref: 'LP-42',
     userPaymentDetails: 'BCA 1234567890',
     rail: 'BANK',
+    settledAt,
   };
   const row = { id: 'tx-1', orderId: order ? 'order-1' : null, stellarAccount, personId: 'person-1', flow, order };
   const accepted: any = refused
@@ -57,7 +58,7 @@ function render(flow: 'TOP_UP' | 'WITHDRAW', orderStatus: string | null, stellar
 const SIGN_LINE = `<p>Sign with the Varial browser extension, formerly called Freighter, using the account <code>${SHORT}</code>.</p>`;
 const AMOUNT_NOTICE =
   '<p>You will sign in the Varial browser extension, formerly called Freighter, with the account above. This page signs only with Varial for now, so add that account to Varial in this browser before you continue.</p><p>Your first signature locks your USDC in escrow. Your second signature releases your USDC to the provider and cannot be undone. Give it only after you have seen the rupiah in your own bank account, even if this page says the provider has sent it.</p>';
-const OUT = '<div id="out" role="status" aria-live="polite"><p>Checking for Varial in this browser. The button turns on when it answers.</p></div>';
+const OUT = '<div id="out" role="status"><p>Checking for Varial in this browser. The button turns on when it answers.</p></div>';
 
 describe('the withdrawal pages name the one account the wallet must sign with', () => {
   it('shows the lock screen the account in short form and hands the script the plain G account', async () => {
@@ -129,6 +130,12 @@ describe.each([['FUNDED', true], ['FIAT_PAID', true], ['DISPUTED', true], ['MATC
     });
   },
 );
+
+it('does not say the USDC is in escrow once the order has settled, even when it is disputed afterwards', async () => {
+  const html = await render('WITHDRAW', 'DISPUTED', G, true, new Date('2026-12-01T00:00:00Z'));
+  expect(html).toContain('Verification refused');
+  expect(html).not.toContain('did not move the USDC you locked');
+});
 
 it('does not add the escrow sentence to a refused deposit', async () => {
   const html = await render('TOP_UP', 'FUNDED', G, true);
