@@ -465,17 +465,22 @@ export function OrderStatus({ id, submitFn }: Props) {
               <p className="text-center text-[13px] text-lp-muted">
                 Lock your USDC in escrow to start the sale.
               </p>
-              {lockTx.error && (
+              {lockTx.error && lockTx.isUnconfirmed && (
+                <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="lock-unconfirmed">
+                  {lockTx.error.message}
+                </p>
+              )}
+              {lockTx.error && !lockTx.isUnconfirmed && (
                 <p className="text-center text-sm text-lp-danger" role="alert">
                   {lockTx.error.message}
                 </p>
               )}
               <button
                 type="button"
-                disabled={lockTx.isPending}
+                disabled={lockTx.isPending || lockTx.isUnconfirmed}
                 data-testid="lock-usdc"
                 onClick={() => {
-                  lockTx.submit(order.id).then(invalidate).catch(() => {})
+                  lockTx.submit(order.id).catch(() => {}).finally(invalidate)
                 }}
                 className="w-full rounded-lp-cta bg-lp-accent py-4 font-geist text-[15px] font-semibold text-white shadow-lp-cta transition disabled:cursor-not-allowed disabled:opacity-60"
               >
@@ -525,7 +530,12 @@ export function OrderStatus({ id, submitFn }: Props) {
             <p className="text-[13px] text-lp-ink">
               {`Release only after ${formatIDR(fiatAmount)} has actually arrived in your bank.`}
             </p>
-            {releaseTx.error && (
+            {releaseTx.error && releaseTx.isUnconfirmed && (
+              <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="release-unconfirmed">
+                {releaseTx.error.message}
+              </p>
+            )}
+            {releaseTx.error && !releaseTx.isUnconfirmed && (
               <p className="text-center text-sm text-lp-danger" role="alert">
                 {releaseTx.error.message}
               </p>
@@ -534,8 +544,8 @@ export function OrderStatus({ id, submitFn }: Props) {
             <div data-testid="confirm-release">
               <HoldToRelease
                 label={releaseTx.isPending ? 'Releasing…' : 'Hold to release USDC'}
-                onComplete={() => releaseTx.submit(order.id).then(invalidate).catch(() => {})}
-                disabled={releaseTx.isPending || releaseTx.isSuccess}
+                onComplete={() => releaseTx.submit(order.id).catch(() => {}).finally(invalidate)}
+                disabled={releaseTx.isPending || releaseTx.isSuccess || releaseTx.isUnconfirmed}
               />
             </div>
             <button

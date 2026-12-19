@@ -42,7 +42,7 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
   const [file, setFile] = React.useState<File | null>(null)
   const [fileError, setFileError] = React.useState<string | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
-  const { submit, isPending, error, reset } = useDisputeSubmit(submitFn)
+  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn)
 
   React.useEffect(() => {
     if (open) {
@@ -56,7 +56,7 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
 
   const reasons = reasonsFor(flow)
   const trimmedNote = note.trim()
-  const canSubmit = !!reason && trimmedNote.length > 0 && !isPending
+  const canSubmit = !!reason && trimmedNote.length > 0 && !isPending && !isUnconfirmed
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null
@@ -170,7 +170,12 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
         </p>
       )}
 
-      {error && (
+      {error && isUnconfirmed && (
+        <p className="mb-3 text-sm text-lp-ink-soft" role="status" data-testid="dispute-unconfirmed">
+          {error.message}
+        </p>
+      )}
+      {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
           {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : error.message}
         </p>

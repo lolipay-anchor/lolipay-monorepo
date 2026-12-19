@@ -17,7 +17,7 @@ interface Props {
 
 export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Props) {
   const [checked, setChecked] = React.useState(false)
-  const { submit, isPending, error, reset } = useMarkPaid(submitFn)
+  const { submit, isPending, error, isUnconfirmed, reset } = useMarkPaid(submitFn)
 
   React.useEffect(() => {
     if (open) {
@@ -80,7 +80,12 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
       </label>
 
       {}
-      {error && (
+      {error && isUnconfirmed && (
+        <p className="mb-3 text-sm text-lp-ink-soft" role="status" data-testid="mark-paid-unconfirmed">
+          {error.message}
+        </p>
+      )}
+      {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
           {error.message}
         </p>
@@ -90,7 +95,7 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
       <div className="space-y-2">
         <button
           type="button"
-          disabled={!checked || isPending}
+          disabled={!checked || isPending || isUnconfirmed}
           onClick={handleConfirm}
           className="w-full rounded-lp-cta bg-lp-ink py-3.5 font-geist text-[15px] font-semibold text-lp-paper transition disabled:cursor-not-allowed disabled:opacity-50"
         >

@@ -6,7 +6,7 @@ import { ApiError, postDispute, uploadDisputeEvidence } from '@lolipay/api-clien
 import type { DisputeReason } from '@lolipay/api-client'
 import { useWallet } from '@lolipay/wallet'
 import { client } from '@/lib/client'
-import { defaultSubmit, type SubmitFn } from '@/hooks/useSignOrderTx'
+import { defaultSubmit, OutcomeUnknown, type SubmitFn } from '@/hooks/useSignOrderTx'
 
 export type { SubmitFn }
 
@@ -59,6 +59,7 @@ export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
     submit: mutateAsync,
     isPending,
     error: error as Error | null,
+    isUnconfirmed: error instanceof OutcomeUnknown,
     reset,
   }
 }
