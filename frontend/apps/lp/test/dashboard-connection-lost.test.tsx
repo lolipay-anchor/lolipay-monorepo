@@ -127,4 +127,13 @@ describe('the dashboard stops saying "accepting orders" when it can no longer he
     await step(31_000)
     expect(state()).toBe('Online — accepting orders')
   })
+
+  it('a tab that comes back with an old, non-failed status shows "status not confirmed" only until the one refetch lands', async () => {
+    routes(healthy)
+    queryClient.setQueryData(['lpMe'], healthy(), { updatedAt: Date.now() - 300_000 })
+    mountDashboard()
+    expect(state()).toBe('Online — status not confirmed')
+    await step(0)
+    expect(state()).toBe('Online — accepting orders')
+  })
 })
