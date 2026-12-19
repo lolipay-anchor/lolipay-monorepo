@@ -150,8 +150,9 @@ describe('the popup reads the screening fields and the session-freshness fields 
       .filter((l) => /\b(screenedAt|deliveredAt|verifiedAt|popupMayOfferVendor|awaitingProvider|staleAcceptance|stillInFlight|needsNewSession|providerRef|updatedAt)\b/.test(l));
     expect(lines).toEqual([
       "import { acceptedForFunds, popupMayOfferVendor } from '../kyc/screening-requirement';",
-      "import { Sep12Service, needsNewSession } from '../kyc/sep12.service';",
+      "import { IDENTITY_TRY_AGAIN_SENTENCE, Sep12Service, needsNewSession } from '../kyc/sep12.service';",
       'const restarted = needsNewSession(kyc, this.cfg.kycRequireAml)',
+      ": kyc?.status === 'NEEDS_INFO' && kyc.deliveredAt !== null",
       'if (vendor && popupMayOfferVendor(kyc)) {',
       '| { status: KycStatus; providerRef: string | null; updatedAt: Date | null; screenedAt: Date | null; deliveredAt: Date | null; verifiedAt: Date | null }',
       "kycStatus: screened ? 'ACCEPTED' : needsNewSession(kyc, this.cfg.kycRequireAml) ? 'NEEDS_INFO' : (kyc?.status ?? null),",
