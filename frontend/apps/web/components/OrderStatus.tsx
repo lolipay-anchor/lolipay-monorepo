@@ -68,14 +68,23 @@ function caseId(orderId: string): string {
   return '#' + orderId.slice(-6).toUpperCase()
 }
 
-function useElapsed(deadlineMs: number | null): boolean {
+function isPast(ms: number | null): boolean {
+  return ms !== null && ms <= Date.now()
+}
+
+export function useElapsed(deadlineMs: number | null): boolean {
   const [elapsed, setElapsed] = React.useState(false)
   React.useEffect(() => {
     setElapsed(false)
     if (deadlineMs == null) return
-    const msLeft = deadlineMs - Date.now()
-    if (msLeft <= 0) return
-    const timer = setTimeout(() => setElapsed(true), msLeft)
+    if (!(deadlineMs - Date.now() > 0)) return
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const msLeft = deadlineMs - Date.now()
+      if (msLeft <= 0) setElapsed(true)
+      else timer = setTimeout(tick, Math.min(msLeft, 2 ** 31 - 1))
+    }
+    tick()
     return () => clearTimeout(timer)
   }, [deadlineMs])
   return elapsed
@@ -150,7 +159,9 @@ export function OrderStatus({ id, submitFn }: Props) {
     queryFn: () => getOrder(client, id),
     refetchInterval: (q) => {
       const status = q.state?.data?.status
-      if (!status || isTerminal(status)) return false
+      if (!status) return false
+      if (status === 'DISPUTED') return 30_000
+      if (isTerminal(status)) return false
       return 5000
     },
   })
@@ -163,7 +174,8 @@ export function OrderStatus({ id, submitFn }: Props) {
   useElapsed(cd && !cd.expired ? cd.deadline * 1000 : null)
   useElapsed(order?.post_settle_dispute_until ? Date.parse(order.post_settle_dispute_until) : null)
 
-  const oldAtMs = order && !isTerminal(order.status) ? dataUpdatedAt + 20_000 : null
+  const oldAfterMs = order?.status === 'DISPUTED' ? 90_000 : order && !isTerminal(order.status) ? 20_000 : null
+  const oldAtMs = oldAfterMs === null ? null : dataUpdatedAt + oldAfterMs
   const wentOld = useElapsed(oldAtMs)
 
   if (isLoading) {
@@ -201,15 +213,15 @@ export function OrderStatus({ id, submitFn }: Props) {
     (order.flow === 'TOP_UP' && order.status === 'REFUNDED' && order.resolution === 'released') ||
     (order.flow === 'WITHDRAW' && order.status === 'RELEASED' && order.resolution === 'refunded')
   const canPostSettleDispute =
-    postSettleDeadlineMs != null && postSettleDeadlineMs > Date.now() && !decidedForUser
+    postSettleDeadlineMs != null && !isPast(postSettleDeadlineMs) && !decidedForUser
 
-  const paymentWindowClosed = pastDeadline || (payDeadlineMs !== null && payDeadlineMs <= Date.now())
+  const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
   const cannotRefresh =
-    !!error || fetchStatus === 'paused' || wentOld || (oldAtMs !== null && oldAtMs <= Date.now())
+    !!error || fetchStatus === 'paused' || wentOld || isPast(oldAtMs)
   const closedStale = cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed
   const dangerousStale =
     cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
-  const refundWindowOpen = refundElapsed || (refundOpensAtMs !== null && refundOpensAtMs <= Date.now())
+  const refundWindowOpen = refundElapsed || isPast(refundOpensAtMs)
 
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
@@ -267,15 +279,17 @@ export function OrderStatus({ id, submitFn }: Props) {
         )}
 
         {}
-        <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
-          <Stepper
-            steps={steps.map((s, i) => ({
-              label: s.label,
-              state: s.state,
-              at: i === 0 ? new Date(order.created_at).toLocaleString('id-ID') : undefined,
-            }))}
-          />
-        </div>
+        {!(!lpPaysFiat && order.status === 'FUNDED' && (paymentWindowClosed || cannotRefresh)) && (
+          <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
+            <Stepper
+              steps={steps.map((s, i) => ({
+                label: s.label,
+                state: s.state,
+                at: i === 0 ? new Date(order.created_at).toLocaleString('id-ID') : undefined,
+              }))}
+            />
+          </div>
+        )}
 
         {}
         {}

@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { eventAt } from '../indexer/indexer-test-kit';
 import { INestApplication } from '@nestjs/common';
 import { Keypair, nativeToScVal } from '@stellar/stellar-sdk';
 import { randomBytes } from 'crypto';
@@ -103,10 +104,7 @@ describe('every path that settles an order records the direction it settled in (
   }
 
   const event = (name: string, tradeId: string, value: any) => ({
-    id: `inv-${name}-${tradeId.slice(0, 12)}`,
-    ledger: 4_600_000,
-    transactionIndex: 1,
-    operationIndex: 0,
+    ...eventAt(parseInt(tradeId.slice(0, 7), 16) + 10, 1, ['released', 'refunded', 'disputed'].includes(name) ? 0 : 1),
     ledgerClosedAt: new Date().toISOString(),
     topic: [nativeToScVal(name, { type: 'symbol' }), nativeToScVal(Buffer.from(tradeId, 'hex'))],
     value,

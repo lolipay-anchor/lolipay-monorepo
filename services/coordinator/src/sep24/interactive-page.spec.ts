@@ -94,6 +94,50 @@ describe('which screen a withdrawing user sees, which is never the depositor one
     expect(w('FUNDED')).toBe('waiting_on_fiat');
   });
 
+  it.each([
+    [null, true],
+    ['NEEDS_INFO', true],
+    ['REJECTED', false],
+    ['ACCEPTED', false],
+  ])('asks for the release signature at FIAT_PAID whatever the identity stands at (%s, screened %s)', (kycStatus: any, screened) => {
+    expect(
+      interactiveScreen({ kycStatus, screened: screened as boolean, orderStatus: 'FIAT_PAID', flow: 'WITHDRAW' }),
+    ).toBe('sign_release');
+  });
+
+  it.each(['RELEASED', 'REFUNDED', 'EXPIRED', 'CANCELLED'])('shows how a withdrawal ended at %s whatever the identity stands at', (orderStatus: any) => {
+    for (const [kycStatus, screened] of [[null, false], ['NEEDS_INFO', false], ['REJECTED', false], ['ACCEPTED', false], ['ACCEPTED', true]] as const) {
+      expect(interactiveScreen({ kycStatus: kycStatus as any, screened, orderStatus, flow: 'WITHDRAW' })).toBe('settled');
+    }
+  });
+
+  it('shows a disputed withdrawal as a verified person sees it, except to a refused one, who keeps the refusal page', () => {
+    const at = (kycStatus: any, screened: boolean) =>
+      interactiveScreen({ kycStatus, screened, orderStatus: 'DISPUTED', flow: 'WITHDRAW' });
+    expect(at(null, false)).toBe('settled');
+    expect(at('NEEDS_INFO', false)).toBe('settled');
+    expect(at('ACCEPTED', false)).toBe('settled');
+    expect(at('ACCEPTED', true)).toBe('settled');
+    expect(at('REJECTED', false)).toBe('refused');
+  });
+
+  it('leaves a deposit that has ended exactly as it was', () => {
+    const d = (kycStatus: any, orderStatus: any) =>
+      interactiveScreen({ kycStatus, screened: false, orderStatus, flow: 'TOP_UP' });
+    expect(d('REJECTED', 'RELEASED')).toBe('refused');
+    expect(d(null, 'RELEASED')).toBe('identity');
+    expect(d(null, 'REFUNDED')).toBe('identity');
+    expect(d('REJECTED', 'DISPUTED')).toBe('refused');
+    expect(d('REJECTED', 'EXPIRED')).toBe('refused');
+    expect(d(null, 'CANCELLED')).toBe('identity');
+  });
+
+  it('still refuses a refused identity before any other status, and a deposit at FIAT_PAID is not a release', () => {
+    expect(interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: 'FUNDED', flow: 'WITHDRAW' })).toBe('refused');
+    expect(interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: 'FIAT_PAID', flow: 'TOP_UP' })).toBe('refused');
+    expect(interactiveScreen({ kycStatus: null, screened: false, orderStatus: 'FIAT_PAID', flow: 'TOP_UP' })).toBe('identity');
+  });
+
   it('asks for the release signature at FIAT_PAID, the one status the escrow accepts it at', () => {
     expect(w('FIAT_PAID')).toBe('sign_release');
   });

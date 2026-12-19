@@ -44,6 +44,8 @@ import { ConfigCache } from '../config/config-cache';
 import {
   OrderStatusService,
   isAhead,
+  chainWriteWhere,
+  disputeTimeFrom,
   REFRESH_FROM_CHAIN_STATUSES,
 } from './order-status.service';
 import { OrderTxService } from './order-tx.service';
@@ -356,7 +358,7 @@ export class OrderService {
     const userIsSigner = flow !== 'TOP_UP';
 
     return {
-      order: serializeOrderBase(order),
+      order: serializeOrderBase(order, undefined, 'user'),
       create_trade_params: userIsSigner ? createTradeParams : undefined,
     };
   }
@@ -397,7 +399,7 @@ export class OrderService {
       (await this.identityVerified(currentOrder.personId, this.prisma));
 
     const config = await this.getConfig();
-    const serialized = serializeOrderBase(currentOrder, config);
+    const serialized = serializeOrderBase(currentOrder, config, isUser ? 'user' : 'lp');
     if (shouldReveal) {
       serialized.payment_instructions = getPaymentInstructions(currentOrder);
       serialized.payment_institution = getPaymentInstitution(currentOrder);
@@ -425,7 +427,7 @@ export class OrderService {
     });
     const config = await this.getConfig();
 
-    return orders.map((o) => serializeOrderBase(o, config));
+    return orders.map((o) => serializeOrderBase(o, config, 'user'));
   }
 
   async cancelOrder(id: string, callerAddress: string) {
@@ -451,17 +453,23 @@ export class OrderService {
         );
       }
       if (onChain && (await this.status.tradeBindsToOrder(onChain, order)) && isAhead(onChain.status, order.status)) {
-        const written = await this.prisma.order.updateMany({
-          where: { id, status: order.status },
-          data: {
-            status: onChain.status as any,
-            ...(onChain.status === 'DISPUTED' && !order.disputeAt ? { disputeAt: new Date() } : {}),
-            ...settlementFieldsFrom(onChain),
-          },
-        });
+        const where = chainWriteWhere(id, order.status, onChain);
+        const written = where
+          ? await this.prisma.order.updateMany({
+              where,
+              data: {
+                status: onChain.status as any,
+                ...disputeTimeFrom(onChain),
+                ...settlementFieldsFrom(onChain),
+              },
+            })
+          : { count: 0 };
+        if (written.count === 0) {
+          throw new ConflictException('cannot cancel order at this stage');
+        }
         const updated = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
         if (updated) currentStatus = updated.status;
-        if (written.count > 0 && updated) {
+        if (updated) {
           try {
             await this.notifications.notifyOrderStatus(order as any, onChain.status);
           } catch (err) {
@@ -493,7 +501,7 @@ export class OrderService {
         `cancelOrder: notify failed for order ${id}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    return serializeOrderBase(updated!);
+    return serializeOrderBase(updated!, undefined, isUser ? 'user' : 'lp');
   }
 
   async postDispute(
@@ -523,7 +531,7 @@ export class OrderService {
 
     if (role === 'lp' && currentOrder.disputeBy === 'user') {
       throw new ConflictException(
-        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on the Assignments page of the provider app.',
+        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on this order in the provider app.',
       );
     }
 
@@ -601,7 +609,7 @@ export class OrderService {
 
     const updated = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
 
-    return { order: serializeOrderBase(updated, config), dispute_tx };
+    return { order: serializeOrderBase(updated, config, role), dispute_tx };
   }
 
   async listLpAssignments(lpAddress: string) {
@@ -634,7 +642,7 @@ export class OrderService {
       const createTradeParams = buildCreateTradeParams(currentOrder, roles);
       const lpIsSigner = flow === 'TOP_UP';
 
-      const serialized = serializeOrderBase(currentOrder, config);
+      const serialized = serializeOrderBase(currentOrder, config, 'lp');
       const fiatPayer = getFiatPayer(flow, currentOrder.userAddress, lpAddress);
       const lpHoldsTheFiat = fiatPayer === lpAddress && FUNDED_OR_LATER.includes(currentOrder.status);
       const refusedProvider = lpHoldsTheFiat && (await providerIsRefused());

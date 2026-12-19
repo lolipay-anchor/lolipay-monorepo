@@ -19,5 +19,6 @@ export interface TradeOnChain {
   disputeDeadline?: bigint;
   postSettleDeadline?: bigint;
   slashDeadline?: bigint;
+  resolverDeadline?: bigint;
   liabilityEstablished?: boolean;
 }

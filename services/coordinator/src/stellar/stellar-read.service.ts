@@ -1,5 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import {
+  Account,
   Address,
   Keypair,
   Operation,
@@ -8,6 +9,7 @@ import {
   BASE_FEE,
   nativeToScVal,
   scValToNative,
+  xdr,
 } from '@stellar/stellar-sdk';
 
 const FLOW_DISCRIMINANT: Record<string, number> = {
@@ -241,6 +243,7 @@ export class StellarReadService {
       disputeDeadline: asBigInt(ret.dispute_deadline),
       postSettleDeadline: asBigInt(ret.post_settle_deadline),
       slashDeadline: asBigInt(ret.slash_deadline),
+      resolverDeadline: asBigInt(ret.resolver_deadline),
       liabilityEstablished:
         typeof ret.liability_established === 'boolean' ? ret.liability_established : undefined,
     };
@@ -507,14 +510,32 @@ export class StellarReadService {
     lpAddress: string,
     tradeIdHex: string,
     amount: bigint,
+    expectedRecovered: bigint,
   ): Promise<{ xdr: string; networkPassphrase: string }> {
     const server = this.createRpcServer();
-    let account;
+    const accountKey = xdr.LedgerKey.account(
+      new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(callerAddress).xdrPublicKey() }),
+    );
+    const slashedKey = slashedLedgerKey(this.cfg.stakingContractId, tradeIdHex);
+    let entries;
     try {
-      account = await withRpcRetry(() => server.getAccount(callerAddress), 'getAccount');
+      ({ entries } = await withRpcRetry(() => server.getLedgerEntries(accountKey, slashedKey), 'getLedgerEntries'));
     } catch {
+      throw new Error(`buildSlashTx: could not load account ${callerAddress} and the recovered figure from Stellar RPC`);
+    }
+    let seqNum: bigint | null = null;
+    let recovered = 0n;
+    for (const entry of entries) {
+      if (entry.val.type === 'account') seqNum = entry.val.value.seqNum;
+      else if (entry.val.type === 'contractData') recovered = BigInt(scValToNative(entry.val.value.val));
+    }
+    if (seqNum === null) {
       throw new Error(`buildSlashTx: could not load account ${callerAddress} from Stellar RPC`);
     }
+    if (recovered !== expectedRecovered) {
+      throw new RecoveredFigureMovedError(recovered);
+    }
+    const account = new Account(callerAddress, seqNum.toString());
     const tx = new TransactionBuilder(account, {
       fee: BASE_FEE,
       networkPassphrase: this.cfg.networkPassphrase,
@@ -811,6 +832,22 @@ export class StellarReadService {
       return scValToNative(sim.result.retval);
     }, 'simulateTransaction');
   }
+}
+
+export class RecoveredFigureMovedError extends Error {
+  constructor(readonly recovered: bigint) {
+    super(`the recovered figure on the chain is ${recovered}, not the one the caller saw`);
+  }
+}
+
+export function slashedLedgerKey(stakingContractId: string, tradeIdHex: string): xdr.LedgerKey {
+  return xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(stakingContractId).toScAddress(),
+      key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Slashed'), xdr.ScVal.scvBytes(Buffer.from(tradeIdHex, 'hex'))]),
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  );
 }
 
 export const RPC_TIMEOUT_MS = 5000;

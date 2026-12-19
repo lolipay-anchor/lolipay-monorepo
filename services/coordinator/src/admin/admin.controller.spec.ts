@@ -81,9 +81,25 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
   it('POST /admin/lps/:id/approve with valid UUID → 200 (service called)', async () => {
     await request(app.getHttpServer())
       .post(`/admin/lps/${VALID_UUID_V4}/approve`)
-      .send({})
+      .send({ contact: 'tg:@lp', liquidityProof: 'proof' })
       .expect(200);
-    expect(mockAdminService.setStatus).toHaveBeenCalledWith(VALID_UUID_V4, 'APPROVED', undefined, expect.anything());
+    expect(mockAdminService.setStatus).toHaveBeenCalledWith(VALID_UUID_V4, 'APPROVED', undefined, expect.anything(), {
+      contact: 'tg:@lp',
+      liquidityProof: 'proof',
+    });
+  });
+
+  it.each([{}, { contact: 'tg:@lp' }, { liquidityProof: 'proof' }, { contact: '', liquidityProof: 'proof' }, { contact: 'x'.repeat(501), liquidityProof: 'p' }])(
+    'POST /admin/lps/:id/approve without the contact and proof the admin saw (%j) → 400, nothing written',
+    async (body) => {
+      await request(app.getHttpServer()).post(`/admin/lps/${VALID_UUID_V4}/approve`).send(body).expect(400);
+      expect(mockAdminService.setStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['suspend', 'revoke'])('POST /admin/lps/:id/%s still takes no contact or proof', async (action) => {
+    await request(app.getHttpServer()).post(`/admin/lps/${VALID_UUID_V4}/${action}`).send({}).expect(200);
+    expect(mockAdminService.setStatus).toHaveBeenCalledTimes(1);
   });
 
   const VALID_ADDR = 'G' + 'A'.repeat(55);
@@ -225,6 +241,38 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
     expect(order.dispute_note).toBe('never got the funds');
     expect(order.dispute_evidence_url).toBe('/uploads/evidence.png');
     expect(order.dispute_at).toBe('2026-07-01T02:00:00.000Z');
+  });
+
+  it('GET /admin/orders → the admin sees a filing that is not yet signed on chain', async () => {
+    mockAdminService.listOrders.mockResolvedValue([
+      {
+        id: 'order-1',
+        tradeId: 't'.repeat(64),
+        userAddress: 'GUSER',
+        lpWallet: 'GLP',
+        flow: 'TOP_UP',
+        rail: 'BANK',
+        usdcAmount: 100_000_000n,
+        fiatAmount: 1_600_000n,
+        fiatCurrency: 'IDR',
+        rateSnapshot: '16000',
+        platformFeeBps: 30,
+        lpFeeBps: 120,
+        status: 'FIAT_PAID',
+        payDeadline: BigInt(1000),
+        confirmDeadline: BigInt(2000),
+        disputeDeadline: BigInt(3000),
+        expiresAt: new Date('2026-07-01T00:00:00.000Z'),
+        createdAt: new Date('2026-07-01T00:00:00.000Z'),
+        disputeBy: 'user',
+        disputeReason: 'USDC_NOT_RELEASED',
+        disputeNote: 'unsigned words',
+        disputeEvidenceUrl: 'evidence/x.jpg',
+      },
+    ]);
+    const res = await request(app.getHttpServer()).get('/admin/orders').set('Authorization', `Bearer admin`).expect(200);
+    expect(res.body[0].dispute_note).toBe('unsigned words');
+    expect(res.body[0].dispute_evidence_url).toBe('evidence/x.jpg');
   });
 
   it('GET /admin/orders → post_settle_dispute_until is an ISO deadline for a RELEASED order within the window, not yet disputed', async () => {

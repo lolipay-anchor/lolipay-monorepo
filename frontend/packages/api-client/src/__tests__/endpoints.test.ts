@@ -369,6 +369,15 @@ describe('endpoints', () => {
     expect(result.approvalNote).toBe('Verified')
   })
 
+  it('setLpStatus: sends the contact and proof the admin saw when approving', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({}) })
+
+    await setLpStatus(client, 'lp_1', 'approve', 'ok', { contact: 'seen@x.co', liquidityProof: 'seen-proof' })
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ note: 'ok', contact: 'seen@x.co', liquidityProof: 'seen-proof' })
+  })
+
   it('setLpStatus: omits note from body when not provided', async () => {
     const { client, fetchMock } = makeClient()
     const mockLp: Lp = {
