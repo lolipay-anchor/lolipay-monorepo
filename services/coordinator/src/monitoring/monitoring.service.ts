@@ -20,6 +20,7 @@ import {
   ATTESTOR_LOW_BALANCE_XLM,
   AlertHistory,
   DISPUTE_STALE_DAYS,
+  DISPUTE_URGENT_HOURS,
   SLASH_SCAN_LIMIT,
   alertAgeSentence,
   attestationDidNotSucceed,
@@ -248,13 +249,17 @@ export class MonitoringService {
         const since = o.disputeAt ?? o.createdAt;
         const days = Math.floor((Date.now() - since.getTime()) / (24 * 60 * 60 * 1000));
         const stale = days >= DISPUTE_STALE_DAYS;
+        const hours = o.disputeAt ? Math.floor((Date.now() - o.disputeAt.getTime()) / (60 * 60 * 1000)) : 0;
+        const overdue = !stale && hours >= DISPUTE_URGENT_HOURS;
         return {
           key: `open_dispute:${o.id}`,
-          fingerprint: stale ? 'stale' : 'open',
-          urgency: (stale ? 'urgent' : 'routine') as Urgency,
+          fingerprint: stale ? 'stale' : overdue ? 'day' : 'open',
+          urgency: (stale || overdue ? 'urgent' : 'routine') as Urgency,
           text: stale
             ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
-            : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`,
+            : overdue
+              ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it — it needs a decision now`
+              : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`,
         };
       }),
       ...releaseOverdue.map((o) => ({

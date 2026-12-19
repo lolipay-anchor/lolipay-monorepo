@@ -6,17 +6,18 @@ import { ALERT_SAMPLE_LIMIT } from './monitoring.conditions';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-function rows(prefix: string, n: number) {
+function rows(prefix: string, n: number, disputeAt: Date | null = new Date()) {
   return Array.from({ length: n }, (_, i) => ({
     id: `${prefix}${i}`,
     tradeId: `t${prefix}${i}`,
-    disputeAt: new Date(),
+    disputeAt,
     createdAt: new Date(),
   }));
 }
 
 function make(opts: {
   disputes: number;
+  disputeAt?: Date | null;
   releaseOverdue: number;
   fiatOverdue: number;
   indexerAgeMs: number | null;
@@ -42,7 +43,7 @@ function make(opts: {
         .mockResolvedValueOnce(opts.fiatOverdue),
       findMany: jest
         .fn()
-        .mockResolvedValueOnce(rows('d', opts.disputes))
+        .mockResolvedValueOnce(rows('d', opts.disputes, opts.disputeAt))
         .mockResolvedValueOnce(rows('r', opts.releaseOverdue))
         .mockResolvedValueOnce(rows('f', opts.fiatOverdue))
         .mockResolvedValue([]),
@@ -173,6 +174,64 @@ describe('MonitoringService', () => {
     });
     await svc.checkAndAlert();
     expect(raised[0].list.map((x: any) => x.text).join(' ')).toMatch(/indexer has never run/i);
+  });
+});
+
+describe('open_dispute urgency', () => {
+  const HOUR = 60 * 60 * 1000;
+  const now = Date.UTC(2026, 11, 19, 12, 0, 0);
+  let spy: jest.SpyInstance;
+  beforeEach(() => {
+    spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+  });
+  afterEach(() => spy.mockRestore());
+
+  const raise = async (disputeAt: Date | null, createdAt?: Date) => {
+    const { svc, raised, prisma } = make({ disputes: 1, disputeAt, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    if (createdAt) {
+      prisma.order.findMany = jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'd0', tradeId: 'td0', disputeAt, createdAt }])
+        .mockResolvedValue([]);
+    }
+    await svc.checkAndAlert();
+    return raised[0].list.find((a: any) => a.key === 'open_dispute:d0');
+  };
+
+  it('stays routine for a dispute 23 hours old', async () => {
+    const a = await raise(new Date(now - 23 * HOUR));
+    expect(a.urgency).toBe('routine');
+    expect(a.fingerprint).toBe('open');
+  });
+
+  it('turns urgent for a dispute 25 hours old, and says how long and what is needed', async () => {
+    const a = await raise(new Date(now - 25 * HOUR));
+    expect(a.urgency).toBe('urgent');
+    expect(a.fingerprint).toBe('day');
+    expect(a.text).toContain('d0');
+    expect(a.text).toContain('td0');
+    expect(a.text).toContain('25 hours');
+    expect(a.text).toContain('nobody has resolved it');
+    expect(a.text).not.toContain('45 days');
+  });
+
+  it('turns urgent at exactly 24 hours', async () => {
+    const a = await raise(new Date(now - 24 * HOUR));
+    expect(a.urgency).toBe('urgent');
+  });
+
+  it('keeps the 30-day text and the stale fingerprint at 30 days', async () => {
+    const a = await raise(new Date(now - 30 * 24 * HOUR));
+    expect(a.urgency).toBe('urgent');
+    expect(a.fingerprint).toBe('stale');
+    expect(a.text).toContain('disputed for 30 days');
+    expect(a.text).toContain('45 days after its last write');
+  });
+
+  it('never uses the creation time for the 24-hour step when the dispute time is missing', async () => {
+    const a = await raise(null, new Date(now - 5 * 24 * HOUR));
+    expect(a.urgency).toBe('routine');
+    expect(a.fingerprint).toBe('open');
   });
 });
 

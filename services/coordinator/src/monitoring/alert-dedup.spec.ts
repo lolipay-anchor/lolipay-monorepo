@@ -398,7 +398,7 @@ describe('a dispute nobody resolves stops being routine', () => {
   });
 
   it('leaves a fresh dispute routine', async () => {
-    const fresh = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const fresh = new Date(Date.now() - 2 * 60 * 60 * 1000);
     const alerts = await monitoringWith(fresh).buildAlerts(metrics);
     expect(alerts[0].urgency).toBe('routine');
   });
