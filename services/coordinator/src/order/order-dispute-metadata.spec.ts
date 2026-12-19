@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { MAX_DISPUTE_WINDOW_SECS } from '../config/contract-limits';
 import { OrderService } from './order.service';
 import { OrderController } from './order.controller';
 import { makeUserReputationStub, orderStatusFor, orderTxFor } from './test-helpers';
@@ -101,7 +102,11 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'DISPUTE_XDR', networkPassphrase: 'p' }),
       buildResolveTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'p' }),
       getTradeStatus: jest.fn().mockResolvedValue(null),
-      getTradeStatusStrict: jest.fn().mockResolvedValue(null),
+      getTradeStatusStrict: jest.fn().mockImplementation(async () =>
+        current.settledAt && (current.status === 'RELEASED' || current.status === 'REFUNDED')
+          ? { status: current.status, settledAt: 0, postSettleDeadline: BigInt(Math.floor(current.settledAt.getTime() / 1000) + MAX_DISPUTE_WINDOW_SECS) }
+          : null,
+      ),
       ...opts.stellarOverrides,
     } as any;
 
@@ -168,7 +173,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
   it('boundary: a few seconds before the window edge is still disputable (exact-millisecond inclusivity is covered by dispute.util.spec.ts)', async () => {
     const { svc, tx } = makeSvc({
       status: 'REFUNDED',
-      settledAt: new Date(Date.now() - (CONFIG.postSettleDisputeWindowSecs - 5) * 1000),
+      settledAt: new Date(Date.now() - (MAX_DISPUTE_WINDOW_SECS - 5) * 1000),
     });
     const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'edge case', undefined);
     expect(result.order.dispute_by).toBe('user');
@@ -626,7 +631,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       const { svc, tx } = makeSvc({ status: 'RELEASED', settledAt });
       const result = await svc.getOrder('order-1', USER_ADDR);
       expect(result.post_settle_dispute_until).toBe(
-        new Date(settledAt.getTime() + CONFIG.postSettleDisputeWindowSecs * 1000).toISOString(),
+        new Date(settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000).toISOString(),
       );
     });
 
@@ -647,7 +652,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       });
       const result = await svc.getOrder('order-1', USER_ADDR);
       expect(result.post_settle_dispute_until).toBe(
-        new Date(settledAt.getTime() + CONFIG.postSettleDisputeWindowSecs * 1000).toISOString(),
+        new Date(settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000).toISOString(),
       );
       const _ = tx;
     });
@@ -664,7 +669,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       const { svc, tx } = makeSvc({}, { findManyOrders: [row] });
       const [serialized] = await svc.listOrders(USER_ADDR);
       expect(serialized.post_settle_dispute_until).toBe(
-        new Date(settledAt.getTime() + CONFIG.postSettleDisputeWindowSecs * 1000).toISOString(),
+        new Date(settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000).toISOString(),
       );
     });
 

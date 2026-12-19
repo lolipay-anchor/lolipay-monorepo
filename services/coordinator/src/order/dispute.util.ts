@@ -1,21 +1,20 @@
 import { randomUUID } from 'crypto';
+import { MAX_DISPUTE_WINDOW_SECS } from '../config/contract-limits';
 
 export function postSettleDeadlineMs(
   order: { settledAt: Date | null; postSettleDeadline?: bigint | null },
-  config: { postSettleDisputeWindowSecs: number },
 ): number | null {
   if (order.postSettleDeadline) return Number(order.postSettleDeadline) * 1000;
   if (!order.settledAt) return null;
-  return order.settledAt.getTime() + config.postSettleDisputeWindowSecs * 1000;
+  return order.settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000;
 }
 
 export function canDispute(
   order: { status: string; settledAt: Date | null; postSettleDeadline?: bigint | null },
-  config: { postSettleDisputeWindowSecs: number },
 ): boolean {
   if (order.status === 'FIAT_PAID') return true;
   if (order.status === 'RELEASED' || order.status === 'REFUNDED') {
-    const deadlineMs = postSettleDeadlineMs(order, config);
+    const deadlineMs = postSettleDeadlineMs(order);
     if (deadlineMs === null) return false;
     return Date.now() <= deadlineMs;
   }
@@ -90,10 +89,9 @@ export function postSettleDisputeDeadline(
     settledAt: Date | null;
     postSettleDeadline?: bigint | null;
   },
-  config: { postSettleDisputeWindowSecs: number },
 ): string | null {
   if (order.status !== 'RELEASED' && order.status !== 'REFUNDED') return null;
-  const deadlineMs = postSettleDeadlineMs(order, config);
+  const deadlineMs = postSettleDeadlineMs(order);
   if (deadlineMs === null) return null;
   if (Date.now() > deadlineMs) return null;
   return new Date(deadlineMs).toISOString();

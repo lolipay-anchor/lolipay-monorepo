@@ -1,18 +1,19 @@
 import { canDispute, evidenceUploadKey, isOwnEvidencePath, isUnsignedFiling, canSeeFiling, postSettleDeadlineMs, postSettleDisputeDeadline, refundOpensAt } from './dispute.util';
+import { MAX_DISPUTE_WINDOW_SECS } from '../config/contract-limits';
 
-const CONFIG = { postSettleDisputeWindowSecs: 3600 };
+const CONFIG = { postSettleDisputeWindowSecs: MAX_DISPUTE_WINDOW_SECS };
 
 describe('canDispute', () => {
   it('FIAT_PAID is always disputable, regardless of settledAt', () => {
-    expect(canDispute({ status: 'FIAT_PAID', settledAt: null }, CONFIG)).toBe(true);
-    expect(canDispute({ status: 'FIAT_PAID', settledAt: new Date(0) }, CONFIG)).toBe(true);
+    expect(canDispute({ status: 'FIAT_PAID', settledAt: null })).toBe(true);
+    expect(canDispute({ status: 'FIAT_PAID', settledAt: new Date(0) })).toBe(true);
   });
 
   it.each(['RELEASED', 'REFUNDED'])(
     '%s within the post-settle window is disputable',
     (status) => {
       const settledAt = new Date(Date.now() - 60_000);
-      expect(canDispute({ status, settledAt }, CONFIG)).toBe(true);
+      expect(canDispute({ status, settledAt })).toBe(true);
     },
   );
 
@@ -20,7 +21,7 @@ describe('canDispute', () => {
     '%s PAST the post-settle window is NOT disputable',
     (status) => {
       const settledAt = new Date(Date.now() - (CONFIG.postSettleDisputeWindowSecs + 60) * 1000);
-      expect(canDispute({ status, settledAt }, CONFIG)).toBe(false);
+      expect(canDispute({ status, settledAt })).toBe(false);
     },
   );
 
@@ -29,10 +30,10 @@ describe('canDispute', () => {
     jest.useFakeTimers().setSystemTime(now);
     try {
       const settledAt = new Date(now.getTime() - CONFIG.postSettleDisputeWindowSecs * 1000);
-      expect(canDispute({ status: 'RELEASED', settledAt }, CONFIG)).toBe(true);
+      expect(canDispute({ status: 'RELEASED', settledAt })).toBe(true);
 
       const oneMsPast = new Date(settledAt.getTime() - 1);
-      expect(canDispute({ status: 'RELEASED', settledAt: oneMsPast }, CONFIG)).toBe(false);
+      expect(canDispute({ status: 'RELEASED', settledAt: oneMsPast })).toBe(false);
     } finally {
       jest.useRealTimers();
     }
@@ -40,33 +41,32 @@ describe('canDispute', () => {
 
   it('boundary: one second past the window edge is NOT disputable', () => {
     const settledAt = new Date(Date.now() - (CONFIG.postSettleDisputeWindowSecs * 1000 + 1000));
-    expect(canDispute({ status: 'RELEASED', settledAt }, CONFIG)).toBe(false);
+    expect(canDispute({ status: 'RELEASED', settledAt })).toBe(false);
   });
 
   it('RELEASED/REFUNDED with settledAt not yet stamped by the indexer → not disputable (fail closed, not a crash)', () => {
-    expect(canDispute({ status: 'RELEASED', settledAt: null }, CONFIG)).toBe(false);
-    expect(canDispute({ status: 'REFUNDED', settledAt: null }, CONFIG)).toBe(false);
+    expect(canDispute({ status: 'RELEASED', settledAt: null })).toBe(false);
+    expect(canDispute({ status: 'REFUNDED', settledAt: null })).toBe(false);
   });
 
   it.each(['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'DISPUTED', 'EXPIRED', 'CANCELLED'])(
     '%s is never disputable',
     (status) => {
-      expect(canDispute({ status, settledAt: null }, CONFIG)).toBe(false);
-      expect(canDispute({ status, settledAt: new Date() }, CONFIG)).toBe(false);
+      expect(canDispute({ status, settledAt: null })).toBe(false);
+      expect(canDispute({ status, settledAt: new Date() })).toBe(false);
     },
   );
 });
 
 describe('the window a trade settled under is the window it is judged by', () => {
-  const CONFIG_WIDE = { postSettleDisputeWindowSecs: 604_800 };
   const settledAt = new Date(Date.now() - 7200 * 1000);
   const latched = BigInt(Math.floor(settledAt.getTime() / 1000) + 3600);
 
-  it('refuses a dispute past the latched deadline even after the config is widened', () => {
-    expect(canDispute({ status: 'RELEASED', settledAt, postSettleDeadline: latched }, CONFIG_WIDE)).toBe(
+  it('refuses a dispute past the latched deadline even though the longest window the contract allows has not passed', () => {
+    expect(canDispute({ status: 'RELEASED', settledAt, postSettleDeadline: latched })).toBe(
       false,
     );
-    expect(canDispute({ status: 'RELEASED', settledAt }, CONFIG_WIDE)).toBe(true);
+    expect(canDispute({ status: 'RELEASED', settledAt })).toBe(true);
   });
 
   it('quotes the latched deadline rather than recomputing it', () => {
@@ -74,19 +74,17 @@ describe('the window a trade settled under is the window it is judged by', () =>
     expect(
       postSettleDisputeDeadline(
         { status: 'RELEASED', settledAt, postSettleDeadline: open },
-        { postSettleDisputeWindowSecs: 1 },
       ),
     ).toBe(new Date(Number(open) * 1000).toISOString());
   });
 
-  it('falls back to the configured window only when the chain never told us', () => {
+  it('falls back to the longest window the contract allows only when the chain never told us', () => {
     const recent = new Date(Date.now() - 60 * 1000);
     expect(
       postSettleDisputeDeadline(
         { status: 'RELEASED', settledAt: recent },
-        { postSettleDisputeWindowSecs: 3600 },
       ),
-    ).toBe(new Date(recent.getTime() + 3600 * 1000).toISOString());
+    ).toBe(new Date(recent.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000).toISOString());
   });
 });
 
@@ -114,30 +112,28 @@ describe('refundOpensAt matches the escrow', () => {
 });
 
 describe('a latched zero is the pre-settlement sentinel, not a closed window', () => {
-  it('falls back to the configured window when the chain reports zero', () => {
+  it('falls back to the longest window the contract allows when the chain reports zero', () => {
     const settledAt = new Date(Date.now() - 60_000);
     expect(
-      postSettleDeadlineMs({ settledAt, postSettleDeadline: 0n }, { postSettleDisputeWindowSecs: 3600 }),
-    ).toBe(settledAt.getTime() + 3600 * 1000);
+      postSettleDeadlineMs({ settledAt, postSettleDeadline: 0n }),
+    ).toBe(settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000);
   });
 
   it('still allows a dispute rather than reporting the window already shut', () => {
     const settledAt = new Date(Date.now() - 60_000);
     expect(
-      canDispute({ status: 'RELEASED', settledAt, postSettleDeadline: 0n }, { postSettleDisputeWindowSecs: 3600 }),
+      canDispute({ status: 'RELEASED', settledAt, postSettleDeadline: 0n }),
     ).toBe(true);
   });
 });
 
 describe('an unsigned filing does not close the post-settlement window', () => {
-  const config = { postSettleDisputeWindowSecs: 7200 };
   const settled = new Date(Date.now() - 60_000);
 
   it('still reports the window once someone has filed, because an unsigned filing can be replaced', () => {
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt: settled, ...({ disputeBy: 'lp', disputeReason: 'WRONG_AMOUNT' } as object) },
-        config,
+        { status: 'RELEASED', settledAt: settled, ...({ disputeBy: 'lp', disputeReason: 'WRONG_AMOUNT' } as object) }
       ),
     ).not.toBeNull();
   });
@@ -145,8 +141,7 @@ describe('an unsigned filing does not close the post-settlement window', () => {
   it('still reports the window when the filing carries no reason', () => {
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt: settled, ...({ disputeBy: 'lp', disputeReason: null } as object) },
-        config,
+        { status: 'RELEASED', settledAt: settled, ...({ disputeBy: 'lp', disputeReason: null } as object) }
       ),
     ).not.toBeNull();
   });
@@ -154,8 +149,7 @@ describe('an unsigned filing does not close the post-settlement window', () => {
   it('still reports the window while nobody has filed', () => {
     expect(
       postSettleDisputeDeadline(
-        { status: 'RELEASED', settledAt: settled },
-        config,
+        { status: 'RELEASED', settledAt: settled }
       ),
     ).not.toBeNull();
   });

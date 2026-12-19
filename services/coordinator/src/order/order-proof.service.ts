@@ -11,7 +11,6 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
-import { ConfigCache } from '../config/config-cache';
 import { OrderStatusService } from './order-status.service';
 import { requireLp } from './order.params';
 import {
@@ -212,9 +211,8 @@ export class OrderProofService {
       throw new ForbiddenException('only a trade party may upload dispute evidence for this order');
     }
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
-    const config = await this.config();
-    if (!canDispute(currentOrder, config)) {
+    const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
+    if (!canDispute(currentOrder)) {
       throw new ConflictException(
         'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window',
       );
@@ -268,10 +266,5 @@ export class OrderProofService {
       throw new BadRequestException('file content does not match its declared Content-Type');
     }
     return sniffed;
-  }
-
-  private configCache = new ConfigCache();
-  private config() {
-    return this.configCache.read(this.prisma, this.cfg.platformWallet);
   }
 }

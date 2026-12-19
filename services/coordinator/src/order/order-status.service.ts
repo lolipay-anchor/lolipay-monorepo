@@ -1,13 +1,13 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { NotificationService } from '../notification/notification.service';
+import { NotificationService, caseOf } from '../notification/notification.service';
 import { TradeOnChain } from '../stellar/stellar-read.types';
 import { verifyTradeMatchesOrder } from './trade-binding';
 import { contractIdFor } from './order.params';
-import { RESOLVER_WINDOW_SECS } from '../config/contract-limits';
+import { MAX_DISPUTE_WINDOW_SECS, RESOLVER_WINDOW_SECS } from '../config/contract-limits';
 import { notYetBoundOnChain } from './trade-binding';
 import { providerStoodDown } from '../lp/lp-standing';
 
@@ -120,6 +120,28 @@ export class OrderStatusService {
       return false;
     }
     return true;
+  }
+
+  async withPostSettleDeadline(order: any): Promise<any> {
+    if ((order.status !== 'RELEASED' && order.status !== 'REFUNDED') || order.postSettleDeadline) return order;
+    if (order.settledAt && order.settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000 < Date.now()) return order;
+    const unchecked = () =>
+      new HttpException(
+        `We could not check if a dispute can still be opened on this order, so none was opened and nothing was signed. Try once more now, because the time for it may be short. If you see this message again, write to support@lolipay.app right away and name case ${caseOf(order.id)}.`,
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    let onChain;
+    try {
+      onChain = await this.stellar.getTradeStatusStrict(this.contractIdFor(order), order.tradeId);
+    } catch {
+      throw unchecked();
+    }
+    if (!onChain || !onChain.postSettleDeadline) throw unchecked();
+    await this.prisma.order.updateMany({
+      where: { id: order.id, postSettleDeadline: null },
+      data: { postSettleDeadline: onChain.postSettleDeadline },
+    });
+    return { ...order, postSettleDeadline: onChain.postSettleDeadline };
   }
 
   async refreshOrderStatus(id: string, order: any): Promise<any> {

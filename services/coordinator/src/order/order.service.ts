@@ -25,7 +25,7 @@ import {
   type PaymentDestinationProblem,
 } from './payment-destination';
 import { acceptedForFunds } from '../kyc/screening-requirement';
-import { signingDeadlineSecs } from '../config/contract-limits';
+import { MAX_DISPUTE_WINDOW_SECS, signingDeadlineSecs } from '../config/contract-limits';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
@@ -523,7 +523,7 @@ export class OrderService {
 
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
     const config = await this.getConfig();
-    if (!canDispute(currentOrder, config)) {
+    if (!canDispute(currentOrder)) {
       throw new ConflictException(
         'A dispute cannot be opened on this order now. Reload the page to see its status.',
       );
@@ -617,14 +617,14 @@ export class OrderService {
     if (!lp) throw new NotFoundException('LP not found');
 
     const config = await this.getConfig();
-    const settledSince = new Date(Date.now() - (config?.postSettleDisputeWindowSecs ?? 0) * 1000);
+    const settledSince = new Date(Date.now() - MAX_DISPUTE_WINDOW_SECS * 1000);
 
     const orders = await this.prisma.order.findMany({
       where: {
         lpId: lp.id,
         OR: [
           { status: { in: ['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID'] } },
-          { status: { in: ['RELEASED', 'REFUNDED'] }, settledAt: { gt: settledSince } },
+          { status: { in: ['RELEASED', 'REFUNDED'] }, settledAt: { gte: settledSince } },
         ],
       },
       orderBy: { createdAt: 'asc' },

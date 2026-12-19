@@ -44,6 +44,6 @@ export function serializeOrderBase(
     settled_status: order.settledStatus ?? null,
     resolver_disputed: order.resolverDisputed ?? false,
     on_chain_disputed_by: order.onChainDisputedBy ?? null,
-    post_settle_dispute_until: config ? postSettleDisputeDeadline(order, config) : null,
+    post_settle_dispute_until: config ? postSettleDisputeDeadline(order) : null,
   };
 }
