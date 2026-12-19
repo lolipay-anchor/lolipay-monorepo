@@ -2,7 +2,14 @@
 
 import * as React from 'react'
 import { useCustomer, useSubmitCustomer } from '@/hooks/useCustomer'
-import { explainIdentityRefusal, splitProviderLink, type KycFieldDescriptor } from '@/lib/kyc'
+import {
+  afterSubmitSentence,
+  explainIdentityRefusal,
+  identityFieldProps,
+  initialIdentityValues,
+  splitProviderLink,
+  type KycFieldDescriptor,
+} from '@/lib/kyc'
 
 function AnchorSentence({ message }: { message: string }) {
   const [before, url, after] = splitProviderLink(message)
@@ -23,9 +30,16 @@ function AnchorSentence({ message }: { message: string }) {
   )
 }
 
+const FIELD_CLASS =
+  'mt-1 w-full rounded-[10px] border border-lp-line bg-lp-surface px-3 py-2.5 text-sm text-lp-ink outline-none'
+
 function IdentityForm({ fields }: { fields: Record<string, KycFieldDescriptor> }) {
   const submit = useSubmitCustomer()
-  const [values, setValues] = React.useState<Record<string, string>>({})
+  const { data: customer, isError, dataUpdatedAt } = useCustomer()
+  const names = Object.keys(fields)
+  const [values, setValues] = React.useState<Record<string, string>>(() => initialIdentityValues(names))
+  const readFailed = isError && dataUpdatedAt < submit.submittedAt
+  const after = submit.isSuccess ? afterSubmitSentence(readFailed, customer?.status) : null
 
   return (
     <form
@@ -37,30 +51,48 @@ function IdentityForm({ fields }: { fields: Record<string, KycFieldDescriptor> }
       className="mt-3.5 space-y-2.5"
     >
       <div id="identity-form-fields" className="space-y-2.5">
-        {Object.keys(fields).map((name) => (
-          <div key={name}>
-            <label
-              htmlFor={`identity-${name}`}
-              className="block text-[11px] leading-[1.35] text-lp-ink-soft"
-            >
-              {fields[name].description}
-            </label>
-            <input
-              id={`identity-${name}`}
-              name={name}
-              required
-              type={name === 'email_address' ? 'email' : 'text'}
-              value={values[name] ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, [name]: e.target.value }))}
-              className="mt-1 w-full rounded-[10px] border border-lp-line bg-lp-surface px-3 py-2.5 text-sm text-lp-ink outline-none"
-            />
-          </div>
-        ))}
+        {names.map((name) => {
+          const f = identityFieldProps(name, fields[name].description)
+          const id = `identity-${name}`
+          const common = {
+            id,
+            name,
+            required: true,
+            value: values[name] ?? '',
+            'aria-describedby': f.hint ? `${id}-hint` : undefined,
+            className: FIELD_CLASS,
+            onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+              setValues((v) => ({ ...v, [name]: e.target.value })),
+          }
+          return (
+            <div key={name}>
+              <label htmlFor={id} className="block text-[11px] leading-[1.35] text-lp-ink-soft">
+                {f.label}
+              </label>
+              {f.type === 'select' ? (
+                <select {...common}>
+                  {f.options?.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input {...common} type={f.type} pattern={f.pattern} title={f.title} maxLength={f.maxLength} />
+              )}
+              {f.hint && (
+                <p id={`${id}-hint`} className="mt-1 text-[11px] leading-[1.35] text-lp-muted">
+                  {f.hint}
+                </p>
+              )}
+            </div>
+          )
+        })}
       </div>
 
-      {submit.isError && (
+      {(submit.isError || after) && (
         <p role="alert" data-testid="identity-refusal" className="text-xs text-lp-danger">
-          {explainIdentityRefusal(submit.error)}
+          {submit.isError ? explainIdentityRefusal(submit.error) : after}
         </p>
       )}
 

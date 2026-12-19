@@ -611,7 +611,7 @@ export class MonitoringService {
         urgency: 'urgent',
         text:
           `${refusals.overBudget} customers were turned away because ${refusals.budgetReason}. ` +
-          `This is the ceiling this anchor was configured with, not a provider failure.`,
+          `This is the ceiling this anchor was configured with.`,
       });
     }
 

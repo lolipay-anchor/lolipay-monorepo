@@ -25,6 +25,14 @@ function accountKey(customerRef: string): string {
 
 type Fetcher = (url: string, init: any) => Promise<any>;
 
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH']);
+
+class SlotHeld extends ServiceUnavailableException {}
+
+const PARTNER_REFUSAL = 'lolipay could not start the check with Didit, our verification partner. Try again later.';
+const BUDGET_REFUSAL =
+  'lolipay can start only a limited number of identity checks in any 24 hours, and that limit has been reached, so yours was not started. Try again later. It can take up to a day.';
+
 @Injectable()
 export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDestroy {
   constructor(
@@ -42,9 +50,13 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     return this.started.length >= this.cfg.diditDailySessionBudget;
   }
 
-  private refuse(reason: string): never {
+  private refuse(reason: string, held = false): never {
     this.refusals.providerFailed(reason);
-    throw new ServiceUnavailableException(reason);
+    throw held ? new SlotHeld(PARTNER_REFUSAL) : new ServiceUnavailableException(PARTNER_REFUSAL);
+  }
+
+  private logCause(what: string, e: any): void {
+    new Logger('Kyc').warn(`${what}: ${String(e?.name)} ${String(e?.cause?.code ?? '')}`.trim());
   }
 
   async onModuleInit(): Promise<void> {
@@ -136,9 +148,9 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
 
     if (!this.overBudget()) this.refusals.spendResumed();
     if (this.overBudget()) {
-      const reason = `this anchor has already opened ${this.started.length} verifications in the last day, which is its whole budget`;
+      const reason = `this anchor has used ${this.started.length} of its ${this.cfg.diditDailySessionBudget} starts in the last day, counting attempts whose result is unknown`;
       this.refusals.budgetExhausted(reason);
-      throw new ServiceUnavailableException(reason);
+      throw new ServiceUnavailableException(this.cfg.diditDailySessionBudget > 0 ? BUDGET_REFUSAL : PARTNER_REFUSAL);
     }
 
     const reserved = { at: Date.now(), account };
@@ -147,7 +159,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       return await this.open(customerRef, fields);
     } catch (e) {
       const held = this.started.lastIndexOf(reserved);
-      if (held >= 0) this.started.splice(held, 1);
+      if (held >= 0 && !(e instanceof SlotHeld)) this.started.splice(held, 1);
       throw e;
     }
   }
@@ -155,7 +167,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
   private async open(customerRef: string, fields: Record<string, string>): Promise<KycDecision> {
     const apiKey = this.cfg.diditApiKey;
     const workflowId = this.cfg.diditWorkflowId;
-    const res = await this.fetcher(DIDIT_SESSION_URL, {
+    const init = {
       method: 'POST',
       headers: { 'x-api-key': apiKey, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -168,16 +180,29 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       }),
       redirect: 'error',
       signal: AbortSignal.timeout(DIDIT_TIMEOUT_MS),
-    });
+    };
+    let res: any;
+    try {
+      res = await this.fetcher(DIDIT_SESSION_URL, init);
+    } catch (e: any) {
+      this.logCause('the provider could not be reached', e);
+      this.refuse('identity verification could not reach the provider', !NEVER_CONNECTED.has(e?.cause?.code));
+    }
 
     if (!res.ok) {
       await res.text?.().catch(() => undefined);
       this.refuse('identity verification could not be started');
     }
 
-    const session = await res.json();
+    let session: any;
+    try {
+      session = await res.json();
+    } catch (e: any) {
+      this.logCause('the provider answer could not be read', e);
+      this.refuse('identity verification could not read the provider answer', true);
+    }
     if (!session?.session_id || !session?.url) {
-      this.refuse('identity verification returned no session');
+      this.refuse('identity verification returned no session', true);
     }
 
     this.refusals.providerAnswered();
