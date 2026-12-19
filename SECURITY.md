@@ -394,9 +394,10 @@ that lost its race cannot emit a phantom event.
 ## Authentication and authorisation
 
 - **Roles are re-derived from the database on every authenticated request.** The
-  role claim inside a token is deliberately ignored, so a suspended provider
-  loses access immediately and a newly approved one gains it without re-issuing
-  anything.
+  role claim inside a token is deliberately ignored, so suspending a provider
+  takes effect on its next request: it gets no new orders and is no longer given
+  a user's bank account to pay. It can still finish the orders it already has and
+  take back its stake. A newly approved provider gets access without a new token.
 - **The signature algorithm is pinned** everywhere a token is verified, rather
   than trusting the algorithm a token claims for itself.
 - **The app's login challenge is a self-verifying token** carrying its own HMAC,
