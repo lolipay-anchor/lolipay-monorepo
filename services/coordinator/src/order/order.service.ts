@@ -298,7 +298,7 @@ export class OrderService {
             where: {
               ...matchableLpWhere(this.cfg.kycRequireAml),
               id: lp.id,
-              paymentMethods: { some: { id: lp.paymentMethodId, active: true, details: lp.details, rail: quote.rail } },
+              paymentMethods: { some: { id: lp.paymentMethodId, active: true, details: lp.details, rail: quote.rail, label: lp.label } },
             },
           });
           if (stillMatchable === 0) {

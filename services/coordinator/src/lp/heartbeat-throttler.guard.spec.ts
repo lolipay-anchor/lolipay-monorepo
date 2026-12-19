@@ -10,7 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ThrottlerGuard, ThrottlerModule, ThrottlerStorageService } from '@nestjs/throttler';
 import { AppConfigService } from '../config/app-config.service';
 import { ExecutionContext } from '@nestjs/common';
-import { RATE_LIMIT_POLICY } from '../app.module';
+import { AppModule, RATE_LIMIT_POLICY } from '../app.module';
 import { jwtSignOptions } from '../auth/jwt-options';
 import { LpController } from './lp.controller';
 import { HeartbeatThrottlerGuard } from './heartbeat-throttler.guard';
@@ -124,7 +124,7 @@ describe('the heartbeat is counted by wallet when the token verifies, by address
   });
 });
 
-describe('the guard is wired through Nest the way the application registers it', () => {
+describe('the guard gets its configuration injected when Nest builds it', () => {
   it('gets its configuration injected and tracks a verified token as its wallet', async () => {
     const mod = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot(RATE_LIMIT_POLICY)],
@@ -214,5 +214,14 @@ describe('over real HTTP with one trusted proxy', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('the application registers the heartbeat guard as its global guard', () => {
+  it('names HeartbeatThrottlerGuard under APP_GUARD in AppModule', () => {
+    expect(Reflect.getMetadata('providers', AppModule)).toContainEqual({
+      provide: APP_GUARD,
+      useClass: HeartbeatThrottlerGuard,
+    });
   });
 });

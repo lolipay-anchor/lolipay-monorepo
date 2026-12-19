@@ -53,7 +53,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     providerStillMatchable?: boolean;
     kycRequireAml?: boolean;
     activeMethodIds?: string[];
-    methodNowReads?: { details: string; rail: string };
+    methodNowReads?: { details: string; rail: string; label?: string };
   } = {}) {
     const quote = makeQuote(opts.quoteOverrides);
     const limitBase = opts.limitBase ?? 1_000_000_000n;
@@ -82,7 +82,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
         const wanted = where?.paymentMethods?.some?.id;
         const some = where?.paymentMethods?.some;
         if (opts.methodNowReads && some) {
-          const row: Record<string, unknown> = { id: 'pm1', active: true, ...opts.methodNowReads };
+          const row: Record<string, unknown> = { id: 'pm1', active: true, label: 'BCA main', ...opts.methodNowReads };
           return Object.entries(some).every(([k, v]) => row[k] === v) ? 1 : 0;
         }
         if (opts.activeMethodIds && wanted !== undefined) return opts.activeMethodIds.includes(wanted) ? 1 : 0;
@@ -123,7 +123,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
 
     const stellar = { getStakeInfo: jest.fn().mockResolvedValue({ staked: '1000000000000', unbonding: '0', unbond_available_at: 0, min_stake: '1', eligible: true }),  hasUsdcTrustline: jest.fn().mockResolvedValue(true) } as any;
     const matching = {
-      pickLp: jest.fn().mockResolvedValue({ staked: 1000000000000n, id: 'lp1', stellarAddress: LP, paymentMethodId: 'pm1', details: 'BCA 123' }),
+      pickLp: jest.fn().mockResolvedValue({ staked: 1000000000000n, id: 'lp1', stellarAddress: LP, paymentMethodId: 'pm1', details: 'BCA 123', label: 'BCA main' }),
     } as any;
     const cfg = { platformWallet: PLATFORM, kycRequireAml: opts.kycRequireAml } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
@@ -193,7 +193,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     expect(txLp.count).toHaveBeenCalledWith({
       where: expect.objectContaining({
         id: 'lp1',
-        paymentMethods: { some: { id: 'pm1', active: true, details: 'BCA 123', rail: 'BANK' } },
+        paymentMethods: { some: { id: 'pm1', active: true, details: 'BCA 123', rail: 'BANK', label: 'BCA main' } },
       }),
     });
     expect(txQuote.updateMany).not.toHaveBeenCalled();
@@ -206,6 +206,14 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
       'the matched provider is no longer available',
     );
     expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the provider renamed the picked method, because the label is copied to the order and shown to the customer', async () => {
+    const { svc, txOrder } = makeSvc({ methodNowReads: { details: 'BCA 123', rail: 'BANK', label: 'BCA other' } });
+    await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
+      'the matched provider is no longer available',
+    );
     expect(txOrder.create).not.toHaveBeenCalled();
   });
 
