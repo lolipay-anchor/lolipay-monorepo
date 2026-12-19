@@ -4416,3 +4416,42 @@ mod settle_and_dispute_in_one_call {
         the_recipient_is_locked_out_until_a_verdict(Flow::Withdraw);
     }
 }
+
+#[test]
+fn the_admin_alone_can_release_a_trade_disputed_after_it_was_marked_paid() {
+    let (env, client, admin, _resolver, _attestor, provider, recipient, usdc) = gate_setup();
+    gate_trade(&env, &client, &provider, &recipient, crate::types::Flow::TopUp, 1);
+    client.mark_fiat_paid(&id32(&env, 1), &recipient);
+    client.raise_dispute(&id32(&env, 1), &recipient);
+    let disputed = client.get_trade(&id32(&env, 1));
+    assert!(!disputed.has_pre_dispute_status);
+    let provider_before = usdc.balance(&provider);
+
+    env.set_auths(&[]);
+    let resolve_invoke = MockAuthInvoke {
+        contract: &client.address,
+        fn_name: "resolve",
+        args: (id32(&env, 1), crate::types::ResolveOutcome::Release, admin.clone()).into_val(&env),
+        sub_invokes: &[],
+    };
+    let only_the_admin = [MockAuth { address: &admin, invoke: &resolve_invoke }];
+
+    env.ledger().with_mut(|l| l.timestamp = disputed.resolver_deadline);
+    let early = client
+        .mock_auths(&only_the_admin)
+        .try_resolve(&id32(&env, 1), &crate::types::ResolveOutcome::Release, &admin);
+    assert_eq!(early, Err(Ok(Error::Unauthorized)));
+
+    env.ledger().with_mut(|l| l.timestamp = disputed.resolver_deadline + 1);
+    client
+        .mock_auths(&only_the_admin)
+        .resolve(&id32(&env, 1), &crate::types::ResolveOutcome::Release, &admin);
+
+    let settled = client.get_trade(&id32(&env, 1));
+    assert_eq!(settled.status, crate::types::Status::Released);
+    assert_eq!(usdc.balance(&recipient), 98_5000000i128);
+    assert_eq!(usdc.balance(&settled.platform_wallet), 3000000i128);
+    assert_eq!(usdc.balance(&settled.lp_wallet), 1_2000000i128);
+    assert_eq!(usdc.balance(&provider), provider_before);
+    assert_eq!(usdc.balance(&client.address), 0);
+}
