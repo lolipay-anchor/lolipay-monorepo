@@ -765,6 +765,7 @@ export function SlashAction({
   } | null>(null)
   const [unreadable, setUnreadable] = React.useState(false)
   const [now, setNow] = React.useState(() => Math.floor(Date.now() / 1000))
+  const typed = React.useRef(false)
 
   React.useEffect(() => {
     const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000)
@@ -780,7 +781,7 @@ export function SlashAction({
         deadline: st.slash_deadline,
         established: st.liability_established,
       })
-      setAmount(st.remaining)
+      if (!typed.current) setAmount(st.remaining)
       setUnreadable(st.liability_established === null)
     } catch {
       setState(null)
@@ -799,6 +800,7 @@ export function SlashAction({
       const { xdr, networkPassphrase } = await getSlashTx(client, order.id, amount)
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       await submitFn(signedXdr, networkPassphrase)
+      typed.current = false
       await load()
       onSlashed()
     } catch (err) {
@@ -811,6 +813,7 @@ export function SlashAction({
 
   const decidedAgainstProvider = order.resolution === (order.flow === 'TOP_UP' ? 'released' : 'refunded')
   const notLiable = state?.established === false && !decidedAgainstProvider
+  const overRemaining = state !== null && amount !== '' && BigInt(amount) > BigInt(state.remaining)
   const behindVerdict = state?.established === false && decidedAgainstProvider
   if (notLiable && order.status !== 'DISPUTED') return null
 
@@ -832,7 +835,10 @@ export function SlashAction({
           type="text"
           inputMode="numeric"
           value={amount}
-          onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ''))}
+          onChange={(e) => {
+            typed.current = true
+            setAmount(e.target.value.replace(/[^0-9]/g, ''))
+          }}
           disabled={busy}
           aria-label="Amount to recover, in USDC base units"
           data-testid="slash-amount"
@@ -841,7 +847,7 @@ export function SlashAction({
         <Button
           size="sm"
           loading={busy}
-          disabled={busy || notLiable || amount === '' || amount === '0'}
+          disabled={busy || notLiable || amount === '' || amount === '0' || overRemaining}
           onClick={slash}
           data-testid="slash-submit"
           aria-label="Recover from bond"
@@ -849,6 +855,11 @@ export function SlashAction({
           Recover
         </Button>
       </div>
+      {overRemaining && state && (
+        <p className="text-xs font-semibold text-lp-danger" role="alert" data-testid="slash-over">
+          {`The amount is more than the ${formatUSDC(BigInt(state.remaining))} USDC that is left to recover on this trade. Lower it before signing.`}
+        </p>
+      )}
       {state && behindVerdict && (
         <p className="text-xs font-semibold text-lp-amber" data-testid="slash-window">
           {BEHIND_VERDICT}
