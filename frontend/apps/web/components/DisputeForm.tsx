@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
-import type { DisputeReason, Flow } from '@lolipay/api-client'
+import { isTooManyAttempts, TOO_MANY_ATTEMPTS, type DisputeReason, type Flow } from '@lolipay/api-client'
 import { useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
 
 const NOTE_MAX_LEN = 500
@@ -41,6 +41,7 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
   const [note, setNote] = React.useState('')
   const [file, setFile] = React.useState<File | null>(null)
   const [fileError, setFileError] = React.useState<string | null>(null)
+  const fileInputRef = React.useRef<HTMLInputElement>(null)
   const { submit, isPending, error, reset } = useDisputeSubmit(submitFn)
 
   React.useEffect(() => {
@@ -77,6 +78,13 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
     }
     setFileError(null)
     setFile(f)
+  }
+
+  function handleRemoveFile() {
+    setFile(null)
+    setFileError(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+    fileInputRef.current?.focus()
   }
 
   async function handleSubmit() {
@@ -135,13 +143,26 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
       <input
         id="dispute-evidence"
         data-testid="dispute-evidence"
+        ref={fileInputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp,application/pdf"
         onChange={handleFileChange}
         className="mb-1 w-full text-xs text-lp-ink-soft"
       />
       {file && !fileError && (
-        <p className="mb-2 text-xs text-lp-muted">Attached: {file.name}</p>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="min-w-0 break-all text-xs text-lp-muted">Attached: {file.name}</p>
+          <button
+            type="button"
+            data-testid="dispute-remove-file"
+            aria-label={`Remove file ${file.name}`}
+            onClick={handleRemoveFile}
+            disabled={isPending}
+            className="min-h-[44px] shrink-0 px-3 text-xs font-semibold text-lp-danger disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Remove file
+          </button>
+        </div>
       )}
       {fileError && (
         <p className="mb-2 text-xs text-lp-danger" role="alert">
@@ -151,7 +172,7 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
 
       {error && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {error.message}
+          {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : error.message}
         </p>
       )}
 
