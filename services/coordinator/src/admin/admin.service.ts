@@ -1,3 +1,4 @@
+import { isHereNow } from '../lp/presence';
 import {
   BadGatewayException,
   BadRequestException,
@@ -130,7 +131,8 @@ export class AdminService {
       where: status ? { status } : {},
       omit: { alertEmail: false },
     });
-    return rows.map(withReachable);
+    const now = new Date();
+    return rows.map((row) => ({ ...withReachable(row), hereNow: isHereNow(row.lastHeartbeatAt, now) }));
   }
 
   async register(dto: RegisterLpDto, actorAddress: string) {

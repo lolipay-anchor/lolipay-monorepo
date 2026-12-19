@@ -71,3 +71,30 @@ describe('isTooManyAttempts', () => {
     expect(isTooManyAttempts(null)).toBe(false)
   })
 })
+
+describe('every 429 reads the same sentence, whatever the framework wrote', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+  const SENTENCE =
+    'Too many attempts. Wait a minute, then try again.'
+
+  it.each([
+    ['a framework body', { message: 'ThrottlerException: Too Many Requests' }],
+    ['an empty body', {}],
+  ])('with %s', async (_n, body) => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 429, json: async () => body })
+    await expect(getCustomer(client)).rejects.toMatchObject({ status: 429, message: SENTENCE })
+  })
+
+  it('leaves other statuses with their own words', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ message: 'bad field' }) })
+    await expect(getCustomer(client)).rejects.toMatchObject({ status: 400, message: 'bad field' })
+  })
+
+  it('leaves a 503 with its own words, not the sentence for too many attempts', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ message: 'partner down' }) })
+    await expect(getCustomer(client)).rejects.toMatchObject({ status: 503, message: 'partner down' })
+  })
+})

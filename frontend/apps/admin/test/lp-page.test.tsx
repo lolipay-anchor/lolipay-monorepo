@@ -289,10 +289,13 @@ describe('LPs page', () => {
     expect(vi.mocked(apiClient.getLps).mock.calls.length).toBe(listReadsBefore)
   })
 
-  it('shows the online dot when LP is online', async () => {
-    vi.mocked(apiClient.getLps).mockResolvedValueOnce([
-      { ...MOCK_LP, online: true },
-    ])
+  it.each([
+    [true, false],
+    [false, true],
+    [true, true],
+    [false, false],
+  ])('with the switch %s and a recent check-in %s, each tag shows only when its own fact is true', async (online, hereNow) => {
+    vi.mocked(apiClient.getLps).mockResolvedValueOnce([{ ...MOCK_LP, online, hereNow }])
 
     render(
       <TestProviders kit={fakeKit}>
@@ -300,10 +303,13 @@ describe('LPs page', () => {
       </TestProviders>,
     )
 
-    await waitFor(() => {
-      const onlineDot = screen.getByLabelText('online')
-      expect(onlineDot).toBeTruthy()
-    })
+    await waitFor(() => expect(screen.getByText('lp@example.com')).toBeTruthy())
+    const SWITCH = 'The provider\u2019s own switch. It does not say whether the app is open.'
+    const HERE = 'The provider\u2019s app checked in within the last 2 minutes.'
+    expect(screen.queryByTitle(SWITCH) !== null).toBe(online)
+    expect(screen.queryByTitle(HERE) !== null).toBe(hereNow)
+    expect(screen.queryByText('Switched on') !== null).toBe(online)
+    expect(screen.queryByText(/^Online/)).toBeNull()
   })
 
   it('shows approvalNote when present', async () => {
@@ -338,10 +344,10 @@ describe('LPs page', () => {
 
   it('summary strip shows the true global counts (not the filtered list) when a non-ALL filter chip is active', async () => {
     const ALL_LPS = [
-      { ...MOCK_LP, id: 'lp-1', status: 'APPROVED' as const, online: true },
-      { ...MOCK_LP, id: 'lp-2', status: 'APPROVED' as const, online: false },
-      { ...MOCK_LP, id: 'lp-3', status: 'PENDING' as const, online: true },
-      { ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: false },
+      { ...MOCK_LP, id: 'lp-1', status: 'APPROVED' as const, online: true, hereNow: true },
+      { ...MOCK_LP, id: 'lp-2', status: 'APPROVED' as const, online: true, hereNow: false },
+      { ...MOCK_LP, id: 'lp-3', status: 'PENDING' as const, online: false, hereNow: true },
+      { ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: true, hereNow: false },
     ]
 
     const SUSPENDED_LPS = [{ ...MOCK_LP, id: 'lp-4', status: 'SUSPENDED' as const, online: false }]
@@ -370,8 +376,9 @@ describe('LPs page', () => {
     })
     const pendingCard = screen.getByText('Pending').parentElement
     expect(pendingCard).toHaveTextContent('1')
-    const onlineCard = screen.getByText('Online now').parentElement
-    expect(onlineCard).toHaveTextContent('2')
+    const hereCard = screen.getAllByText('Here now').find((n) => n.parentElement?.textContent === 'Here now2')?.parentElement
+    expect(hereCard).toBeTruthy()
+    expect(screen.queryByText('Online now')).toBeNull()
   })
 
   it('shows loading state', async () => {
