@@ -347,12 +347,13 @@ export class Sep24Service {
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
+      const live = this.cfg.diditEnvironment === 'live';
       const restarted = needsNewSession(kyc, this.cfg.kycRequireAml)
         ? '<p>Your previous verification did not finish, so lolipay can no longer use it. Enter your details below and we will start a new one — this does not affect the USDC in your wallet.</p>'
         : '';
       return page(
         'Verify your identity',
-        `${credits}${restarted}<p>Next, our verification partner Didit checks your document — have your KTP or passport ready and your phone nearby.</p><form method="post" action="${escapeHtml(post('/identity'))}">${fields}<button type="submit">Continue</button></form>`,
+        `${credits}${restarted}${live ? '<p>Next, our verification partner Didit checks your document — have your KTP or passport ready and your phone nearby.</p>' : '<p>Next, our verification partner Didit runs this check in its test mode, which returns a test result and does not confirm a real document. Do not upload your own identity document. Use only a sample document that Didit offers you. Keep your phone nearby.</p>'}<form method="post" action="${escapeHtml(post('/identity'))}">${fields}<button type="submit">Continue</button></form>`,
       );
     }
     if (screen === 'waiting_on_identity') {
@@ -360,7 +361,7 @@ export class Sep24Service {
       if (vendor && popupMayOfferVendor(kyc)) {
         return page(
           'Verify your identity with Didit',
-          `${credits}<a class="btn" href="${escapeHtml(vendor)}" target="_blank" rel="noopener">Open Didit verification</a><p class="hint">On a computer, Didit shows a QR code — scan it with your phone and finish there. Keep this window open; it refreshes itself. Already finished on your phone? This page updates on its own.</p>`,
+          `${credits}${this.cfg.diditEnvironment === 'live' ? '' : '<p>This is a test. Do not upload your own identity document. Use only a sample document that Didit offers you.</p>'}<a class="btn" href="${escapeHtml(vendor)}" target="_blank" rel="noopener">Open Didit verification</a><p class="hint">On a computer, Didit shows a QR code — scan it with your phone and finish there. Keep this window open; it refreshes itself. Already finished on your phone? This page updates on its own.</p>`,
           10,
         );
       }
