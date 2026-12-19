@@ -114,19 +114,14 @@ describe('RealtimeGateway — handshake auth', () => {
     expect(socket.data).toEqual({ address: ADMIN, role: 'admin', cls: 'session' });
   });
 
-  it('LP connect: joins lp:assignments and bumps liveness WITHOUT touching online (intent)', async () => {
+  it('LP connect: joins lp:assignments and writes nothing to the provider row', async () => {
     const { gw, prisma } = makeGateway();
     const socket = makeSocket({ handshake: { auth: { token: 'valid-lp' }, headers: {} } });
     await gw.handleConnection(socket);
     expect(socket.data).toEqual({ address: LP_ADDR, role: 'lp', cls: 'session' });
     expect(socket.join).toHaveBeenCalledWith('lp:assignments');
-    expect(prisma.lp.update).toHaveBeenCalledWith({
-      where: { stellarAddress: LP_ADDR },
-      data: { lastHeartbeatAt: expect.any(Date) },
-    });
-
-    const call = (prisma.lp.update as jest.Mock).mock.calls[0][0];
-    expect(call.data).not.toHaveProperty('online');
+    expect(prisma.lp.update).not.toHaveBeenCalled();
+    expect(prisma.lp.updateMany).not.toHaveBeenCalled();
   });
 
   it('admin connect: also auto-joins the admin:orders room (gate fix wave Fix 3)', async () => {
@@ -400,7 +395,7 @@ describe('RealtimeGateway — presence (LP intent persists across disconnect)', 
     expect(prisma.lp.update).not.toHaveBeenCalled();
   });
 
-  it('a refresh (disconnect immediately followed by reconnect) leaves online untouched and re-bumps lastHeartbeatAt', async () => {
+  it('a refresh (disconnect immediately followed by reconnect) writes nothing to the provider row', async () => {
     const { gw, prisma } = makeGateway({ lpRow: { stellarAddress: LP_ADDR, status: 'APPROVED', online: true } });
     const socketA = makeSocket({ id: 'a', handshake: { auth: { token: 'valid-lp' }, headers: {} } });
     await gw.handleConnection(socketA);
@@ -409,9 +404,8 @@ describe('RealtimeGateway — presence (LP intent persists across disconnect)', 
     const socketB = makeSocket({ id: 'b', handshake: { auth: { token: 'valid-lp' }, headers: {} } });
     await gw.handleConnection(socketB);
 
-    for (const call of (prisma.lp.update as jest.Mock).mock.calls) {
-      expect(call[0].data).not.toHaveProperty('online');
-    }
+    expect(prisma.lp.update).not.toHaveBeenCalled();
+    expect(prisma.lp.updateMany).not.toHaveBeenCalled();
   });
 
   it('does not touch Lp.online while another socket for the same LP is still connected', async () => {
@@ -726,7 +720,6 @@ describe('a demoted socket loses the rooms the old role gave it', () => {
     await gw.handleJoinOrder(socket, { orderId: 'ord-1' });
 
     expect(socket.leave).toHaveBeenCalledWith('lp:assignments');
-    expect((gw as any).lpAddressesOnline.has(LP_ADDR)).toBe(false);
   });
 });
 
@@ -752,7 +745,7 @@ describe('a provider socket that closes before the connection finishes does not 
   const lpSocket = (extra: Record<string, any> = {}) =>
     makeSocket({ handshake: { auth: { token: 'valid-lp' }, headers: {} }, disconnected: false, ...extra });
 
-  it('closed during the role lookup: no presence bump, not marked online, and the socket slot is released', async () => {
+  it('closed during the role lookup: nothing is written and the socket slot is released', async () => {
     const { gw, prisma } = makeGateway();
     const socket = lpSocket({ id: 'gone-during-lookup' });
     (prisma.lp.findUnique as jest.Mock).mockImplementationOnce(async () => {
@@ -764,7 +757,6 @@ describe('a provider socket that closes before the connection finishes does not 
     await gw.handleConnection(socket);
 
     expect(prisma.lp.update).not.toHaveBeenCalled();
-    expect((gw as any).lpAddressesOnline.has(LP_ADDR)).toBe(false);
     expect((gw as any).socketsByAddress.get(LP_ADDR)?.size ?? 0).toBe(0);
   });
 
@@ -785,7 +777,7 @@ describe('a provider socket that closes before the connection finishes does not 
     expect((gw as any).socketsByAddress.get(LP_ADDR)?.size).toBe(1);
   });
 
-  it('closed while the room join is pending: the disconnect handler runs first, and the address is not marked online afterwards', async () => {
+  it('closed while the room join is pending: the disconnect handler runs first and the slot stays released', async () => {
     const { gw, prisma } = makeGateway();
     const socket = lpSocket({ id: 'gone-during-join' });
     socket.join = jest.fn(async () => {
@@ -796,15 +788,39 @@ describe('a provider socket that closes before the connection finishes does not 
     await gw.handleConnection(socket);
 
     expect(prisma.lp.update).not.toHaveBeenCalled();
-    expect((gw as any).lpAddressesOnline.has(LP_ADDR)).toBe(false);
     expect((gw as any).socketsByAddress.get(LP_ADDR)?.size ?? 0).toBe(0);
   });
 
-  it('an open socket still counts: bumped and marked online', async () => {
+  it('an open socket writes nothing to the provider row', async () => {
     const { gw, prisma } = makeGateway();
     const socket = lpSocket({ id: 'stays-open' });
     await gw.handleConnection(socket);
-    expect(prisma.lp.update).toHaveBeenCalledTimes(1);
-    expect((gw as any).lpAddressesOnline.has(LP_ADDR)).toBe(true);
+    expect(prisma.lp.update).not.toHaveBeenCalled();
+    expect(prisma.lp.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('a connected provider socket never writes lastHeartbeatAt, however long it stays open', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('three 60 second ticks with an open provider socket write nothing to lp', async () => {
+    const { gw, prisma } = makeGateway();
+    gw.onModuleDestroy();
+    const live = new RealtimeGateway(
+      { verify: () => ({ sub: LP_ADDR, cls: 'session', exp: FAR_FUTURE }) } as any,
+      { jwtSecret: JWT_SECRET, jwtIssuer: 'https://lolipay.app', jwtAudience: 'lolipay-app', adminAddresses: [ADMIN] } as any,
+      prisma,
+    );
+    try {
+      const socket = makeSocket({ handshake: { auth: { token: 'valid-lp' }, headers: {} } });
+      await live.handleConnection(socket);
+      await jest.advanceTimersByTimeAsync(3 * 60_000 + 1);
+      expect(socket.data.role).toBe('lp');
+      expect(prisma.lp.update).not.toHaveBeenCalled();
+      expect(prisma.lp.updateMany).not.toHaveBeenCalled();
+    } finally {
+      live.onModuleDestroy();
+    }
   });
 });
