@@ -48,7 +48,7 @@ const THROTTLED_BODY =
   'This anchor limits how often this page can be used, and that limit has been reached for the internet connection you are on — which may be shared with other people. Nothing about your transaction has changed. Leave it a while, then open this page again.';
 const DEAD_LINK_TITLE = 'This page can no longer be used';
 const DEAD_LINK_BODY =
-  'The link that opened this page has expired, or it points to a transaction this anchor cannot show you here. Anything you have already started is unaffected by this page closing. Open your wallet to see where it stands.';
+  'The link that opened this page has expired, or it points to a transaction this anchor cannot show you here. Anything you have already started is unaffected by this page closing. If your order was already open and your wallet can connect to app.lolipay.app, you can see it there by logging in with the same Stellar account.';
 const UNAVAILABLE_TITLE = 'This cannot go ahead right now';
 const UNAVAILABLE_BODY =
   'Something this anchor needs in order to continue is unavailable at the moment. It is not anything you did, and nothing you change here will get past it — this anchor is the only side that can clear it. Your transaction has not been refused. Come back to this page later.';

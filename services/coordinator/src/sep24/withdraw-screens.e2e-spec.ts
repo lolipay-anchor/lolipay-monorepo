@@ -77,9 +77,9 @@ describe('a withdrawal is never described to the user as a deposit', () => {
     expect(res.text).not.toMatch(/how much would you like to deposit/i);
   });
 
-  it('more_info_url names it a withdrawal, and the acceptance suite fetches that page', async () => {
+  it('the withdrawal more_info_url, followed without a session, serves the public withdrawal page; the acceptance suite fetches only the deposit one', async () => {
     const { id } = await openedWithdrawal(false);
-    const res = await http().get(`/sep24/more-info/${id}`).expect(200);
+    const res = await http().get(`/sep24/interactive/${id}/more-info`).expect(200);
     expect(res.text).toMatch(/sign in with the same wallet at <a href="https:\/\/app\.lolipay\.app">app\.lolipay\.app<\/a>.*whether a dispute can still be opened and until when/);
     expect(res.headers['content-type']).toMatch(/text\/html/);
     expect(res.text).toMatch(/lolipay withdrawal/);

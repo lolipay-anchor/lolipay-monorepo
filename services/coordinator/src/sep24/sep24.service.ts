@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  UnauthorizedException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { acceptedForFunds, popupMayOfferVendor } from '../kyc/screening-requirement';
@@ -70,6 +71,8 @@ const RAIL_WORDS: Record<Rail, string> = {
   EWALLET: 'e-wallet',
   QRIS: 'QRIS code',
 };
+
+const SIGNING_SCREENS: string[] = ['waiting_on_escrow', 'sign_funding', 'waiting_on_fiat', 'sign_release'];
 
 function shortAccount(a: string): string {
   return `${a.slice(0, 5)}…${a.slice(-5)}`;
@@ -388,6 +391,7 @@ export class Sep24Service {
         [
           `<p>The provider says they are sending <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account. This page refreshes itself.</p>`,
           '<p>When they mark it sent, a button appears here. <strong>That is their claim, not proof.</strong> Check your own bank account before you press it — pressing it releases your USDC to them.</p>',
+          '<p>Keep this window open and your device awake. If it closes, the order carries on without it.</p>',
           until
             ? `<p>If they never mark it sent, your USDC can be refunded out of the escrow after <strong>${until}</strong> — that route is open to anyone, including you. Once they do mark it sent, it closes, and only your confirmation or a dispute can settle the trade.</p>`
             : '',
@@ -781,13 +785,28 @@ export class Sep24Service {
     ].join('');
   }
 
-  async moreInfo(id: string): Promise<string> {
+  async owesSignature(id: string, token: string): Promise<boolean> {
+    let state: Awaited<ReturnType<Sep24Service['interactiveState']>>;
+    try {
+      state = await this.interactiveState(id, token);
+    } catch (e) {
+      if (e instanceof NotFoundException || e instanceof UnauthorizedException) return false;
+      throw e;
+    }
+    if (state.row.flow !== 'WITHDRAW') return false;
+    return SIGNING_SCREENS.includes(this.screenFor(state.row, state.kyc, state));
+  }
+
+  async moreInfo(id: string, withdrawalOnly = false): Promise<string> {
     const row = await this.prisma.sep24Transaction.findUnique({
       where: { id },
       include: { order: { select: { ...ORDER_FIELDS, lpPaymentDetails: true } } },
     });
-    if (!row) throw new NotFoundException('this anchor holds no such transaction');
+    if (!row || (withdrawalOnly && row.flow !== 'WITHDRAW')) {
+      throw new NotFoundException('this anchor holds no such transaction');
+    }
     const [tx] = await this.dress([row]);
+    const settled = tx.status === 'completed' || tx.status === 'refunded' ? (row.order?.settlementTxHash ?? null) : null;
     const noun = tx.kind === 'withdrawal' ? 'withdrawal' : 'deposit';
     const order = row.order && row.order.personId === row.personId ? row.order : null;
     const payment = this.paymentLine({ flow: row.flow, order });
@@ -797,7 +816,7 @@ export class Sep24Service {
         `<p>Status: <strong>${escapeHtml(tx.status)}</strong></p>`,
         `<p>Started: ${escapeHtml(tx.started_at)}</p>`,
         payment || (tx.message ? `<p>${escapeHtml(tx.message)}</p>` : ''),
-        this.settlementLine(tx.status, tx.stellar_transaction_id),
+        this.settlementLine(tx.status, settled),
         `<p>If something is wrong with this ${noun}, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>`,
       ].join(''),
     );

@@ -163,7 +163,7 @@ re-derived from the database on every request.
 | GET | `/auth?account=G…` | SEP-10 challenge; asking for one writes nothing |
 | POST | `/auth` | SEP-10 challenge exchange; the only route that accepts a signed transaction, and it verifies, never signs |
 | POST | `/webhooks/didit` | the verification provider's deliveries, HMAC-checked |
-| GET | `/sep24/more-info/:id` | a SEP-24 transaction's human-readable status page, by its id; for a funded deposit inside its pay window and not yet reported paid it shows the provider's payment details — see `SECURITY.md` |
+| GET | `/sep24/more-info/:id` | a SEP-24 transaction's human-readable status page, by its id; for a funded deposit inside its pay window and not yet reported paid it shows the provider's payment details — see `SECURITY.md`. A withdrawal's `more_info_url` no longer points here; this path keeps its behaviour and never redirects |
 
 ### App login (SEP-53 wallet authentication)
 
@@ -190,6 +190,7 @@ Both are limited to 30 requests per minute per IP.
 | POST | `/sep24/transactions/withdraw/interactive` | open a withdrawal (`SEP24_WITHDRAW_ENABLED`) |
 | GET | `/sep24/transactions`, `/sep24/transaction` | the token's transactions, one transaction |
 | GET | `/sep24/interactive/:id` | the interactive page |
+| GET | `/sep24/interactive/:id/more-info` | a withdrawal's `more_info_url` (a deposit gets 404). With the session cookie of the withdrawal's own account, and a screen that waits on the user (preparing, lock, waiting for the provider, release), it answers 302 to the interactive page; otherwise it serves the same public page as `/sep24/more-info/:id`, with no control on it. It sets `cross-origin-opener-policy: unsafe-none` so the wallet's popup stays attached, and sets no cookie |
 | POST | `/sep24/interactive/:id/identity`, `/amount`, `/paid` | the identity fields, the amount, the user's claim to have paid |
 | GET | `/sep24/interactive/:id/fund-tx`, `/release-tx`, `/fund.js`, `/release.js` | the unsigned withdrawal funding and release transactions, and the page scripts that sign and submit them from the browser |
 

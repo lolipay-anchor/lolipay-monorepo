@@ -26,7 +26,7 @@ describe('the screen that asks a wallet to sign', () => {
   const http = () => request(app.getHttpServer());
 
   async function atStatus(
-    status: 'CREATED' | 'MATCHED' | 'FUNDED' | 'FIAT_PAID',
+    status: 'CREATED' | 'MATCHED' | 'FUNDED' | 'FIAT_PAID' | 'DISPUTED' | 'RELEASED',
     flow: 'TOP_UP' | 'WITHDRAW',
   ) {
     const kp = Keypair.random();
@@ -115,6 +115,37 @@ describe('the screen that asks a wallet to sign', () => {
     const { page } = await atStatus('FUNDED', 'TOP_UP');
     expect(page.text).toMatch(/send your rupiah/i);
     expect(page.text).toMatch(/http-equiv="refresh"/i);
+  });
+
+  it.each(['CREATED', 'MATCHED', 'FUNDED', 'FIAT_PAID'] as const)(
+    'returns a withdrawal with a live session to the interactive page from its more-info url at %s',
+    async (status) => {
+      const { id, cookie } = await atStatus(status, 'WITHDRAW');
+      const res = await http().get(`/sep24/interactive/${id}/more-info`).set('Cookie', cookie);
+      expect(res.status).toBe(302);
+      expect(res.headers.location).toBe(`/sep24/interactive/${id}`);
+      expect(res.headers['cross-origin-opener-policy']).toBe('unsafe-none');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      if (status === 'MATCHED' || status === 'FIAT_PAID') {
+        const followed = await http().get(res.headers.location).set('Cookie', cookie).expect(200);
+        expect(followed.text).toContain('id="go"');
+      }
+    },
+  );
+
+  it('serves the public page, with no control on it, at the same url without a session or after the order is released', async () => {
+    const { id, cookie } = await atStatus('FIAT_PAID', 'WITHDRAW');
+    const cold = await http().get(`/sep24/interactive/${id}/more-info`).expect(200);
+    expect(cold.headers['cross-origin-opener-policy']).toBe('unsafe-none');
+    for (const control of ['id="go"', 'fund.js', 'release.js', '<form']) expect(cold.text).not.toContain(control);
+    const done = await atStatus('RELEASED', 'WITHDRAW');
+    await http().get(`/sep24/interactive/${done.id}/more-info`).set('Cookie', done.cookie).expect(200);
+    void cookie;
+  });
+
+  it('answers 404 on the withdrawal more-info url for a deposit, even with a session at MATCHED', async () => {
+    const { id, cookie } = await atStatus('MATCHED', 'TOP_UP');
+    await http().get(`/sep24/interactive/${id}/more-info`).set('Cookie', cookie).expect(404);
   });
 
   it('serves both signing scripts as javascript, which script-src self admits', async () => {

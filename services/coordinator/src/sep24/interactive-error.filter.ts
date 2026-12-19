@@ -9,7 +9,7 @@ const DEAD_LINK: Told = {
   title: 'This page can no longer be used',
   body:
     'The link that opened this page has expired, or it points to a transaction this anchor cannot show you here. ' +
-    'Anything you have already started is unaffected by this page closing. Open your wallet to see where it stands.',
+    'Anything you have already started is unaffected by this page closing. If your order was already open and your wallet can connect to app.lolipay.app, you can see it there by logging in with the same Stellar account.',
 };
 
 const SAID: Record<number, Told> = {

@@ -273,4 +273,19 @@ export class Sep24Controller {
   async moreInfo(@Param('id') id: string, @Res({ passthrough: true }) _res: Response) {
     return this.sep24.moreInfo(id);
   }
+
+  @UseFilters(InteractiveErrorFilter)
+  @Get('interactive/:id/more-info')
+  @Header('cross-origin-opener-policy', 'unsafe-none')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Header('content-type', 'text/html; charset=utf-8')
+  @Header('cache-control', 'no-store')
+  async returnToSigning(@Req() req: any, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const held = this.usableSession(req, id);
+    if (held && (await this.sep24.owesSignature(id, held))) {
+      res.redirect(302, `/sep24/interactive/${encodeURIComponent(id)}`);
+      return undefined;
+    }
+    return this.sep24.moreInfo(id, true);
+  }
 }

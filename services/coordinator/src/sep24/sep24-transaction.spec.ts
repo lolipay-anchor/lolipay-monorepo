@@ -1,5 +1,6 @@
 import { Account, MuxedAccount } from '@stellar/stellar-sdk';
 import { serializeSep24, Sep24Record } from './sep24-transaction';
+import { sessionCookieOptions } from './interactive-session';
 
 const G = 'GBKBPRR63VBOLS6MCWSC6ZRXVHBHYLEECZ627PH3LWJCRCI3LKWKJSWU';
 const MUXED = new MuxedAccount(new Account(G, '0'), '9').accountId();
@@ -61,6 +62,14 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
 
   it('writes started_at ending in Z, because the suite pastes it into a query string unencoded', () => {
     expect(serializeSep24(tx(), BASE).started_at).toBe('2026-08-28T10:00:00.000Z');
+  });
+
+  it('points a withdrawal at the page that can return it to signing, and a deposit at the public page', () => {
+    const id = '7a1f0c9e-0000-4000-8000-000000000001';
+    expect(serializeSep24(tx({ flow: 'WITHDRAW' }), BASE).more_info_url).toBe(
+      `https://api.lolipay.app${sessionCookieOptions(id).path}/more-info`,
+    );
+    expect(serializeSep24(tx({ flow: 'TOP_UP' }), BASE).more_info_url).toBe(`https://api.lolipay.app/sep24/more-info/${id}`);
   });
 
   it('gives an absolute more_info_url, the one format the suite actually enforces', () => {
@@ -210,7 +219,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       const wd = serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status: 'MATCHED', ...past }) }), BASE);
       expect(wd.user_action_required_by).toBe('2001-09-09T01:35:40.000Z');
       expect(wd.message).toMatch(/signing window .* closed/i);
-      expect(wd.message).not.toMatch(/open the withdrawal page and sign/i);
+      expect(wd.message).not.toMatch(/finish in the withdrawal window/i);
       const dep = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'FUNDED', ...past }) }), BASE);
       expect(dep.user_action_required_by).toBe('2001-09-09T01:46:40.000Z');
       expect(dep.message).toMatch(/can now return the escrow to them/i);
@@ -272,17 +281,19 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
   });
 
   describe('message names the action a wallet is waiting on the user for, which the spec asks for wherever a deadline is published', () => {
-    it('tells a withdrawing user at MATCHED to open the page and sign', () => {
+    it('tells a withdrawing user at MATCHED to finish in the withdrawal window before the cutoff, and promises nothing about a page that may be closed', () => {
       const out = serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status: 'MATCHED' }) }), BASE);
-      expect(out.message).toMatch(/open the withdrawal page/i);
-      expect(out.message).toMatch(/sign/i);
+      expect(out.message).toMatch(
+        /^If you have not locked your USDC yet, finish in the withdrawal window before \d+ \w+ \d{4} at \d\d:\d\d WIB\. If it is not locked in time, nothing leaves your wallet and this withdrawal expires\.$/,
+      );
+      expect(out.message).not.toMatch(/open the withdrawal page|app\.lolipay\.app/i);
     });
 
     it('tells a withdrawing user at FIAT_PAID to check the bank account before confirming, and never mentions a deadline', () => {
       const out = serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status: 'FIAT_PAID' }) }), BASE);
-      expect(out.message).toMatch(/check your bank account/i);
-      expect(out.message).toMatch(/confirm/i);
-      expect(out.message).not.toMatch(/within|before|deadline|by /i);
+      expect(out.message).toBe(
+        'The provider says the rupiah was sent. Check your bank account first. If the money is there, release the USDC in the withdrawal window. If it is not there, do not release it. Your USDC stays in escrow until you release it or a dispute is decided.',
+      );
     });
 
     it('tells a depositing user at FUNDED to send the rupiah to the account on the deposit page they opened, because more_info_url cannot show that account', () => {

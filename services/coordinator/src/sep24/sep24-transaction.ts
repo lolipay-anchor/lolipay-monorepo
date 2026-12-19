@@ -1,4 +1,5 @@
 import type { Flow, OrderStatus } from '../generated/prisma/client';
+import { sessionCookieOptions } from './interactive-session';
 import { accountOf } from '../sep10/account-signers.service';
 import { baseUnitsToUsdcString, splitFees } from '../money/money';
 import { sep24Status, Sep24Status } from './sep24-status';
@@ -68,7 +69,9 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
     id: record.id,
     kind: withdrawing ? 'withdrawal' : 'deposit',
     status,
-    more_info_url: `${assets.baseUrl}/sep24/more-info/${record.id}`,
+    more_info_url: withdrawing
+      ? `${assets.baseUrl}${sessionCookieOptions(record.id).path}/more-info`
+      : `${assets.baseUrl}/sep24/more-info/${record.id}`,
     started_at: record.startedAt.toISOString(),
     to: withdrawing ? null : accountOf(record.stellarAccount),
     kyc_verified: record.kycVerified,
@@ -123,14 +126,14 @@ function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; mes
         by: BigInt(cutoff),
         message:
           cutoff * 1000 > Date.now()
-            ? 'Open the withdrawal page and sign in your wallet to lock your USDC in escrow.'
+            ? `If you have not locked your USDC yet, finish in the withdrawal window before ${formatDeadline(cutoff)}. If it is not locked in time, nothing leaves your wallet and this withdrawal expires.`
             : 'The signing window for this withdrawal has closed; it will expire on its own. Start a new one from your wallet when you are ready.',
       };
     }
     if (order.status === 'FIAT_PAID') {
       return {
         message:
-          'The provider says the rupiah was sent. Check your bank account, then open the withdrawal page to confirm and release the USDC.',
+          'The provider says the rupiah was sent. Check your bank account first. If the money is there, release the USDC in the withdrawal window. If it is not there, do not release it. Your USDC stays in escrow until you release it or a dispute is decided.',
       };
     }
     return null;

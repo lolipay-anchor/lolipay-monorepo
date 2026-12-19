@@ -81,3 +81,17 @@ describe('the withdrawal pages name the one account the wallet must sign with', 
     expect(html).not.toContain('Varial');
   });
 });
+
+describe('the screen that waits for the provider tells the user to keep it open', () => {
+  it('says so once, after the warning that the provider claim is not proof', async () => {
+    const html = await render('WITHDRAW', 'FUNDED', G);
+    const sentence = '<p>Keep this window open and your device awake. If it closes, the order carries on without it.</p>';
+    expect(html.split(sentence)).toHaveLength(2);
+    expect(html.indexOf(sentence)).toBeGreaterThan(html.indexOf('releases your USDC to them.'));
+  });
+
+  it('does not promise a way back through app.lolipay.app until that route is proven', async () => {
+    const html = await render('WITHDRAW', 'FUNDED', G);
+    expect(html).not.toContain('app.lolipay.app');
+  });
+});

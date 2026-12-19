@@ -25,6 +25,7 @@ describe('the SEP-24 surface a wallet reads before it ever deposits', () => {
         ['GET interactive', () => http().get('/sep24/interactive/nope')],
         ['POST identity', () => http().post('/sep24/interactive/nope/identity').send({})],
         ['POST amount', () => http().post('/sep24/interactive/nope/amount').send({})],
+        ['GET interactive more-info', () => http().get('/sep24/interactive/nope/more-info')],
       ];
       for (const [name, call] of routes) {
         const res = await call();
