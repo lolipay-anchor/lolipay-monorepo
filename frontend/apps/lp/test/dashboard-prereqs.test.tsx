@@ -220,10 +220,10 @@ describe('the heartbeat the server stamped is read in device time', () => {
     vi.useRealTimers()
   })
 
-  it('a device an hour fast still prints 5 seconds for a beat the server stamped 5 seconds ago', () => {
+  it('a device an hour fast still prints about 5 seconds for a beat the server stamped 5 seconds ago', () => {
     serverIs(-3_600_000)
     mount(provider({ lastHeartbeatAt: new Date(T0 - 3_600_000 - 5_000).toISOString() }), ready)
-    expect(screen.getByText('last seen 5 s ago')).toBeTruthy()
+    expect(screen.getByText(/^last seen [56] s ago$/)).toBeTruthy()
   })
 
   it('the keeper\'s own beat stays in device time', () => {

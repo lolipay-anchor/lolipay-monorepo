@@ -92,15 +92,34 @@ describe('the server time is measured once per read and used only when it differ
     serverIs(d)
     expect(Math.abs(clockOffsetMs() - d)).toBeLessThan(1500)
   })
-  it('a slow answer is compared at the middle of the round trip', () => {
+  it('a slow answer stamped inside its round trip leaves a correct phone at exactly 0', () => {
     serverIs(0, 4000)
-    expect(Math.abs(clockOffsetMs())).toBeLessThan(1500)
+    expect(clockOffsetMs()).toBe(0)
   })
-  it.each([null, '', 'not a date'])('a Date header of %j leaves the device clock and no offset', (h) => {
+  it.each([null, '', 'not a date'])('a Date header of %j changes nothing', (h) => {
     serverIs(-600_000)
+    const before = clockOffsetMs()
     const sent = Date.now()
     noteServerTime(h, sent, sent)
-    expect(clockOffsetMs()).toBe(0)
+    expect(clockOffsetMs()).toBe(before)
+  })
+  it('a correct phone stays at exactly 0 through answers stamped anywhere inside their round trip', () => {
+    const t = Date.now()
+    ;[0, 0.1, 0.5, 0.99, 1].forEach((f, i) => {
+      const sent = t + i * 7000
+      const trip = 3000
+      noteServerTime(new Date(sent + f * trip).toUTCString(), sent, sent + trip)
+      expect(clockOffsetMs()).toBe(0)
+    })
+  })
+  it('a first answer with a long trip is off by at most the trip plus a second, and the next quick answer corrects it', () => {
+    const t = Date.now()
+    noteServerTime(new Date(t - 600_000 + 3000).toUTCString(), t, t + 6000)
+    expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 6000 + 1000)
+    expect(clockOffsetMs()).toBeGreaterThanOrEqual(-600_000 - 1000)
+    const u = t + 20_000
+    noteServerTime(new Date(u - 600_000 + 100).toUTCString(), u, u + 200)
+    expect(Math.abs(clockOffsetMs() + 600_000)).toBeLessThan(1500)
   })
   it('clock() is the device time plus the offset', () => {
     serverIs(600_000)
@@ -269,7 +288,8 @@ describe('a page paused while a request was in flight does not move the clock', 
   it('a round trip of ten seconds is still used', () => {
     const now = Date.now()
     noteServerTime(new Date(now - 600_000 - 5_000).toUTCString(), now - 10_000, now)
-    expect(Math.abs(clockOffsetMs() + 600_000)).toBeLessThan(1500)
+    expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 10_000 + 1000)
+    expect(clockOffsetMs()).toBeGreaterThanOrEqual(-600_000 - 1000)
   })
   it('H-1: the answer was stamped before a 30 minute pause, the account must not come back after the end', () => {
     const now = Date.now()
@@ -465,7 +485,7 @@ describe('when the tick is cleared: only when the account on the card changes', 
     view.rerender(card(o))
     expect(isTicked()).toBe(false)
   })
-  it('one answer with no parseable Date resets the offset, and that can cross the boundary too', () => {
+  it('one answer with no parseable Date changes nothing, so the tick stays', () => {
     serverIs(-600_000)
     const o = order({ refund_opens_at: nowSecs() - 300 })
     const view = ticked(o)
@@ -473,7 +493,7 @@ describe('when the tick is cleared: only when the account on the card changes', 
     const t = Date.now()
     noteServerTime(null, t, t)
     view.rerender(card(o))
-    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(isTicked()).toBe(true)
   })
 })
 
