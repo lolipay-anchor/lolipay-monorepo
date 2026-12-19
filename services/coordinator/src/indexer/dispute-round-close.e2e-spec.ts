@@ -421,6 +421,9 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
         await indexer.applyEvent({
           id: `cancel-race-${order.tradeId.slice(0, 12)}`,
           ledgerClosedAt: EVENT,
+          ledger: 3000,
+          transactionIndex: 1,
+          operationIndex: 0,
           topic: [nativeToScVal('disputed', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
           value: nativeToScVal(null),
           contractId: escrow,

@@ -38,7 +38,6 @@ const POST_SETTLE_TERMINAL = ['RELEASED', 'REFUNDED'] as const;
 const STATUS_BEFORE: Record<string, string[]> = {
   FUNDED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'EXPIRED', 'CANCELLED'],
   FIAT_PAID: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'EXPIRED', 'CANCELLED'],
-  DISPUTED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'EXPIRED', 'CANCELLED'],
   RELEASED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'DISPUTED', 'EXPIRED', 'CANCELLED'],
   REFUNDED: ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'DISPUTED', 'EXPIRED', 'CANCELLED'],
 };
@@ -311,7 +310,7 @@ export class IndexerService {
   }
 
   private async applyDisputedEvent(
-    ev: { value: any; contractId?: any; ledgerClosedAt?: string },
+    ev: EscrowEvent,
     order: { id: string; tradeId: string; status: string },
     toScVal: (t: any) => any,
   ): Promise<number> {
@@ -323,31 +322,14 @@ export class IndexerService {
       disputedBy = undefined;
     }
 
-    if ((POST_SETTLE_TERMINAL as readonly string[]).includes(order.status)) {
-      const contractId = eventContractId(ev) ?? this.cfg.escrowContractId;
-      const onChain = await this.stellar.getTradeStatusStrict(contractId, order.tradeId);
-      if (!onChain || onChain.status !== 'DISPUTED') {
-        return 0;
-      }
-
-      const res = await this.prisma.order.updateMany({
-        where: { id: order.id, status: { in: ['RELEASED', 'REFUNDED'] } },
-        data: { status: 'DISPUTED', disputeAt: disputeStampFor(ev) },
-      });
-      if (res.count === 0) return 0;
-      await this.reconcileDisputeMetadata(order.id, disputedBy);
-      await this.notifySafely(order, 'DISPUTED');
-      return 1;
-    }
-
-    const target = 'DISPUTED';
+    const pos = eventPosOf(ev);
     const res = await this.prisma.order.updateMany({
-      where: { id: order.id, status: { in: STATUS_BEFORE[target] as any[] } },
-      data: { status: target as any, disputeAt: disputeStampFor(ev) },
+      where: { id: order.id, eventPos: { lt: pos } },
+      data: { status: 'DISPUTED', disputeAt: disputeStampFor(ev), eventPos: pos },
     });
     if (res.count === 0) return 0;
     await this.reconcileDisputeMetadata(order.id, disputedBy);
-    await this.notifySafely(order, target);
+    await this.notifySafely(order, 'DISPUTED');
     return 1;
   }
 

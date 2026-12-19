@@ -76,7 +76,7 @@ function make(status: string, stellarOverrides: Record<string, any> = {}, orderO
 }
 
 describe('the indexer refuses to lose an event it could not verify', () => {
-  it('a post-settlement dispute whose chain read fails throws, so the cursor cannot advance past it', async () => {
+  it('a post-settlement dispute no longer reads the chain, so a chain that is down cannot lose it', async () => {
     const { svc, prisma } = make('RELEASED', {
       getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')),
     });
@@ -87,9 +87,9 @@ describe('the indexer refuses to lose an event it could not verify', () => {
         value: nativeToScVal({ by: 'GUSER' }),
         contractId: 'CXXX',
       }),
-    ).rejects.toThrow('rpc down');
+    ).resolves.toBe(1);
 
-    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.order.updateMany).toHaveBeenCalled();
   });
 
   it('index() leaves the cursor where it was when applying an event threw', async () => {
