@@ -323,7 +323,8 @@ describe('the withdrawal signing claims follow the page script', () => {
     expect(text).toContain("The address must be the withdrawal's own account")
     expect(text).toContain('Test SDF Network ; September 2015')
     expect(text).toContain('names a signerAddress, it must be the same account')
-    expect(text).toContain('is refused, and nothing is signed')
+    expect(text).toContain('the page stops before it asks for a signature, so nothing is signed')
+    expect(text).toContain('the page does not send that signature to the network')
     expect(text).not.toContain('Any wallet that answers that protocol')
     expect(text).not.toContain('then an address, then a signature')
   })
@@ -331,7 +332,7 @@ describe('the withdrawal signing claims follow the page script', () => {
   it('says what the page tells the person when it cannot reach the wallet', async () => {
     const text = await read()
 
-    expect(text).toContain('install the Varial browser extension and add the account of the withdrawal to it, or to turn Varial on, and then to reload the page')
+    expect(text).toContain('when it cannot reach a wallet for the first signature it tells the person to install the Varial browser extension, formerly called Freighter, and add the account of the withdrawal to it, or to turn Varial on, and then to reload the page')
     expect(text).not.toContain('open the link in a browser where their wallet is installed')
   })
 
@@ -345,6 +346,13 @@ describe('the withdrawal signing claims follow the page script', () => {
     const text = await read()
 
     expect(text).toContain('kyc_verified can be true after a test identity check')
+  })
+
+  it('does not say pending_anchor means the order is being prepared on pending_user', async () => {
+    const text = await read()
+
+    expect(text).toContain('and on pending_anchor while the provider is paying')
+    expect(text).not.toContain('while the order is being prepared')
   })
 
   it('says a disputed withdrawal also reports pending_anchor', async () => {
