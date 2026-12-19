@@ -1779,3 +1779,24 @@ mod the_holder_files_first {
         the_remedy_ends_a_day_after_an_early_verdict(Flow::Withdraw);
     }
 }
+
+#[test]
+fn the_slashed_total_is_stored_under_the_key_the_coordinator_reads() {
+    use soroban_sdk::{bytes, testutils::storage::Persistent as _, xdr::ToXdr, TryIntoVal};
+
+    let (env, client, _admin, _usdc, _resolver) = setup();
+    let trade_id = BytesN::from_array(&env, &[0xab; 32]);
+    let stored = env.as_contract(&client.address, || {
+        crate::storage::add_slashed(&env, &trade_id, 7);
+        env.storage().persistent().all()
+    });
+
+    assert_eq!(stored.len(), 1);
+    let (key, value) = stored.iter().next().unwrap();
+    let total: i128 = value.try_into_val(&env).unwrap();
+    assert_eq!(total, 7);
+    assert_eq!(
+        key.to_xdr(&env),
+        bytes!(&env, 0x0000001000000001000000020000000f00000007536c6173686564000000000d00000020abababababababababababababababababababababababababababababababab)
+    );
+}
