@@ -191,6 +191,37 @@ describe('a stood-down provider (suspended or revoked) finishes the orders it al
     expect(screen.queryByTestId('stood-down-empty')).toBeNull()
   })
 
+  it('does not show an account that an earlier, approved screen left in the Assign page cache', async () => {
+    queryClient.setQueryData(['assignments'], [{ order: order({ flow: 'WITHDRAW', status: 'FUNDED', payment_instructions: 'BCA 999 a/n Seller' }) }])
+    vi.mocked(apiClient.getAssignments).mockReturnValue(new Promise(() => {}))
+    mount('SUSPENDED')
+    await screen.findByTestId('stood-down-notice')
+    expect(screen.queryByText(/BCA 999/)).toBeNull()
+    expect(screen.queryByText('Do not pay this order')).toBeNull()
+  })
+
+  it('a withdrawal card flips to its closing text when the window ends, with no re-render by the test', async () => {
+    vi.useFakeTimers()
+    try {
+      const end = nowSecs() + 10
+      vi.mocked(apiClient.getAssignments).mockResolvedValue([
+        { order: order({ flow: 'WITHDRAW', status: 'FUNDED', refund_opens_at: end }) },
+      ])
+      mount('SUSPENDED')
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(screen.getByRole('button', { name: 'Mark fiat paid — sign' })).toBeTruthy()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(14_000)
+      })
+      expect(screen.getByText(/The time to mark this order as paid ended at/)).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Mark fiat paid — sign' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('still offers Disconnect', async () => {
     mount('REVOKED')
     await waitFor(() => expect(screen.getByText('Disconnect')).toBeTruthy())

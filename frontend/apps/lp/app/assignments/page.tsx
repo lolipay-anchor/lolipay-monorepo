@@ -279,6 +279,7 @@ export function ConfirmReleaseSheet({
 interface AssignmentCardProps {
   assignment: Assignment
   onRefetch: () => void
+  stale?: boolean
 
   submitFn?: SubmitFn
 }
@@ -286,6 +287,7 @@ interface AssignmentCardProps {
 export function AssignmentCard({
   assignment,
   onRefetch,
+  stale = false,
   submitFn = defaultSubmit,
 }: AssignmentCardProps) {
   const { order } = assignment
@@ -462,6 +464,15 @@ export function AssignmentCard({
 
   return (
     <Card>
+      {stale && lpIsFiatPayer && order.status === 'FUNDED' && !!order.payment_instructions && (
+        <p
+          data-testid="stale-order-warning"
+          role="alert"
+          className="mb-3 rounded-xl border border-lp-amber/40 bg-lp-amber-soft p-3 text-sm text-lp-ink"
+        >
+          <strong>Do not send the rupiah yet.</strong> We could not refresh this order, so it may have changed. This page tries again by itself while it is open. Send only after this message is gone. Already sent it? Do not send it again, and keep your receipt.
+        </p>
+      )}
       {}
       <div className="mb-2 flex items-center justify-between">
         <p className="font-geist text-sm font-semibold text-lp-ink">
@@ -831,6 +842,7 @@ export default function AssignmentsPage() {
                 key={a.order.id}
                 assignment={a}
                 onRefetch={refetch}
+                stale={assignmentsFailed}
               />
             ))}
           </div>

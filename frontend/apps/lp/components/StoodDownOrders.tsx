@@ -12,7 +12,7 @@ const PRE_CHAIN: Order['status'][] = ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN']
 export function StoodDownOrders() {
   const qc = useQueryClient()
   const { data, isError, fetchStatus, errorUpdateCount } = useQuery({
-    queryKey: ['assignments'],
+    queryKey: ['stoodDownAssignments'],
     queryFn: () => getAssignments(client),
     refetchInterval: 7_000,
   })
@@ -36,7 +36,7 @@ export function StoodDownOrders() {
         <AssignmentCard
           key={a.order.id}
           assignment={a}
-          onRefetch={() => qc.invalidateQueries({ queryKey: ['assignments'] })}
+          onRefetch={() => qc.invalidateQueries({ queryKey: ['stoodDownAssignments'] })}
         />
       ))}
     </div>

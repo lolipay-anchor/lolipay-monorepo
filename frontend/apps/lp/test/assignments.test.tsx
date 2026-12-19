@@ -1089,7 +1089,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('rejects an oversized file client-side without calling uploadProof', () => {
-    const order = makeOrder({ status: 'FUNDED', flow: 'WITHDRAW' })
+    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW' })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1105,7 +1105,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('rejects an unsupported file type client-side', () => {
-    const order = makeOrder({ status: 'FUNDED', flow: 'WITHDRAW' })
+    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW' })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1121,7 +1121,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('shows the uploaded state and hides the file input once order.proof_url is set', () => {
-    const order = makeOrder({ status: 'FUNDED', flow: 'WITHDRAW', proof_url: '/uploads/existing.jpg' })
+    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: '/uploads/existing.jpg' })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1134,7 +1134,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('require_proof=true, no proof yet: Mark-paid stays disabled (even checked) and shows the hint', () => {
-    const order = makeOrder({ status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
+    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
 
     render(
       <TestProviders kit={fakeKit}>
@@ -1154,6 +1154,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
 
   it('require_proof=true, proof already uploaded: Mark-paid enables once checked', () => {
     const order = makeOrder({
+      payment_instructions: 'BCA 999 a/n Seller',
       status: 'FUNDED',
       flow: 'WITHDRAW',
       proof_url: '/uploads/receipt.jpg',
@@ -1177,7 +1178,7 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   it('require_proof=false: Mark-paid is never gated by proof, regardless of upload state', () => {
-    const order = makeOrder({ status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
+    const order = makeOrder({ payment_instructions: 'BCA 999 a/n Seller', status: 'FUNDED', flow: 'WITHDRAW', proof_url: null })
 
     render(
       <TestProviders kit={fakeKit}>
