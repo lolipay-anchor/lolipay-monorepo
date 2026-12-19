@@ -76,10 +76,23 @@ describe('through the real guard, with RESOLVER_ADDRESS set', () => {
   afterAll(() => h.app.close());
   beforeEach(() => jest.clearAllMocks());
 
+  it('refuses a slash with no, negative or non-numeric expected_recovered, before any service runs', async () => {
+    for (const q of ['', '&expected_recovered=', '&expected_recovered=-1', '&expected_recovered=abc', '&expected_recovered=1.5', '&expected_recovered=1e3']) {
+      const res = await as(h.app, 'resolver').get(`/orders/${ID}/tx/slash?amount=1${q}`).expect(400);
+      expect(res.body.message).toBe('This page is out of date, so nothing was sent. Reload it, then check how much has already been recovered before you press Recover. If you see this again after reloading, the console is still being updated. Try again in a few minutes.');
+    }
+    expect(h.tx.buildSlashTx).not.toHaveBeenCalled();
+  });
+
+  it('hands the figure the page saw to the service as a bigint', async () => {
+    await as(h.app, 'resolver').get(`/orders/${ID}/tx/slash?amount=1&expected_recovered=40`).expect(200);
+    expect(h.tx.buildSlashTx).toHaveBeenCalledWith(ID, 'GCALLER', 1n, 'resolver', 40n);
+  });
+
   it('gives the resolver the verdict routes and admin/me', async () => {
     await as(h.app, 'resolver').get(`/orders/${ID}/tx/resolve?outcome=refund`).expect(200);
-    await as(h.app, 'resolver').get(`/orders/${ID}/tx/slash?amount=1`).expect(200);
-    expect(h.tx.buildSlashTx).toHaveBeenCalledWith(ID, 'GCALLER', 1n, 'resolver');
+    await as(h.app, 'resolver').get(`/orders/${ID}/tx/slash?amount=1&expected_recovered=0`).expect(200);
+    expect(h.tx.buildSlashTx).toHaveBeenCalledWith(ID, 'GCALLER', 1n, 'resolver', 0n);
     await as(h.app, 'resolver').get(`/orders/${ID}/slash-state`).expect(200);
     const me = await as(h.app, 'resolver').get('/admin/me').expect(200);
     expect(me.body).toEqual({ role: 'resolver' });
@@ -123,7 +136,7 @@ describe('through the real guard, with RESOLVER_ADDRESS set', () => {
 
   it('refuses the console admin on both verdict routes, and still lets it attest', async () => {
     await as(h.app, 'admin').get(`/orders/${ID}/tx/resolve?outcome=refund`).expect(403);
-    await as(h.app, 'admin').get(`/orders/${ID}/tx/slash?amount=1`).expect(403);
+    await as(h.app, 'admin').get(`/orders/${ID}/tx/slash?amount=1&expected_recovered=0`).expect(403);
     expect(h.tx.buildResolveTx).not.toHaveBeenCalled();
     expect(h.tx.buildSlashTx).not.toHaveBeenCalled();
     await as(h.app, 'admin').post(`/admin/orders/${ID}/attest`).expect(200);
@@ -137,7 +150,7 @@ describe('through the real guard, with RESOLVER_ADDRESS unset', () => {
 
   it('keeps the console admin on both verdict routes, as today', async () => {
     await as(h.app, 'admin').get(`/orders/${ID}/tx/resolve?outcome=refund`).expect(200);
-    await as(h.app, 'admin').get(`/orders/${ID}/tx/slash?amount=1`).expect(200);
+    await as(h.app, 'admin').get(`/orders/${ID}/tx/slash?amount=1&expected_recovered=0`).expect(200);
   });
 
   it('still answers admin/me for the admin', async () => {
