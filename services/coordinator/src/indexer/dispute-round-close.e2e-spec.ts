@@ -335,6 +335,7 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
           status,
           lpId: lp.id,
           settledAt: status === 'RELEASED' ? new Date(Date.now() - 60_000) : null,
+          settledStatus: status === 'RELEASED' ? 'RELEASED' : null,
           disputeBy: null,
           disputeReason: null,
           disputeNote: null,
@@ -385,13 +386,18 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
     it('a row that turns DISPUTED between the read and the write refuses the filing and keeps it untouched', async () => {
       const order = await seedFiatPaid();
       const original = prisma.order.updateMany.bind(prisma.order);
-      const spy = jest.spyOn(prisma.order, 'updateMany').mockImplementationOnce(((args: any) => {
+      let raced = false;
+      const spy = jest.spyOn(prisma.order, 'updateMany').mockImplementation(((args: any) => {
+        const isThisFiling = !raced && args?.where?.id === order.id && args?.data && 'disputeBy' in args.data;
+        if (!isThisFiling) return original(args);
+        raced = true;
         return prisma.order
           .update({ where: { id: order.id }, data: { status: 'DISPUTED', disputeAt: new Date() } })
           .then(() => original(args));
       }) as any);
       const res = await file(userKp, order.id, 'raced');
       spy.mockRestore();
+      expect(raced).toBe(true);
       expect(res.status).toBe(409);
       const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
       expect(row).toMatchObject({ status: 'DISPUTED', disputeBy: null, disputeNote: null });
