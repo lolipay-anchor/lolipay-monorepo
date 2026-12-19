@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent, renderHook, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@lolipay/api-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lolipay/api-client')>()
-  return { ...actual, getAssignments: vi.fn(), getLpMe: vi.fn(), getMarkPaidTx: vi.fn() }
+  return { ...actual, getAssignments: vi.fn(), getLpMe: vi.fn(), getMarkPaidTx: vi.fn(), uploadProof: vi.fn() }
 })
 
 const { AssignmentCard } = await import('@/app/assignments/page')
@@ -22,6 +22,7 @@ const AssignmentsPage = (await import('@/app/assignments/page')).default
 const { default: DashboardPage } = await import('@/app/page')
 const { StoodDownOrders } = await import('@/components/StoodDownOrders')
 const apiClient = await import('@lolipay/api-client')
+const { useListStale } = await import('@/hooks/useListStale')
 
 const nowSecs = () => Math.floor(Date.now() / 1000)
 const FIAT = formatIDR(1500000)
@@ -155,7 +156,7 @@ describe('row 807: the card counts with the server time and says when the device
   })
   it('the top-up card says the same, ending in "to confirm this payment"', () => {
     serverIs(-600_000)
-    render(card(order({ flow: 'TOP_UP', payment_instructions: undefined, refund_opens_at: nowSecs() - 240 })))
+    render(card(order({ flow: 'TOP_UP', payment_instructions: undefined, refund_opens_at: nowSecs() - 270 })))
     expect(screen.getByText(CLOCK(10, 'fast', 'about 5 min', 'confirm this payment'))).toBeTruthy()
     expect(screen.getByRole('button', { name: /Confirm receipt/ })).toBeTruthy()
   })
@@ -195,5 +196,34 @@ describe('every list read reports the server time to the clock', () => {
     render(<TestProviders kit={fakeKit}>{ui}</TestProviders>)
     await vi.waitFor(() => expect(apiClient.getAssignments).toHaveBeenCalled())
     expect(vi.mocked(apiClient.getAssignments).mock.calls[0][1]).toBe(noteServerTime)
+  })
+})
+
+describe('the age of a list is a device-time difference, whatever the server clock says', () => {
+  const stale = (updatedAt: number) =>
+    renderHook(() => useListStale(true, updatedAt, false), { wrapper: ({ children }) => <TestProviders kit={fakeKit}>{children}</TestProviders> }).result.current
+
+  it('a fresh list is fresh on a device 10 minutes slow', () => {
+    serverIs(600_000)
+    expect(stale(Date.now() - 5_000)).toBe(false)
+  })
+  it('an old list is old on a device 10 minutes fast', () => {
+    serverIs(-600_000)
+    expect(stale(Date.now() - 25_000)).toBe(true)
+  })
+})
+
+describe('a receipt without a typed payment time is stamped with the server time', () => {
+  it('on a device 10 minutes fast the stamp is not in the server future', async () => {
+    serverIs(-600_000)
+    vi.mocked(apiClient.uploadProof).mockResolvedValue(order() as never)
+    render(card(order()))
+    fireEvent.change(screen.getByTestId('proof-rrn-input'), { target: { value: 'ABC123456789' } })
+    fireEvent.change(screen.getByTestId('proof-amount-input'), { target: { value: '1500000' } })
+    const file = new File(['x'], 'r.jpg', { type: 'image/jpeg' })
+    fireEvent.change(screen.getByTestId('proof-upload-input'), { target: { files: [file] } })
+    await waitFor(() => expect(apiClient.uploadProof).toHaveBeenCalled())
+    const meta = vi.mocked(apiClient.uploadProof).mock.calls[0][3] as { paidAt: string }
+    expect(Math.abs(Date.parse(meta.paidAt) - (Date.now() - 600_000))).toBeLessThan(3000)
   })
 })

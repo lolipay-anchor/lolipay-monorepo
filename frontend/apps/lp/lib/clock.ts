@@ -2,7 +2,9 @@ const ONE_MINUTE_MS = 60_000
 
 let offsetMs = 0
 
-export const clock = () => Date.now() + offsetMs
+export const deviceNow = () => Date.now()
+
+export const clock = () => deviceNow() + offsetMs
 
 export const clockOffsetMs = () => offsetMs
 

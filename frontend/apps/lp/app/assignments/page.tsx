@@ -364,7 +364,7 @@ export function AssignmentCard({
         ? {
             rrn: cleanRrn,
             paidAmount: String(parseInt(proofAmount, 10)),
-            paidAt: proofPaidAt ? new Date(proofPaidAt).toISOString() : new Date().toISOString(),
+            paidAt: proofPaidAt ? new Date(proofPaidAt).toISOString() : new Date(clock()).toISOString(),
           }
         : undefined
       await uploadProof(client, order.id, file, meta)
