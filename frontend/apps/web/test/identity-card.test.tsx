@@ -293,6 +293,18 @@ describe('the identity form says what to type and sends what it shows', () => {
     expect((screen.getByLabelText('Email address') as HTMLInputElement).maxLength).toBe(255)
   })
 
+  it('does not send a Last name that is only a space when the button is pressed', async () => {
+    answering({ status: 'NEEDS_INFO', fields: FIELDS })
+    mount()
+    await screen.findByTestId('identity-form')
+    change('first_name', 'Budi')
+    change('last_name', ' ')
+    change('email_address', 'b@example.com')
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false)
+  })
+
   it('sends the document type and the country it shows when the person never touches them', async () => {
     answering({ status: 'NEEDS_INFO', fields: FIELDS })
     mount()

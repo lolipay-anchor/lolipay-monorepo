@@ -408,6 +408,21 @@ describe('the identity form says what to type and sends what it shows', () => {
     )
   })
 
+  it('does not send a Last name that is only a space, and does not send a country of nine letters', async () => {
+    mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? { id: 'GDCP' } : NOT_STARTED))
+    mount({ identityAccepted: false })
+    await fill()
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: ' ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false)
+    fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Santoso' } })
+    fireEvent.change(screen.getByLabelText('Country that issued it (3-letter code)'), { target: { value: 'Indonesia' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(mockRequest.mock.calls.some((c) => c[0] === 'PUT')).toBe(false)
+  })
+
   it('sends the document type and the country it shows when the person never touches them', async () => {
     mockRequest.mockImplementation(async (method: string) => (method === 'PUT' ? { id: 'GDCP' } : NOT_STARTED))
     mount({ identityAccepted: false })

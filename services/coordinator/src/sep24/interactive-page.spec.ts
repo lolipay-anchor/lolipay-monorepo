@@ -206,10 +206,9 @@ describe('every screen wears the same small stylesheet', () => {
 
 describe('the identity form says what to type', () => {
   it('labels the name fields and lets the browser autofill them', () => {
-    const first = identityField('first_name');
-    expect(first).toContain('<label for="first_name">First name</label>');
-    expect(first).toContain('autocomplete="given-name"');
-    expect(first).toContain('required');
+    expect(identityField('first_name')).toBe(
+      '<label for="first_name">First name</label><input id="first_name" name="first_name" required maxlength="255" pattern=".*\\S.*" title="Fill in this box. Spaces alone do not count." autocomplete="given-name">',
+    );
     expect(identityField('last_name')).toContain('Last name');
     expect(identityField('last_name')).toContain('autocomplete="family-name"');
   });
@@ -222,7 +221,10 @@ describe('the identity form says what to type', () => {
       expect(html).toContain('title="Fill in this box. Spaces alone do not count."');
     }
     expect(identityField('email_address')).toContain('maxlength="255"');
-    expect(new RegExp('.*\\S.*').test('  ')).toBe(false);
+    const blank = new RegExp('^(?:.*\\S.*)$', 'v');
+    expect(blank.test('  ')).toBe(false);
+    expect(blank.test('Sukarno')).toBe(true);
+    expect(blank.test(' a ')).toBe(true);
   });
 
   it('tells a person with one name to write it in both boxes, under the last name', () => {
@@ -250,15 +252,14 @@ describe('the identity form says what to type', () => {
   });
 
   it('fills the issuing country with IDN and accepts only a three-letter code', () => {
-    const html = identityField('id_country_code');
-    expect(html).toContain('<label for="id_country_code">Country that issued it (3-letter code)</label>');
-    expect(html).toContain('value="IDN" pattern="[A-Za-z]{3}" maxlength="3"');
-    expect(html).toContain('title="Use the 3-letter code, for example IDN for Indonesia."');
-    expect(html).toContain('<p class="hint" id="id_country_code_hint">Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.</p>');
+    expect(identityField('id_country_code')).toBe(
+      '<label for="id_country_code">Country that issued it (3-letter code)</label><input id="id_country_code" name="id_country_code" value="IDN" pattern="[A-Za-z]{3}" maxlength="3" title="Use the 3-letter code, for example IDN for Indonesia." autocapitalize="characters" required aria-describedby="id_country_code_hint">' +
+        '<p class="hint" id="id_country_code_hint">Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.</p>',
+    );
   });
 
   it('the pattern means three letters and nothing else', () => {
-    const three = new RegExp('^(?:[A-Za-z]{3})$');
+    const three = new RegExp('^(?:[A-Za-z]{3})$', 'v');
     expect(three.test('IDN')).toBe(true);
     expect(three.test('Indonesia')).toBe(false);
     expect(three.test('ID')).toBe(false);
