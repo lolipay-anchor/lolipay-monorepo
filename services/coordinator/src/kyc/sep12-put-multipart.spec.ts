@@ -88,6 +88,14 @@ describe('put with multipart', () => {
     expect(service.put).not.toHaveBeenCalled();
   });
 
+  it.each(['__proto__', 'constructor', 'prototype'])('put with multipart and a field named %s is dropped by the validation and pollutes nothing', async (name) => {
+    const res = await put().field(name, stranger).field('first_name', 'Ana');
+    expect(res.status).toBe(202);
+    expect(service.put).toHaveBeenCalledWith(account, { first_name: 'Ana' });
+    expect(({} as any).first_name).toBeUndefined();
+    expect(({} as any).id).toBeUndefined();
+  });
+
   it('put with a body of a type this endpoint does not read answers 415 and writes nothing', async () => {
     const res = await put().set('content-type', 'text/plain').send('first_name=Ana');
     expect(res.status).toBe(415);
