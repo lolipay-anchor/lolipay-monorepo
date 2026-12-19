@@ -309,6 +309,20 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(dropped.urgency).toBe('routine');
     expect(dropped.text).toContain('1 refusal');
     expect(dropped.text).not.toContain('late refusal lands');
+    expect(dropped.text).toContain('a replaced webhook secret');
+  });
+
+  it('sends a new alert when a second refusal is dropped after the first, instead of waiting out the repeat window', async () => {
+    const { svc, raised, refusals } = quiet();
+    refusals.droppedOutOfSession('x', true, 'sess-a');
+    await svc.checkAndAlert();
+    const first = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    raised.length = 0;
+    refusals.droppedOutOfSession('x', true, 'sess-b');
+    await svc.checkAndAlert();
+    const second = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+    expect(second.text).toContain('sess-b');
   });
 
   it('names the session of the most recent dropped refusal, so an operator can compare it with the sessions opened before signing began', async () => {

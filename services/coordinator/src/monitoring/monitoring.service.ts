@@ -506,12 +506,12 @@ export class MonitoringService {
           : '';
       alerts.push({
         key: 'didit_out_of_session_deliveries',
-        fingerprint: `${10 ** Math.floor(Math.log10(refusals.outOfSession))}+`,
+        fingerprint: `${10 ** Math.floor(Math.log10(refusals.outOfSession))}+${refusals.outOfSessionRefusals > 0 ? `:r${refusals.outOfSessionRefusals}` : ''}`,
         urgency: 'routine',
         text:
           `${refusals.outOfSession} ${refusals.outOfSession === 1 ? 'delivery' : 'deliveries'} since this coordinator started, within the last 24 hours, were dropped${refusalsNote} ` +
           `— the most recent because ${refusals.outOfSessionReason}. A late approval for a session a customer abandoned and re-registered after is normal and stays dropped while the newer session still holds the row; ` +
-          `a refusal is dropped only when neither a valid signature nor the row's own session shows this anchor opened it, which is a stranger naming a customer or a session opened before signing began; a steady stream means session ids no longer match what this anchor opened.`,
+          `a refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: a stranger naming a customer, a session opened before signing began, or a replaced webhook secret.`,
       });
     }
 
