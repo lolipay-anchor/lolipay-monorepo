@@ -2,6 +2,7 @@ import { Keypair, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk';
 import { RecoveredFigureMovedError, StellarReadService, slashedLedgerKey } from './stellar-read.service';
 
 const STAKING = 'CD2OHPGEJPZGV5JQJUV6C3HTU274HPIFR2SCV4TKMJM3J3YXEIB4GFOO';
+const ESCROW = StrKey.encodeContract(Buffer.alloc(32, 7));
 const TRADE_ID = 'ab'.repeat(32);
 const CALLER = Keypair.random().publicKey();
 const LP = Keypair.random().publicKey();
@@ -19,7 +20,7 @@ function build(reads: any[][]) {
     rpcUrl: 'x',
     networkPassphrase: 'Test SDF Network ; September 2015',
     stakingContractId: STAKING,
-    escrowContractId: STAKING,
+    escrowContractId: ESCROW,
   } as any);
   const getLedgerEntries = jest.fn();
   for (const entries of reads) getLedgerEntries.mockResolvedValueOnce({ entries });
@@ -43,6 +44,17 @@ describe('the slash envelope is built from one ledger read that carries both the
     expect(getLedgerEntries).toHaveBeenCalledTimes(1);
     expect(getLedgerEntries.mock.calls[0]).toHaveLength(2);
     expect(getAccount).not.toHaveBeenCalled();
+  });
+
+  it('asks for exactly the caller\'s account key and the staking contract\'s Slashed key for this trade', async () => {
+    const { svc, getLedgerEntries } = build([[accountEntry(100n), slashedEntry(40n)]]);
+    await svc.buildSlashTx(CALLER, LP, TRADE_ID, 5n, 40n);
+    const asked = getLedgerEntries.mock.calls[0].map((k: xdr.LedgerKey) => k.toXdr('hex'));
+    const account = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(CALLER).xdrPublicKey() }));
+    expect(asked).toEqual([account.toXdr('hex'), slashedLedgerKey(STAKING, TRADE_ID).toXdr('hex')]);
+    expect(asked[1]).not.toBe(slashedLedgerKey(ESCROW, TRADE_ID).toXdr('hex'));
+    expect(asked[1]).not.toBe(slashedLedgerKey(STAKING, 'cd'.repeat(32)).toXdr('hex'));
+    expect(asked[0]).not.toBe(xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(LP).xdrPublicKey() })).toXdr('hex'));
   });
 
   it('builds with the sequence of that same read, plus one', async () => {
