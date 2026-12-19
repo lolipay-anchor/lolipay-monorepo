@@ -49,6 +49,9 @@ function releasedTitle(flow: Flow): string {
   return flow === 'TOP_UP' ? 'USDC delivered ✓' : 'Payment complete'
 }
 
+const STAKE_SENTENCE =
+  " A dispute was then decided for you. You may be paid from the provider's stake, up to the trade amount, but a person has to sign that payment and the time for it is limited. If it is paid, the USDC goes to the wallet you used for this order. This page does not show it, so check your wallet."
+
 function formatDeadline(ms: number): string {
   return new Date(ms).toLocaleString('en-GB', {
     day: 'numeric',
@@ -157,6 +160,7 @@ export function OrderStatus({ id, submitFn }: Props) {
   const pastDeadline = useElapsed(payDeadlineMs)
   const refundElapsed = useElapsed(refundOpensAtMs)
   useElapsed(cd && !cd.expired ? cd.deadline * 1000 : null)
+  useElapsed(order?.post_settle_dispute_until ? Date.parse(order.post_settle_dispute_until) : null)
 
   if (isLoading) {
     return (
@@ -187,7 +191,11 @@ export function OrderStatus({ id, submitFn }: Props) {
   const postSettleDeadlineMs = order.post_settle_dispute_until
     ? Date.parse(order.post_settle_dispute_until)
     : null
-  const canPostSettleDispute = postSettleDeadlineMs != null && postSettleDeadlineMs > Date.now()
+  const decidedForUser =
+    (order.flow === 'TOP_UP' && order.status === 'REFUNDED' && order.resolution === 'released') ||
+    (order.flow === 'WITHDRAW' && order.status === 'RELEASED' && order.resolution === 'refunded')
+  const canPostSettleDispute =
+    postSettleDeadlineMs != null && postSettleDeadlineMs > Date.now() && !decidedForUser
 
   const paymentWindowClosed = pastDeadline || (payDeadlineMs !== null && payDeadlineMs <= Date.now())
   const refundWindowOpen = refundElapsed || (refundOpensAtMs !== null && refundOpensAtMs <= Date.now())
@@ -517,7 +525,11 @@ export function OrderStatus({ id, submitFn }: Props) {
             <Undo2 size={38} strokeWidth={1.7} className="text-lp-amber" aria-hidden="true" />
             <p className="font-geist text-[19px] font-bold text-lp-ink">Refunded — escrow returned</p>
             <p className="text-[13px] font-semibold text-lp-ink">
-              {lpPaysFiat ? 'Your USDC came back to you.' : 'The USDC went back to the provider.'}
+              {lpPaysFiat
+                ? 'Your USDC came back to you.'
+                : decidedForUser
+                  ? `The USDC went back to the provider.${STAKE_SENTENCE}`
+                  : 'The USDC went back to the provider.'}
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
             {canPostSettleDispute && (
@@ -537,7 +549,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                   </p>
                 ) : (
                   <span className="text-[11px] text-lp-ink-soft" data-testid="post-settle-deadline">
-                    {formatDeadline(postSettleDeadlineMs!)}
+                    Dispute deadline: {formatDeadline(postSettleDeadlineMs!)}
                   </span>
                 )}
               </div>
@@ -559,8 +571,14 @@ export function OrderStatus({ id, submitFn }: Props) {
             data-testid="terminal-panel"
           >
             <CheckCircle2 size={38} strokeWidth={1.7} className="text-lp-green" aria-hidden="true" />
-            <p className="font-geist text-[19px] font-bold text-lp-ink">{releasedTitle(order.flow)}</p>
-            <p className="text-[13px] text-lp-ink-soft">Settled on-chain — this order is complete.</p>
+            <p className="font-geist text-[19px] font-bold text-lp-ink">
+              {decidedForUser ? 'Released, dispute decided for you' : releasedTitle(order.flow)}
+            </p>
+            <p className="text-[13px] text-lp-ink-soft">
+              {decidedForUser
+                ? `The USDC went to the provider.${STAKE_SENTENCE}`
+                : 'Settled on-chain — this order is complete.'}
+            </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
@@ -573,7 +591,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                   Something wrong? Open a dispute
                 </button>
                 <span className="text-[11px] text-lp-ink-soft" data-testid="post-settle-deadline">
-                  {formatDeadline(postSettleDeadlineMs!)}
+                  Dispute deadline: {formatDeadline(postSettleDeadlineMs!)}
                 </span>
               </div>
             )}

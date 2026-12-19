@@ -92,13 +92,13 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     await show({ ...BASE, flow: 'WITHDRAW' })
     expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
     expect(screen.queryByText(/Sent the rupiah/)).toBeNull()
-    expect(screen.getByTestId('post-settle-deadline').textContent).toBe(UNTIL_TEXT)
+    expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
     expect(screen.queryByText(/^\d+:\d{2}$/)).toBeNull()
   })
 
   it('released panel: the bare countdown is replaced by the same date format', async () => {
     await show({ ...BASE, status: 'RELEASED' })
-    expect(screen.getByTestId('post-settle-deadline').textContent).toBe(UNTIL_TEXT)
+    expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
     expect(screen.queryByText(/^\d+:\d{2}$/)).toBeNull()
     expect(screen.queryByText(/Sent the rupiah/)).toBeNull()
   })
@@ -107,6 +107,53 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     await show({ ...BASE, post_settle_dispute_until: '2026-12-19T09:59:00.000Z' })
     expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
     expect(screen.queryByTestId('open-dispute')).toBeNull()
+  })
+
+  const DECIDED_REFUNDED_TOP_UP =
+    "The USDC went back to the provider. A dispute was then decided for you. You may be paid from the provider's stake, up to the trade amount, but a person has to sign that payment and the time for it is limited. If it is paid, the USDC goes to the wallet you used for this order. This page does not show it, so check your wallet."
+  const DECIDED_RELEASED_WITHDRAWAL = DECIDED_REFUNDED_TOP_UP.replace(
+    'The USDC went back to the provider.',
+    'The USDC went to the provider.',
+  )
+
+  it('refunded top-up decided for the user: the stake sentence replaces the old one, and the dispute button and line are gone', async () => {
+    await show({ ...BASE, resolution: 'released' })
+    const panel = screen.getByTestId('terminal-panel')
+    expect(panel.textContent).toContain(DECIDED_REFUNDED_TOP_UP)
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
+    expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
+  })
+
+  it.each([
+    ['no verdict recorded', { resolution: null }],
+    ['a verdict for the provider', { resolution: 'refunded' }],
+  ])('refunded top-up with %s keeps the old sentence and the dispute line', async (_n, extra) => {
+    await show({ ...BASE, ...extra })
+    expect(screen.getByTestId('terminal-panel').textContent).toContain('The USDC went back to the provider.')
+    expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
+    expect(screen.getByTestId('post-settle-dispute-line')).toBeTruthy()
+  })
+
+  it('released withdrawal decided for the user: new title and text, no dispute button, no deadline', async () => {
+    await show({ ...BASE, flow: 'WITHDRAW', status: 'RELEASED', resolution: 'refunded' })
+    const panel = screen.getByTestId('terminal-panel')
+    expect(panel.textContent).toContain('Released, dispute decided for you')
+    expect(panel.textContent).toContain(DECIDED_RELEASED_WITHDRAWAL)
+    expect(panel.textContent).not.toContain('Payment complete')
+    expect(panel.textContent).not.toContain('this order is complete')
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
+    expect(screen.queryByTestId('post-settle-deadline')).toBeNull()
+  })
+
+  it('released withdrawal with no verdict keeps its title and dispute button', async () => {
+    await show({ ...BASE, flow: 'WITHDRAW', status: 'RELEASED', resolution: 'released' })
+    expect(screen.getByTestId('terminal-panel').textContent).toContain('Payment complete')
+    expect(screen.getByTestId('open-dispute')).toBeTruthy()
+  })
+
+  it('refunded withdrawal shows the labelled deadline', async () => {
+    await show({ ...BASE, flow: 'WITHDRAW' })
+    expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
   })
 
   const SETTLED_SENTENCE =
@@ -136,5 +183,21 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     await showDisputed({ ...BASE, status: 'DISPUTED', settled_at: null })
     expect(document.body.textContent).toContain('An operator reviews the case and releases or refunds the escrow.')
     expect(document.body.textContent).not.toContain('dispute resolver reviews')
+  })
+})
+
+describe('the dispute line leaves the page when the deadline passes while it is open', () => {
+  beforeEach(() => {
+    queryClient.clear()
+    vi.clearAllMocks()
+  })
+
+  it('removes the button and the line at the deadline without a reload', async () => {
+    const until = new Date(Date.now() + 1200).toISOString()
+    await show({ ...BASE, post_settle_dispute_until: until })
+    expect(screen.getByTestId('open-dispute')).toBeTruthy()
+    expect(screen.getByTestId('post-settle-dispute-line')).toBeTruthy()
+    await waitFor(() => expect(screen.queryByTestId('open-dispute')).toBeNull(), { timeout: 3000 })
+    expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
   })
 })
