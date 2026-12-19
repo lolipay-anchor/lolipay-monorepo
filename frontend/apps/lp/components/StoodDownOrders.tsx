@@ -9,7 +9,7 @@ import { AssignmentCard } from '@/app/assignments/page'
 import { Announce } from '@/components/Announce'
 import { useListStale } from '@/hooks/useListStale'
 import { announcement } from '@/lib/order-notice'
-import { clock } from '@/lib/clock'
+import { clock, noteServerTime } from '@/lib/clock'
 
 const PRE_CHAIN: Order['status'][] = ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN']
 
@@ -17,7 +17,7 @@ export function StoodDownOrders() {
   const qc = useQueryClient()
   const { data, isError, fetchStatus, errorUpdateCount, dataUpdatedAt } = useQuery({
     queryKey: ['stoodDownAssignments'],
-    queryFn: () => getAssignments(client),
+    queryFn: () => getAssignments(client, noteServerTime),
     refetchInterval: 7_000,
   })
 

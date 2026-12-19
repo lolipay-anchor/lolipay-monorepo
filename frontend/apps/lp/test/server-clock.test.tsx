@@ -1,0 +1,199 @@
+import * as React from 'react'
+import { render, screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { TestProviders, fakeKit } from './helpers'
+import { queryClient } from '@/app/providers'
+import { clock, clockOffsetMs, noteServerTime, resetClock } from '@/lib/clock'
+import { formatIDR } from '@/lib/money'
+import type { Order } from '@lolipay/api-client'
+
+vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
+vi.mock('next/navigation', () => ({
+  usePathname: vi.fn(() => '/assignments'),
+  useRouter: vi.fn(() => ({ back: vi.fn() })),
+}))
+vi.mock('@lolipay/api-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@lolipay/api-client')>()
+  return { ...actual, getAssignments: vi.fn(), getLpMe: vi.fn(), getMarkPaidTx: vi.fn() }
+})
+
+const { AssignmentCard } = await import('@/app/assignments/page')
+const AssignmentsPage = (await import('@/app/assignments/page')).default
+const { default: DashboardPage } = await import('@/app/page')
+const { StoodDownOrders } = await import('@/components/StoodDownOrders')
+const apiClient = await import('@lolipay/api-client')
+
+const nowSecs = () => Math.floor(Date.now() / 1000)
+const FIAT = formatIDR(1500000)
+const ACCOUNT = 'BCA 999 a/n Seller'
+const MARK = { name: 'Mark fiat paid — sign' }
+
+const serverIs = (deltaMs: number, latencyMs = 0) => {
+  const sent = Date.now()
+  noteServerTime(new Date(sent + deltaMs + latencyMs / 2).toUTCString(), sent, sent + latencyMs)
+}
+
+function order(overrides: Partial<Order> = {}): Order {
+  return {
+    id: 'order-c',
+    trade_id: 'trade-c',
+    user_address: 'GDCPLKM7CKTQSH7VM4BV3XXTYJB9SC6XTEST',
+    lp_wallet: 'GBCTQ3PJVHQR7XKHSMXJHCWXBZBKLJZTEST',
+    flow: 'WITHDRAW',
+    rail: 'BANK',
+    usdc_amount: '1000000000',
+    fiat_amount: '1500000',
+    fiat_currency: 'IDR',
+    rate_snapshot: '15000',
+    platform_fee_bps: 50,
+    lp_fee_bps: 50,
+    status: 'FUNDED',
+    pay_deadline: 0,
+    confirm_deadline: 0,
+    refund_opens_at: nowSecs() + 3600,
+    dispute_deadline: 0,
+    expires_at: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+    payment_instructions: ACCOUNT,
+    ...overrides,
+  }
+}
+
+const card = (o: Order) => (
+  <TestProviders kit={fakeKit}>
+    <AssignmentCard assignment={{ order: o }} onRefetch={vi.fn()} submitFn={vi.fn()} />
+  </TestProviders>
+)
+
+const SENT_LINE = 'Already sent the rupiah for this order? Do not send it again. Mark the order as paid below.'
+const CLOCK = (n: number, word: string, m: string, what = 'mark this order as paid') =>
+  `The clock on this device is about ${n} min ${word}. Do not go by it: you have ${m} left to ${what}.`
+
+beforeEach(() => {
+  resetClock()
+  queryClient.clear()
+  vi.clearAllMocks()
+  vi.mocked(apiClient.getLpMe).mockResolvedValue(null)
+})
+afterEach(() => resetClock())
+
+describe('the server time is measured once per read and used only when it differs by a minute or more', () => {
+  it('a device 10 minutes fast gets a negative offset', () => {
+    serverIs(-600_000)
+    expect(Math.abs(clockOffsetMs() + 600_000)).toBeLessThan(1500)
+  })
+  it('a device 10 minutes slow gets a positive offset', () => {
+    serverIs(600_000)
+    expect(Math.abs(clockOffsetMs() - 600_000)).toBeLessThan(1500)
+  })
+  it.each([30_000, -30_000, 59_000, -59_000])('a difference of %i ms counts as none', (d) => {
+    serverIs(d)
+    expect(clockOffsetMs()).toBe(0)
+  })
+  it('a slow answer is compared at the middle of the round trip', () => {
+    serverIs(0, 4000)
+    expect(clockOffsetMs()).toBe(0)
+  })
+  it.each([null, '', 'not a date'])('a Date header of %j leaves the device clock and no offset', (h) => {
+    serverIs(-600_000)
+    const sent = Date.now()
+    noteServerTime(h, sent, sent)
+    expect(clockOffsetMs()).toBe(0)
+  })
+  it('clock() is the device time plus the offset', () => {
+    serverIs(600_000)
+    expect(Math.abs(clock() - (Date.now() + 600_000))).toBeLessThan(1500)
+  })
+})
+
+describe('row 809: a provider who may already have paid is told so while the account is shown', () => {
+  it('shows the sentence on the first load, under the account', () => {
+    render(card(order()))
+    expect(screen.getByText(SENT_LINE)).toBeTruthy()
+  })
+  it('does not show it when the account is not shown', () => {
+    render(card(order({ payment_instructions: undefined, payment_instructions_withheld: 'kyc_required' })))
+    expect(screen.queryByText(SENT_LINE)).toBeNull()
+  })
+  it('does not show it after the window ended', () => {
+    render(card(order({ refund_opens_at: nowSecs() - 10 })))
+    expect(screen.queryByText(SENT_LINE)).toBeNull()
+  })
+})
+
+describe('row 807: the card counts with the server time and says when the device clock is off', () => {
+  it('a device 10 minutes fast: the window the device calls ended is still open, mark-paid stays, and it says fast', () => {
+    serverIs(-600_000)
+    render(card(order({ refund_opens_at: nowSecs() - 240 })))
+    expect(screen.getByText(CLOCK(10, 'fast', 'about 5 min'))).toBeTruthy()
+    expect(screen.getByRole('button', MARK)).toBeTruthy()
+  })
+  it('a device 10 minutes slow: the window the device calls open has ended, so there is no mark-paid and no clock line', () => {
+    serverIs(600_000)
+    render(card(order({ refund_opens_at: nowSecs() + 300 })))
+    expect(screen.queryByRole('button', MARK)).toBeNull()
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+  })
+  it('a device 10 minutes slow with time left: says slow and the minutes left by the server', () => {
+    serverIs(600_000)
+    render(card(order({ refund_opens_at: nowSecs() + 1530 })))
+    expect(screen.getByText(CLOCK(10, 'slow', 'about 15 min'))).toBeTruthy()
+  })
+  it('in the last minute it says less than a minute', () => {
+    serverIs(-600_000)
+    render(card(order({ refund_opens_at: nowSecs() - 570 })))
+    expect(screen.getByText(CLOCK(10, 'fast', 'less than a minute'))).toBeTruthy()
+  })
+  it('a device 30 seconds off shows no clock line', () => {
+    serverIs(-30_000)
+    render(card(order()))
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+  })
+  it('no measurement shows no clock line', () => {
+    render(card(order()))
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+  })
+  it('the top-up card says the same, ending in "to confirm this payment"', () => {
+    serverIs(-600_000)
+    render(card(order({ flow: 'TOP_UP', payment_instructions: undefined, refund_opens_at: nowSecs() - 240 })))
+    expect(screen.getByText(CLOCK(10, 'fast', 'about 5 min', 'confirm this payment'))).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Confirm receipt/ })).toBeTruthy()
+  })
+})
+
+describe('the account is hidden ten minutes before the window ends', () => {
+  const hideAt = (o: Order) => new Date((o.refund_opens_at - 600) * 1000).toLocaleString()
+  it('more than ten minutes left: the account and the line with the hide time', () => {
+    const o = order({ refund_opens_at: nowSecs() + 700 })
+    render(card(o))
+    expect(screen.getByText(ACCOUNT)).toBeTruthy()
+    expect(screen.getByText(new RegExp(`This account is shown until ${hideAt(o).replace(/[/.*+?^${}()|[\]\\]/g, '\\$&')}\\.$`))).toBeTruthy()
+  })
+  it('under ten minutes left: the do-not-pay card, no account, mark-paid and the tick for the hidden account stay', () => {
+    render(card(order({ refund_opens_at: nowSecs() + 500 })))
+    expect(screen.getByText('Do not pay this order')).toBeTruthy()
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    expect(screen.queryByText(SENT_LINE)).toBeNull()
+    expect(screen.getByText(`I confirm I already sent ${FIAT} to the seller's bank account.`)).toBeTruthy()
+    expect(screen.getByRole('button', MARK)).toBeTruthy()
+  })
+  it('the ten minutes are counted with the server time', () => {
+    serverIs(-600_000)
+    render(card(order({ refund_opens_at: nowSecs() - 100 })))
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    expect(screen.getByText('Do not pay this order')).toBeTruthy()
+  })
+})
+
+describe('every list read reports the server time to the clock', () => {
+  it.each([
+    ['the assignments page', <AssignmentsPage key="a" />],
+    ['the dashboard', <DashboardPage key="d" />],
+    ['the stood-down list', <StoodDownOrders key="s" />],
+  ])('%s passes the clock its callback', async (_n, ui) => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([])
+    render(<TestProviders kit={fakeKit}>{ui}</TestProviders>)
+    await vi.waitFor(() => expect(apiClient.getAssignments).toHaveBeenCalled())
+    expect(vi.mocked(apiClient.getAssignments).mock.calls[0][1]).toBe(noteServerTime)
+  })
+})

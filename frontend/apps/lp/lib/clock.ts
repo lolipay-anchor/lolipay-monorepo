@@ -1,1 +1,21 @@
-export const clock = () => Date.now()
+const ONE_MINUTE_MS = 60_000
+
+let offsetMs = 0
+
+export const clock = () => Date.now() + offsetMs
+
+export const clockOffsetMs = () => offsetMs
+
+export const resetClock = () => {
+  offsetMs = 0
+}
+
+export function noteServerTime(date: string | null, sentAt: number, receivedAt: number) {
+  const parsed = date ? Date.parse(date) : NaN
+  if (!Number.isFinite(parsed)) {
+    offsetMs = 0
+    return
+  }
+  const difference = parsed + 500 - (sentAt + receivedAt) / 2
+  offsetMs = Math.abs(difference) < ONE_MINUTE_MS ? 0 : difference
+}

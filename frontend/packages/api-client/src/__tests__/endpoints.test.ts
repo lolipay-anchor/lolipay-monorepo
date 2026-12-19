@@ -758,6 +758,38 @@ describe('endpoints', () => {
     expect(result.ok).toBe(true)
   })
 
+  it('getAssignments hands the Date header and its own send and receive times to the callback', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers({ Date: 'Sat, 19 Dec 2026 10:00:00 GMT' }), json: async () => [] })
+    const seen = vi.fn()
+    const before = Date.now()
+    await getAssignments(client, seen)
+    expect(seen).toHaveBeenCalledTimes(1)
+    const [date, sent, received] = seen.mock.calls[0]
+    expect(date).toBe('Sat, 19 Dec 2026 10:00:00 GMT')
+    expect(sent).toBeGreaterThanOrEqual(before)
+    expect(received).toBeGreaterThanOrEqual(sent)
+  })
+
+  it('getAssignments passes null when the response has no Date header, or no headers at all', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, headers: new Headers(), json: async () => [] })
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => [] })
+    const seen = vi.fn()
+    await getAssignments(client, seen)
+    await getAssignments(client, seen)
+    expect(seen.mock.calls[0][0]).toBeNull()
+    expect(seen.mock.calls[1][0]).toBeNull()
+  })
+
+  it('getAssignments does not call the callback when the read fails', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })
+    const seen = vi.fn()
+    await expect(getAssignments(client, seen)).rejects.toThrow()
+    expect(seen).not.toHaveBeenCalled()
+  })
+
   it('getAssignments: GETs /lp/assignments and returns Assignment[] with order and create_trade_params', async () => {
     const { client, fetchMock } = makeClient()
     const mockOrder: Order = {
