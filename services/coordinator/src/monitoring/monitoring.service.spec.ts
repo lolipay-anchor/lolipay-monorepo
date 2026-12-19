@@ -338,6 +338,25 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(alert.fingerprint).toBe(fingerprint);
   });
 
+  it('raises the alert for a single foreign link, in the singular, and drops it a day later', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+    try {
+      jest.setSystemTime(Date.parse('2026-12-19T00:00:00Z'));
+      const { svc, raised, refusals } = quiet();
+      refusals.foreignProviderLink();
+      await svc.checkAndAlert();
+      const first = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_foreign_link');
+      expect(first).toBeDefined();
+      expect(first.text).toContain('1 verification opened in the last 24 hours');
+      raised.length = 0;
+      jest.setSystemTime(Date.parse('2026-12-20T00:00:01Z'));
+      await svc.checkAndAlert();
+      expect(raised.flatMap((r) => r.list).some((a: any) => a.key === 'didit_foreign_link')).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('says in its own words, with the right count and no customer, that sessions came back with a link on another host', async () => {
     const { svc, raised, refusals } = quiet();
     for (let i = 0; i < 3; i++) refusals.foreignProviderLink();

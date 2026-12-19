@@ -88,8 +88,7 @@ describe('a missing DIDIT_ENVIRONMENT does not read as live', () => {
   const bootOnPublic = (env: string, over: Record<string, unknown>) => {
     const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
     const saved = process.env.DIDIT_ENVIRONMENT;
-    if (env === '') delete process.env.DIDIT_ENVIRONMENT;
-    else process.env.DIDIT_ENVIRONMENT = env;
+    process.env.DIDIT_ENVIRONMENT = env;
     const cfg = {
       priceDeviationMaxBps: 100,
       platformWallet: WALLET,
