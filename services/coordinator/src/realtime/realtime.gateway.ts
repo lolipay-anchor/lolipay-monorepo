@@ -168,6 +168,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       return;
     }
 
+    if (socket.disconnected) {
+      this.releaseSocketSlot(address, socket.id);
+      return;
+    }
+
     socket.data = { address, role, cls } satisfies SocketData;
 
     const remaining = Math.min(expiresAt - Date.now(), MAX_TIMER_MS);
@@ -191,6 +196,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
     if (role === 'lp') {
       await socket.join('lp:assignments');
+      if (socket.disconnected) return;
       this.lpAddressesOnline.add(address);
 
       try {

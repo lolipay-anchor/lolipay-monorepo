@@ -747,3 +747,64 @@ describe('an absurd expiry does not silently kill the socket', () => {
   });
 });
 
+
+describe('a provider socket that closes before the connection finishes does not count as an open app', () => {
+  const lpSocket = (extra: Record<string, any> = {}) =>
+    makeSocket({ handshake: { auth: { token: 'valid-lp' }, headers: {} }, disconnected: false, ...extra });
+
+  it('closed during the role lookup: no presence bump, not marked online, and the socket slot is released', async () => {
+    const { gw, prisma } = makeGateway();
+    const socket = lpSocket({ id: 'gone-during-lookup' });
+    (prisma.lp.findUnique as jest.Mock).mockImplementationOnce(async () => {
+      socket.disconnected = true;
+      await gw.handleDisconnect(socket);
+      return { stellarAddress: LP_ADDR, status: 'APPROVED' };
+    });
+
+    await gw.handleConnection(socket);
+
+    expect(prisma.lp.update).not.toHaveBeenCalled();
+    expect((gw as any).lpAddressesOnline.has(LP_ADDR)).toBe(false);
+    expect((gw as any).socketsByAddress.get(LP_ADDR)?.size ?? 0).toBe(0);
+  });
+
+  it('repeated quick visits closed during the lookup never use up the slots of the address', async () => {
+    const { gw, prisma } = makeGateway();
+    for (let i = 0; i < MAX_SOCKETS_PER_ADDRESS + 2; i++) {
+      const socket = lpSocket({ id: `quick-${i}` });
+      (prisma.lp.findUnique as jest.Mock).mockImplementationOnce(async () => {
+        socket.disconnected = true;
+        await gw.handleDisconnect(socket);
+        return { stellarAddress: LP_ADDR, status: 'APPROVED' };
+      });
+      await gw.handleConnection(socket);
+    }
+    const normal = lpSocket({ id: 'normal-visit' });
+    await gw.handleConnection(normal);
+    expect(normal.disconnect).not.toHaveBeenCalled();
+    expect((gw as any).socketsByAddress.get(LP_ADDR)?.size).toBe(1);
+  });
+
+  it('closed while the room join is pending: the disconnect handler runs first, and the address is not marked online afterwards', async () => {
+    const { gw, prisma } = makeGateway();
+    const socket = lpSocket({ id: 'gone-during-join' });
+    socket.join = jest.fn(async () => {
+      socket.disconnected = true;
+      await gw.handleDisconnect(socket);
+    });
+
+    await gw.handleConnection(socket);
+
+    expect(prisma.lp.update).not.toHaveBeenCalled();
+    expect((gw as any).lpAddressesOnline.has(LP_ADDR)).toBe(false);
+    expect((gw as any).socketsByAddress.get(LP_ADDR)?.size ?? 0).toBe(0);
+  });
+
+  it('an open socket still counts: bumped and marked online', async () => {
+    const { gw, prisma } = makeGateway();
+    const socket = lpSocket({ id: 'stays-open' });
+    await gw.handleConnection(socket);
+    expect(prisma.lp.update).toHaveBeenCalledTimes(1);
+    expect((gw as any).lpAddressesOnline.has(LP_ADDR)).toBe(true);
+  });
+});
