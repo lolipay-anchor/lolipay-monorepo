@@ -253,7 +253,7 @@ describe('the identity form says what to type', () => {
 
   it('fills the issuing country with IDN and accepts only a three-letter code', () => {
     expect(identityField('id_country_code')).toBe(
-      '<label for="id_country_code">Country that issued it (3-letter code)</label><input id="id_country_code" name="id_country_code" value="IDN" pattern="[A-Za-z]{3}" maxlength="3" title="Use the 3-letter code, for example IDN for Indonesia." autocapitalize="characters" required aria-describedby="id_country_code_hint">' +
+      '<label for="id_country_code">Country that issued it (3-letter code)</label><input id="id_country_code" name="id_country_code" value="IDN" pattern="[A-Za-z]{3}" title="Use the 3-letter code, for example IDN for Indonesia." autocapitalize="characters" required aria-describedby="id_country_code_hint">' +
         '<p class="hint" id="id_country_code_hint">Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.</p>',
     );
   });

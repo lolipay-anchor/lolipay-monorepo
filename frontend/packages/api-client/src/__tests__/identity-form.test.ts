@@ -49,7 +49,16 @@ describe('the label map the apps use and the popup type the same words', () => {
     expect(popup).toContain(`name="id_country_code" value="${IDENTITY_INITIAL.id_country_code}"`)
   })
 
-  it('carries the same hints, titles, pattern and length limit', () => {
+  it('gives the country box the same pattern and no length limit, so a longer word is refused instead of cut to three letters', () => {
+    const box = popup.match(/<input id="id_country_code"[^>]*>/)?.[0] ?? ''
+    expect(box).not.toBe('')
+    expect(box).not.toMatch(/maxlength/i)
+    const countryPattern = identityFieldProps('id_country_code', '').pattern
+    expect(box).toContain(`pattern="${countryPattern}"`)
+    expect(identityFieldProps('id_country_code', '').maxLength).toBeUndefined()
+  })
+
+  it('carries the same hints, titles, and the length limit of the name and email boxes', () => {
     for (const text of [LAST_NAME_HINT, COUNTRY_HINT, BLANK_TITLE, COUNTRY_TITLE]) expect(popup).toContain(text)
     expect(popup).toContain(`maxlength="${IDENTITY_MAX_LENGTH}"`)
     expect(unescape(popup)).toContain(`pattern="${BLANK_PATTERN}"`)
@@ -66,7 +75,7 @@ describe('identityFieldProps', () => {
     expect(identityFieldProps('last_name', '').maxLength).toBe(IDENTITY_MAX_LENGTH)
     expect(identityFieldProps('email_address', '').maxLength).toBe(IDENTITY_MAX_LENGTH)
     expect(identityFieldProps('id_country_code', '').pattern).toBe('[A-Za-z]{3}')
-    expect(identityFieldProps('id_country_code', '').maxLength).toBe(3)
+    expect(identityFieldProps('id_country_code', '').maxLength).toBeUndefined()
     expect(identityFieldProps('last_name', '').hint).toBe(LAST_NAME_HINT)
     expect(identityFieldProps('id_type', '').options).toEqual(ID_TYPE_OPTIONS)
   })

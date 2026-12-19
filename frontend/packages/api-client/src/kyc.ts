@@ -83,7 +83,7 @@ export function identityFieldProps(name: string, description: string): IdentityF
   if (name === 'email_address') return { label, type: 'email', maxLength: IDENTITY_MAX_LENGTH }
   if (name === 'id_type') return { label, type: 'select', options: ID_TYPE_OPTIONS }
   if (name === 'id_country_code') {
-    return { label, type: 'text', pattern: '[A-Za-z]{3}', title: COUNTRY_TITLE, maxLength: 3, hint: COUNTRY_HINT }
+    return { label, type: 'text', pattern: '[A-Za-z]{3}', title: COUNTRY_TITLE, hint: COUNTRY_HINT }
   }
   return { label, type: 'text' }
 }
