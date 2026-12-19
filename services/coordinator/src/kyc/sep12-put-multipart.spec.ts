@@ -1,8 +1,10 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Global, INestApplication, Module } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { Keypair } from '@stellar/stellar-sdk';
 import request from 'supertest';
+import { AppConfigService } from '../config/app-config.service';
+import { configureHttp } from '../http-setup';
 import { Sep12Controller } from './sep12.controller';
 import { Sep12Service } from './sep12.service';
 
@@ -14,7 +16,11 @@ describe('put with multipart', () => {
   const service = { put: jest.fn(), get: jest.fn() };
 
   beforeAll(async () => {
+    @Global()
+    @Module({ providers: [{ provide: AppConfigService, useValue: { corsOrigins: [] } }], exports: [AppConfigService] })
+    class ConfigStub {}
     const mod = await Test.createTestingModule({
+      imports: [ConfigStub],
       controllers: [Sep12Controller],
       providers: [{ provide: Sep12Service, useValue: service }],
     })
@@ -26,10 +32,8 @@ describe('put with multipart', () => {
         },
       })
       .compile();
-    app = mod.createNestApplication();
-    app.use(require('express').json({ limit: '100kb' }));
-    app.use(require('express').urlencoded({ extended: false, limit: '100kb' }));
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
+    app = mod.createNestApplication({ bodyParser: false });
+    configureHttp(app);
     await app.init();
   });
 
@@ -72,6 +76,7 @@ describe('put with multipart', () => {
   it('put with multipart and a field over the size limit answers 400', async () => {
     const res = await put().field('first_name', 'x'.repeat(1025));
     expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Field value too long - first_name');
     expect(service.put).not.toHaveBeenCalled();
   });
 
@@ -80,12 +85,14 @@ describe('put with multipart', () => {
     for (let i = 0; i < 21; i++) r = r.field(`f${i}`, '1');
     const res = await r;
     expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Too many fields');
     expect(service.put).not.toHaveBeenCalled();
   });
 
   it('put with multipart and a bracketed field name answers 400', async () => {
     const res = await put().field('first_name[0]', 'Ana');
     expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Field name nesting too deep - first_name[0]');
     expect(service.put).not.toHaveBeenCalled();
   });
 
@@ -95,6 +102,46 @@ describe('put with multipart', () => {
     expect(service.put).toHaveBeenCalledWith(account, { first_name: 'Ana' });
     expect(({} as any).first_name).toBeUndefined();
     expect(({} as any).id).toBeUndefined();
+  });
+
+  const raw = (type: string, body: string) => put().set('content-type', type).send(body);
+  const field = (name: string, value: string, type = '') =>
+    `--x\r\nContent-Disposition: form-data; name="${name}"\r\n${type}\r\n${value}\r\n`;
+
+  it('put with multipart whose header ends in a semicolon answers 415 and writes nothing', async () => {
+    const res = await raw('multipart/form-data; boundary=x;', field('id', stranger) + field('first_name', 'Ana') + '--x--\r\n');
+    expect(res.status).toBe(415);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart and a field in a charset that cannot be read answers 415 and writes nothing', async () => {
+    const res = await raw(
+      'multipart/form-data; boundary=x',
+      field('id', stranger, 'Content-Type: text/plain; charset=utf-16\r\n') + field('first_name', 'Ana') + '--x--\r\n',
+    );
+    expect(res.status).toBe(415);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'multipart/form-data; boundary=x;',
+    'multipart/form-data; boundary=x; foo',
+    'multipart/form-data; boundary=',
+    'multipart/form-data; boundary=""',
+    'multipart/form-data; boundary="x',
+    'multipart/form-data; boundary=a/b',
+    'multipart/form-data; boundary=----=_Part_1_2.3',
+    'multipart/form-data;',
+  ])('put with multipart header %s answers a refusal and writes nothing', async (type) => {
+    const res = await raw(type, field('id', stranger) + field('first_name', 'Ana') + '--x--\r\n');
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart and no fields at all is read as an empty form', async () => {
+    const res = await raw('multipart/form-data; boundary=x', '--x--\r\n');
+    expect(res.status).toBe(202);
   });
 
   it('put with a body of a type this endpoint does not read answers 415 and writes nothing', async () => {
