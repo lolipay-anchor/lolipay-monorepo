@@ -101,7 +101,11 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'DISPUTE_XDR', networkPassphrase: 'p' }),
       buildResolveTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'p' }),
       getTradeStatus: jest.fn().mockResolvedValue(null),
-      getTradeStatusStrict: jest.fn().mockResolvedValue(null),
+      getTradeStatusStrict: jest.fn().mockImplementation(async () =>
+        current.settledAt && (current.status === 'RELEASED' || current.status === 'REFUNDED')
+          ? { status: current.status, settledAt: 0, postSettleDeadline: BigInt(Math.floor(current.settledAt.getTime() / 1000) + CONFIG.postSettleDisputeWindowSecs) }
+          : null,
+      ),
       ...opts.stellarOverrides,
     } as any;
 

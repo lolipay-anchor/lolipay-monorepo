@@ -105,7 +105,11 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'p' }),
       buildResolveTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'p' }),
       getTradeStatus: jest.fn().mockResolvedValue(null),
-      getTradeStatusStrict: jest.fn().mockResolvedValue(null),
+      getTradeStatusStrict: jest.fn().mockImplementation(async () =>
+        current.settledAt && (current.status === 'RELEASED' || current.status === 'REFUNDED')
+          ? { status: current.status, settledAt: 0, postSettleDeadline: BigInt(Math.floor(current.settledAt.getTime() / 1000) + 3600) }
+          : null,
+      ),
       ...opts.stellarOverrides,
     } as any;
 

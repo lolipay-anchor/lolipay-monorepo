@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -120,6 +120,25 @@ export class OrderStatusService {
       return false;
     }
     return true;
+  }
+
+  async withPostSettleDeadline(order: any): Promise<any> {
+    if ((order.status !== 'RELEASED' && order.status !== 'REFUNDED') || order.postSettleDeadline) return order;
+    const unchecked = () =>
+      new HttpException('The dispute window could not be checked right now. Try again in a moment.', HttpStatus.SERVICE_UNAVAILABLE);
+    let onChain;
+    try {
+      onChain = await this.stellar.getTradeStatusStrict(this.contractIdFor(order), order.tradeId);
+    } catch {
+      throw unchecked();
+    }
+    if (!onChain || !onChain.postSettleDeadline || onChain.postSettleDeadline <= 0n) throw unchecked();
+    if (!(await this.tradeBindsToOrder(onChain, order))) throw unchecked();
+    await this.prisma.order.updateMany({
+      where: { id: order.id, postSettleDeadline: null },
+      data: { postSettleDeadline: onChain.postSettleDeadline },
+    });
+    return { ...order, postSettleDeadline: onChain.postSettleDeadline };
   }
 
   async refreshOrderStatus(id: string, order: any): Promise<any> {

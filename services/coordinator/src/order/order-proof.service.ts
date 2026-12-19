@@ -205,7 +205,7 @@ export class OrderProofService {
       throw new ForbiddenException('only a trade party may upload dispute evidence for this order');
     }
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
     const config = await this.config();
     if (!canDispute(currentOrder, config)) {
       throw new ConflictException(

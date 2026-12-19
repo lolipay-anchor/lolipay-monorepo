@@ -521,7 +521,7 @@ export class OrderService {
     }
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
     const config = await this.getConfig();
     if (!canDispute(currentOrder, config)) {
       throw new ConflictException(
