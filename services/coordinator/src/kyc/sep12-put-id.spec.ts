@@ -8,7 +8,7 @@ const parse = (body: object) => pipe.transform(body, { type: 'body', metatype: C
 
 const account = Keypair.random().publicKey();
 const stranger = Keypair.random().publicKey();
-const req = { user: { address: account } };
+const req = { user: { address: account }, is: () => null };
 
 function build() {
   const service = { put: jest.fn().mockResolvedValue({ id: account }), get: jest.fn() };
@@ -83,7 +83,7 @@ describe('put with id', () => {
     const memo = '1001';
     const subject = `${account}:${memo}`;
     const { controller, service } = build();
-    await controller.put({ user: { address: subject } }, (await parse({ id: subject, account, memo, type: 'customer' })) as any);
+    await controller.put({ user: { address: subject }, is: () => null }, (await parse({ id: subject, account, memo, type: 'customer' })) as any);
     expect(service.put).toHaveBeenCalledWith(subject, {});
   });
 

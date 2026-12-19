@@ -1,0 +1,102 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { Test } from '@nestjs/testing';
+import { Keypair } from '@stellar/stellar-sdk';
+import request from 'supertest';
+import { Sep12Controller } from './sep12.controller';
+import { Sep12Service } from './sep12.service';
+
+const account = Keypair.random().publicKey();
+const stranger = Keypair.random().publicKey();
+
+describe('put with multipart', () => {
+  let app: INestApplication;
+  const service = { put: jest.fn(), get: jest.fn() };
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({
+      controllers: [Sep12Controller],
+      providers: [{ provide: Sep12Service, useValue: service }],
+    })
+      .overrideGuard(AuthGuard('jwt'))
+      .useValue({
+        canActivate: (ctx: any) => {
+          ctx.switchToHttp().getRequest().user = { address: account };
+          return true;
+        },
+      })
+      .compile();
+    app = mod.createNestApplication();
+    app.use(require('express').json({ limit: '100kb' }));
+    app.use(require('express').urlencoded({ extended: false, limit: '100kb' }));
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(() => {
+    service.put.mockReset();
+    service.put.mockResolvedValue({ id: account });
+  });
+
+  const put = () => request(app.getHttpServer()).put('/customer');
+
+  it('put with multipart stores the text fields it carries', async () => {
+    const res = await put().field('first_name', 'Ana').field('last_name', 'Budi').field('id', account);
+    expect(res.status).toBe(202);
+    expect(service.put).toHaveBeenCalledWith(account, { first_name: 'Ana', last_name: 'Budi' });
+  });
+
+  it('put with multipart and the id of somebody else answers 404 and writes nothing', async () => {
+    const res = await put().field('id', stranger).field('first_name', 'Ana');
+    expect(res.status).toBe(404);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart and a field nobody named answers 400', async () => {
+    const res = await put().field('callback', 'https://evil.example');
+    expect(res.status).toBe(400);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart and a file part answers 400', async () => {
+    const res = await put().field('first_name', 'Ana').attach('photo_id_front', Buffer.from('x'), 'a.png');
+    expect(res.status).toBe(400);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart and a field over the size limit answers 400', async () => {
+    const res = await put().field('first_name', 'x'.repeat(1025));
+    expect(res.status).toBe(400);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart and more than 20 fields answers 400', async () => {
+    let r = put();
+    for (let i = 0; i < 21; i++) r = r.field(`f${i}`, '1');
+    const res = await r;
+    expect(res.status).toBe(400);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart and a bracketed field name answers 400', async () => {
+    const res = await put().field('first_name[0]', 'Ana');
+    expect(res.status).toBe(400);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with a body of a type this endpoint does not read answers 415 and writes nothing', async () => {
+    const res = await put().set('content-type', 'text/plain').send('first_name=Ana');
+    expect(res.status).toBe(415);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with JSON and put with a URL-encoded form still answer 202', async () => {
+    const json = await put().send({ first_name: 'Ana' });
+    const form = await put().type('form').send({ first_name: 'Ana' });
+    expect([json.status, form.status]).toEqual([202, 202]);
+  });
+});
