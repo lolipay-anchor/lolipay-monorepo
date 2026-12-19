@@ -45,3 +45,7 @@ export function customerTagMatches(secret: string, customerRef: string, tag: str
   const b = Buffer.from(tag, 'utf8');
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+export function customerTagKey(cfg: { diditWebhookSecret: string }): string {
+  return cfg.diditWebhookSecret;
+}

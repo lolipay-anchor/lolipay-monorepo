@@ -6,7 +6,7 @@ import { PersonService } from '../person/person.service';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { DiditConclusion } from './didit-decision';
-import { customerTagMatches } from './didit-signature';
+import { customerTagKey, customerTagMatches } from './didit-signature';
 
 import {
   KYC_FIELD_DESCRIPTORS,
@@ -121,7 +121,7 @@ export class Sep12Service {
       const standing = await tx.kycVerification.findUnique({ where: { customerRef } });
       if (standing?.status === 'REJECTED') return;
       const ours =
-        customerTagMatches(this.cfg.diditWebhookSecret, customerRef, conclusion.customerTag) ||
+        customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag) ||
         (!!standing?.providerRef && standing.providerRef === conclusion.providerRef);
       if (!ours) {
         this.log.warn(
