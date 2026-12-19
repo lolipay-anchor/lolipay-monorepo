@@ -163,7 +163,7 @@ export class OrderProofService {
 
     if (!order.disputeEvidenceUrl) throw new NotFoundException('no dispute evidence uploaded for this order');
 
-    const viewer = isAdmin ? 'admin' : isUser ? 'user' : 'lp';
+    const viewer = isAdmin ? 'admin' : isUser ? 'user' : isPartyLp ? 'lp' : undefined;
     if (!canSeeFiling(order, viewer)) {
       throw new NotFoundException('no dispute evidence uploaded for this order');
     }
