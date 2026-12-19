@@ -185,6 +185,24 @@ describe('the identity card is this app’s own door to verification', () => {
     )
   })
 
+  it.each([
+    ['PUT /customer → 502'],
+    ['Failed to fetch'],
+    ['   '],
+  ])('shows a plain sentence, not the raw error, when the submission cannot get through (%s)', async (raw) => {
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'GET') return { status: 'NEEDS_INFO', fields: FIELDS }
+      throw new Error(raw)
+    })
+    mount()
+    await screen.findByTestId('identity-form')
+    for (const name of Object.keys(FIELDS)) {
+      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+    }
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    expect((await screen.findByTestId('identity-refusal')).textContent).toBe('Could not start the check. Try again.')
+  })
+
   it('renders nothing at all when the anchor cannot be reached, so no status is fabricated', async () => {
     mockRequest.mockRejectedValue(new Error('network down'))
     mount()

@@ -17,3 +17,10 @@ export function splitProviderLink(message: string): [string, string | null, stri
     message.slice(found.index + found[0].length),
   ]
 }
+
+const TRANSPORT = /→ \d{3}$|failed to fetch|networkerror|load failed/i
+
+export function explainIdentityRefusal(message: string): string {
+  if (message.trim() === '' || TRANSPORT.test(message)) return 'Could not start the check. Try again.'
+  return message
+}

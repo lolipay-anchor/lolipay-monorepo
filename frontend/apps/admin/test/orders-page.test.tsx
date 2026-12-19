@@ -304,11 +304,11 @@ describe('Orders page', () => {
       </TestProviders>,
     )
     const panel = await screen.findByTestId('dispute-panel')
-    expect(panel.textContent).toContain('Dispute draft')
+    expect(panel.textContent).toContain('Unconfirmed dispute')
     expect(panel.textContent).not.toContain('Open dispute')
     expect(panel.textContent).not.toContain('opened')
     expect(panel.textContent).toContain(
-      'Not a dispute yet. The filer has not signed it on the chain. Nothing can be decided until they do.',
+      'Our server has not seen a signed dispute for this order on the chain. The filer may not have signed, or may have signed moments ago. You can decide only when this shows as an open dispute.',
     )
     expect(screen.queryByTestId('resolve-release')).toBeNull()
     expect(screen.queryByTestId('resolve-refund')).toBeNull()
@@ -515,7 +515,7 @@ describe('Orders page', () => {
     expect(screen.getByTestId('post-settlement-badge')).toBeTruthy()
   })
 
-  it('a FILED dispute whose raise_dispute has not landed on-chain still shows the panel with an awaiting badge (no resolve yet)', async () => {
+  it('a FILED dispute whose raise_dispute has not landed on-chain still shows the panel, without a badge that promises a signature (no resolve yet)', async () => {
     vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([
 
       { ...DISPUTED_ORDER, status: 'FIAT_PAID' as const },
@@ -528,7 +528,8 @@ describe('Orders page', () => {
     )
 
     await waitFor(() => expect(screen.getByTestId('dispute-panel')).toBeTruthy())
-    expect(screen.getByTestId('awaiting-onchain-badge')).toBeTruthy()
+    expect(screen.queryByTestId('awaiting-onchain-badge')).toBeNull()
+    expect(screen.queryByText(/awaiting on-chain/i)).toBeNull()
 
     expect(screen.queryByTestId('resolve-release')).toBeNull()
   })

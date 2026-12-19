@@ -60,9 +60,9 @@ const USER_HOLDS_HELP =
 
 const SLASH_UNREADABLE =
   'The recovery status of this trade could not be fully read from the chain. Reload this page. Before you press Recover, check how much has already been recovered and how long you have left, even if you have just signed.'
-const DRAFT_HEADING = 'Dispute draft'
+const DRAFT_HEADING = 'Unconfirmed dispute'
 const DRAFT_TEXT =
-  'Not a dispute yet. The filer has not signed it on the chain. Nothing can be decided until they do.'
+  'Our server has not seen a signed dispute for this order on the chain. The filer may not have signed, or may have signed moments ago. You can decide only when this shows as an open dispute.'
 
 function usdcHolder(order: Order): 'provider' | 'user' | null {
   const where = order.settled_status ?? (order.status === 'RELEASED' || order.status === 'REFUNDED' ? order.status : null)
@@ -359,14 +359,6 @@ function DisputePanel({ order }: { order: Order }) {
         {order.dispute_at && !awaitingOnchain && (
           <span className="text-[11px] text-lp-muted">
             opened {new Date(order.dispute_at).toLocaleString()}
-          </span>
-        )}
-        {awaitingOnchain && (
-          <span
-            className="text-[10px] font-semibold uppercase tracking-wide text-lp-amber bg-lp-amber/10 rounded-full px-2 py-0.5"
-            data-testid="awaiting-onchain-badge"
-          >
-            Filed — awaiting on-chain
           </span>
         )}
         {isPostSettlement && (

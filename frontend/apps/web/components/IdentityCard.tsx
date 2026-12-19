@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useCustomer, useSubmitCustomer } from '@/hooks/useCustomer'
-import { splitProviderLink, type KycFieldDescriptor } from '@/lib/kyc'
+import { explainIdentityRefusal, splitProviderLink, type KycFieldDescriptor } from '@/lib/kyc'
 
 function AnchorSentence({ message }: { message: string }) {
   const [before, url, after] = splitProviderLink(message)
@@ -60,7 +60,7 @@ function IdentityForm({ fields }: { fields: Record<string, KycFieldDescriptor> }
 
       {submit.isError && (
         <p role="alert" data-testid="identity-refusal" className="text-xs text-lp-danger">
-          {(submit.error as Error).message}
+          {explainIdentityRefusal((submit.error as Error).message)}
         </p>
       )}
 
