@@ -65,6 +65,7 @@ describe('put with multipart', () => {
   it('put with multipart and a file part answers 400', async () => {
     const res = await put().field('first_name', 'Ana').attach('photo_id_front', Buffer.from('x'), 'a.png');
     expect(res.status).toBe(400);
+    expect(res.body.message).toBe('This endpoint takes no files');
     expect(service.put).not.toHaveBeenCalled();
   });
 

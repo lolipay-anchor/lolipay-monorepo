@@ -26,7 +26,9 @@ import { CustomerPutDto } from './dto/customer-put.dto';
 import { Sep12Service } from './sep12.service';
 
 export const SEP12_PUT_MULTIPART = {
-  limits: { files: 0, fieldSize: 1024, fields: 20, parts: 24, ...NO_BRACKETED_FIELD_NAMES },
+  fileFilter: (_req: unknown, _file: unknown, cb: (error: Error | null, accept: boolean) => void) =>
+    cb(new BadRequestException('This endpoint takes no files'), false),
+  limits: { files: 1, fieldSize: 1024, fields: 20, parts: 24, ...NO_BRACKETED_FIELD_NAMES },
 };
 
 function speaksFor(subject: string): { account: string; memo?: string } {
