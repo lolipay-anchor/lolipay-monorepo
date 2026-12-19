@@ -89,62 +89,6 @@ function documentFailed(payload: any): boolean {
   return Array.isArray(list) && list.some((d) => d?.status !== PASSED_DOCUMENT);
 }
 
-const CORRECTABLE_RISKS = new Set([
-  'NO_FACE_DETECTED',
-  'LOW_LIVENESS_SCORE',
-  'MULTIPLE_FACES_DETECTED',
-  'LOW_FACE_QUALITY',
-  'LOW_FACE_LUMINANCE',
-  'HIGH_FACE_LUMINANCE',
-  'HIGH_FACE_OCCLUSION',
-  'LOW_FACE_MATCH_SIMILARITY',
-  'NO_FACE_IN_SELFIE',
-  'FULL_NAME_MISMATCH_WITH_PROVIDED',
-]);
-const FAILED_CHECK = 'Declined';
-const WALK_DEPTH = 8;
-
-function collectWarnings(node: unknown, depth: number, out: unknown[]): boolean {
-  if (depth > WALK_DEPTH) return false;
-  if (Array.isArray(node)) return node.every((n) => collectWarnings(n, depth + 1, out));
-  if (node === null || typeof node !== 'object') return true;
-  for (const [key, value] of Object.entries(node)) {
-    if (key === 'warnings' && Array.isArray(value)) out.push(...value);
-    else if (!collectWarnings(value, depth + 1, out)) return false;
-  }
-  return true;
-}
-
-function riskOf(warning: any): unknown {
-  return warning !== null && typeof warning === 'object' ? warning.risk : undefined;
-}
-
-function failedCheckNamesCorrectable(entry: any): boolean {
-  return (
-    entry?.status === FAILED_CHECK &&
-    Array.isArray(entry.warnings) &&
-    entry.warnings.some((w: unknown) => CORRECTABLE_RISKS.has(riskOf(w) as string))
-  );
-}
-
-function documentPassed(payload: any): boolean {
-  const list = payload?.decision?.id_verifications;
-  return Array.isArray(list) && list.length > 0 && list.every((d) => d?.status === PASSED_DOCUMENT);
-}
-
-function onlyCorrectableCauses(payload: any): boolean {
-  const decision = payload?.decision;
-  if (!documentPassed(payload)) return false;
-  const checks = [
-    ...(Array.isArray(decision.liveness_checks) ? decision.liveness_checks : []),
-    ...(Array.isArray(decision.face_matches) ? decision.face_matches : []),
-  ];
-  if (!checks.some(failedCheckNamesCorrectable)) return false;
-  const warnings: unknown[] = [];
-  if (!collectWarnings(decision, 0, warnings)) return false;
-  return warnings.every((w) => typeof riskOf(w) === 'string' && CORRECTABLE_RISKS.has(riskOf(w) as string));
-}
-
 const SIGNED_VENDOR_DATA = /^(.+)\.([0-9a-f]{64})$/;
 
 function splitVendorData(vendorData: unknown): { customerRef: any; customerTag?: string } {
@@ -184,7 +128,6 @@ export function readDiditDecision(payload: any, requireAml = true): DiditConclus
         ? { ...base, status: 'REJECTED', rejectionReason: SCREENING_REQUIRED_FAILED }
         : { ...base, status: 'NEEDS_INFO', rejectionReason: SCREENING_DID_NOT_RUN };
     }
-    if (onlyCorrectableCauses(payload)) return { ...base, status: 'NEEDS_INFO' };
     return { ...base, status: 'REJECTED', rejectionReason: UNREADABLE_DECLINE };
   }
 
