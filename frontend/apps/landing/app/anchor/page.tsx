@@ -456,7 +456,7 @@ export default async function AnchorPage() {
         </P>
         <P>
           {
-            'pending_anchor also covers an open dispute, in both directions. A dispute can be opened after a trade has closed, so completed and refunded can go back to pending_anchor. When that dispute is decided, the earlier status comes back. Until then completed_at and refunds are not sent, a deposit carries no stellar_transaction_id, and the amount_out of a refunded withdrawal is the rupiah amount again. The record does not say that a dispute is open.'
+            'pending_anchor also covers an open dispute, in both directions. A dispute can be opened after a trade has closed, so completed and refunded can go back to pending_anchor. A wallet that stopped reading the record at completed or refunded must read it again to see this. When that dispute is decided, the earlier status comes back. Until then completed_at and refunds are not sent, a deposit carries no stellar_transaction_id, and the amount_out of a refunded withdrawal is the rupiah amount again. The record does not say that a dispute is open.'
           }
         </P>
         <P>

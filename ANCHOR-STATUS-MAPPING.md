@@ -192,7 +192,9 @@ withdrawal here, although `/sep24/info` advertises the direction as enabled. Eve
 completed so far was signed on the user's side by lolipay's own account. On a withdrawal,
 `stellar_transaction_id` names that `create_trade` transaction, the one that locked the USDC, and not
 the release (changed in December 2026; it used to name the transaction that settled the escrow).
-`GET /sep24/transaction` finds a withdrawal by the lock's hash, not by the release's.
+`GET /sep24/transaction` finds a withdrawal by the lock's hash, not by the release's. It finds a deposit
+by the hash of the transaction that released it, also during a later dispute, and never by the hash of a
+return.
 
 ---
 
