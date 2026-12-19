@@ -138,6 +138,7 @@ export interface Lp {
   liquidityProof: string
   approvalNote: string | null
   online: boolean
+  hereNow?: boolean
 
   lastHeartbeatAt: string | null
   createdAt: string
