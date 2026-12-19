@@ -11,6 +11,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { PRICE_ADAPTER } from '../rate/rate.module';
 import { IndexerService } from './indexer.service';
+import { OrderService } from '../order/order.service';
+import { NotificationService } from '../notification/notification.service';
 
 const noopStorage = {
   increment: async () => ({ totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
@@ -405,6 +407,30 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
         }, ...rest)) as any);
       return { state, spy };
     }
+
+    it('cancelOrder keeps the event time and sends one notice when the indexer records the dispute between its chain read and its write', async () => {
+      const EVENT = '2026-12-19T09:00:00.000Z';
+      const order = await seedFiatPaid();
+      const orders = app.get(OrderService);
+      const notify = jest.spyOn(app.get(NotificationService), 'notifyOrderStatus');
+      stellar.getTradeStatusStrict.mockImplementation(async () => {
+        await indexer.applyEvent({
+          id: `cancel-race-${order.tradeId.slice(0, 12)}`,
+          ledgerClosedAt: EVENT,
+          topic: [nativeToScVal('disputed', { type: 'symbol' }), nativeToScVal(Buffer.from(order.tradeId, 'hex'))],
+          value: nativeToScVal(null),
+          contractId: escrow,
+        });
+        return { status: 'DISPUTED', settledAt: 0 };
+      });
+      await expect(orders.cancelOrder(order.id, userKp.publicKey())).rejects.toThrow(/cannot cancel order at this stage/);
+      const calls = notify.mock.calls.filter((c: any[]) => c[0]?.id === order.id && c[1] === 'DISPUTED');
+      notify.mockRestore();
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(row.status).toBe('DISPUTED');
+      expect(row.disputeAt?.toISOString()).toBe(EVENT);
+      expect(calls).toHaveLength(1);
+    });
 
     it('a user replacing a provider account that was already judged leaves the provider text in the audit log', async () => {
       const order = await seedFiatPaid();
