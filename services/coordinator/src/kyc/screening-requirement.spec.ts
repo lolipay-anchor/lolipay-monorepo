@@ -64,7 +64,7 @@ describe('whether a customer may move funds depends on one predicate that reads 
       'verifiedAt: null,',
       'async applyDelivery(conclusion: DiditConclusion, deliveredAt: Date): Promise<void> {',
       'const followed = !!standing?.providerRef && standing.providerRef === conclusion.providerRef;',
-      "`dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: this anchor cannot show it opened that session`,",
+      "`dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: the row does not follow that session and the delivery is not a signed refusal`,",
       "String(conclusion.providerRef ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),",
       'if (!refusing && standing?.deliveredAt && standing.deliveredAt > deliveredAt) return;',
       'await this.writeDelivery(tx, customerRef, person.id, conclusion, deliveredAt, standing);',

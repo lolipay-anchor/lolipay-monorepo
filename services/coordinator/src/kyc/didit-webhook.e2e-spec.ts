@@ -311,6 +311,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   it('writes nothing at all when the delivery came from another environment', async () => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-live-2');
 
     const raw = JSON.stringify({
       event_id: 'e-2',
@@ -326,7 +327,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
     const row = await prisma.kycVerification.findUnique({
       where: { customerRef: kp.publicKey() },
     });
-    expect(row).toBeNull();
+    expect(row).toMatchObject({ status: 'PROCESSING', providerRef: 'sess-live-2', deliveredAt: null });
   });
 
   it.each([
@@ -337,6 +338,7 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
   ])('writes nothing for a delivery carrying %s', async (_n, bodyTime) => {
     const kp = Keypair.random();
     await sessionToken(app, kp);
+    await follow(kp, 'sess-clock');
     const raw = JSON.stringify({
       timestamp: bodyTime(),
       session_id: 'sess-clock',
@@ -346,7 +348,11 @@ describe('the anchor accepts a delivery from Didit only when its bytes were sign
       decision: { aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }] },
     });
     await post(raw, signed(raw)).expect(200);
-    expect(await prisma.kycVerification.findUnique({ where: { customerRef: kp.publicKey() } })).toBeNull();
+    expect(await prisma.kycVerification.findUnique({ where: { customerRef: kp.publicKey() } })).toMatchObject({
+      status: 'PROCESSING',
+      providerRef: 'sess-clock',
+      deliveredAt: null,
+    });
   });
 
   it('writes nothing when the delivery names its customer as something that is not an address', async () => {

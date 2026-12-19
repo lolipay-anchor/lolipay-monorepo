@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Sep12Service } from './sep12.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { customerTag } from './didit-signature';
@@ -40,6 +41,8 @@ const accepted = (over: Record<string, unknown> = {}) => ({
 const unsigned = (over: Record<string, unknown> = {}) => accepted({ customerTag: undefined, ...over });
 const refused = (over: Record<string, unknown> = {}) =>
   accepted({ status: 'REJECTED', screened: false, rejectionReason: 'sanctions or watchlist match', ...over });
+
+const open = () => ({ customerRef: REF, status: 'PROCESSING', providerRef: 'sess-1', deliveredAt: null, screenedAt: null });
 
 describe('applying what a delivery concluded', () => {
   it('records an accepted, screened customer against the person who owns the address', async () => {
@@ -103,16 +106,17 @@ describe('applying what a delivery concluded', () => {
   });
 
   it('drops a delivery from an environment this deployment is not configured for, rather than half applying it', async () => {
-    const { s, store, prisma } = svc(null, 'live');
+    const { s, store, prisma } = svc(open(), 'live');
     await s.applyDelivery(accepted(), AT);
-    expect(store.row).toBeNull();
-    expect(prisma.kycVerification.create).not.toHaveBeenCalled();
+    expect(store.row).toEqual(open());
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
   });
 
   it('refuses to record an approval for a person who already stands refused elsewhere', async () => {
-    const { s, prisma } = svc(null, 'sandbox', { customerRef: `${REF}:9`, status: 'REJECTED' });
+    const { s, store, prisma } = svc(open(), 'sandbox', { customerRef: `${REF}:9`, status: 'REJECTED' });
     await s.applyDelivery(accepted(), AT);
-    expect(prisma.kycVerification.create).not.toHaveBeenCalled();
+    expect(store.row.status).toBe('PROCESSING');
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
   });
 
   it('reads and writes under one lock, so two deliveries cannot both act on a stale read', async () => {
@@ -194,9 +198,10 @@ describe('applying what a delivery concluded', () => {
   });
 
   it('ignores a delivery that names no customer', async () => {
-    const { s, prisma } = svc(null);
+    const { s, store, prisma } = svc(open());
     await s.applyDelivery(accepted({ customerRef: undefined }), AT);
-    expect(prisma.kycVerification.create).not.toHaveBeenCalled();
+    expect(store.row).toEqual(open());
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
   });
 
   it('refuses to write a customer it cannot bind to a person', async () => {
@@ -325,7 +330,7 @@ describe('only a delivery this anchor can show it opened is applied', () => {
   });
 
   it('writes REJECTED for a signed refusal that arrives after the row was deleted', async () => {
-    const { s, store } = svc({ customerRef: REF, status: 'PROCESSING', providerRef: 'sess-1', deliveredAt: null, screenedAt: null });
+    const { s, store } = svc(null);
     await s.applyDelivery(refused({ providerRef: 'sess-1' }), AT);
     expect(store.row).toMatchObject({ customerRef: REF, personId: 'person-1', status: 'REJECTED' });
   });
@@ -412,6 +417,16 @@ describe('only a delivery this anchor can show it opened is applied', () => {
     await s.applyDelivery(make({ providerRef: 'sess-stranger' }), AT);
     expect(store.row.status).toBe('REJECTED');
     expect(refusals.state().outOfSession).toBe(0);
+  });
+
+  it('says in the log that the row does not follow the session, which is true for a correctly signed approval too', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { s } = svc(following());
+    await s.applyDelivery(accepted({ providerRef: 'sess-other' }), AT);
+    const lines = warn.mock.calls.map((c) => String(c[0]));
+    warn.mockRestore();
+    expect(lines.some((l) => l.includes('the row does not follow that session'))).toBe(true);
+    expect(lines.some((l) => l.includes('cannot show it opened'))).toBe(false);
   });
 
   it('only logs a signed non-refusal from another session, and counts an unsigned one', async () => {
