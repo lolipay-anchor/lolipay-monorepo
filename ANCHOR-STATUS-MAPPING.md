@@ -238,7 +238,8 @@ Every other withdrawal state follows the deposit table.
 a `refunded` **withdrawal** whose return transaction this anchor has recorded, `refunds.payments` carries
 that transaction (`id_type` `stellar`), `amount_refunded` equals `amount_in`, both fees are zero and
 `amount_out` is `0`, so SEP-24's amount formula closes. Until the return is recorded no `refunds` object
-is emitted and `amount_out` is unchanged. A `refunded` **deposit** carries no `refunds` object, because
+is emitted and `amount_out` is unchanged. This reverses the earlier sentence that no `refunds` object is
+emitted (changed in December 2026). A `refunded` **deposit** carries no `refunds` object, because
 the escrow returns to the provider and not to the person, its `amount_out` still reports USDC that was
 never sent, and its `stellar_transaction_id` is `null`, because no transfer completed the deposit. And on a
 **withdrawal** the record reports `fee_details.total` as **zero**, because that direction's charge is
@@ -292,7 +293,9 @@ is no field meaning *this settled, and is now contested***. The practical conseq
 concrete: the transaction returns to `pending_anchor` **and loses its `completed_at`**, which is
 emitted only for `completed` and `refunded`. A deposit also loses its `stellar_transaction_id`. A
 withdrawal keeps it when this anchor has recorded the lock, because there the field names the
-transaction that locked the USDC (changed in December 2026; a withdrawal used to lose both).
+transaction that locked the USDC (changed in December 2026; a withdrawal used to lose both). A refunded withdrawal that is disputed also loses its `refunds` object and its
+`amount_out` returns from `0` to the rupiah amount until the verdict, because both are read from the
+current status; they come back with it.
 
 **What is accepted and not yet built, stated as such (2026-09-30).** The change accepted for this gap
 is to hold the settled wire status — `completed` or `refunded`, with its `stellar_transaction_id` and
