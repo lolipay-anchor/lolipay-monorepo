@@ -79,6 +79,7 @@ describe('through the real guard, with RESOLVER_ADDRESS set', () => {
   it('gives the resolver the verdict routes and admin/me', async () => {
     await as(h.app, 'resolver').get(`/orders/${ID}/tx/resolve?outcome=refund`).expect(200);
     await as(h.app, 'resolver').get(`/orders/${ID}/tx/slash?amount=1`).expect(200);
+    expect(h.tx.buildSlashTx).toHaveBeenCalledWith(ID, 'GCALLER', 1n, 'resolver');
     await as(h.app, 'resolver').get(`/orders/${ID}/slash-state`).expect(200);
     const me = await as(h.app, 'resolver').get('/admin/me').expect(200);
     expect(me.body).toEqual({ role: 'resolver' });
