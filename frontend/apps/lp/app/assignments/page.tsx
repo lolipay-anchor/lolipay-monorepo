@@ -442,9 +442,9 @@ export function AssignmentCard({
   const windowOpen = windowIsOpen(order, nowMs)
   const windowEnd = new Date(order.refund_opens_at * 1000).toLocaleString()
   const kind = accountKind(order)
-  const accountWithheld = isFundedWithdrawal(order) && kind === 'withheld'
+  const accountWithheld = isFundedWithdrawal(order) && kind !== 'account'
   const doNotPay = showsDoNotPay(order, nowMs)
-  const showPay = windowOpen && kind !== 'kyc'
+  const showPay = windowOpen
   if (tickedKind !== null && tickedKind !== kind) setTickedKind(null)
   const paidChecked = tickedKind === kind
   const headingRef = React.useRef<HTMLParagraphElement>(null)
@@ -637,7 +637,7 @@ export function AssignmentCard({
                 Pay {fiatDisplay} to
               </p>
               <p className="break-all text-sm font-bold text-lp-accent-ink">
-                {order.payment_instructions ?? (order.payment_instructions_withheld === 'kyc_required' ? 'Withheld until the customer finishes identity verification; the account appears here as soon as it is complete.' : '—')}
+                {order.payment_instructions}
               </p>
               {kind === 'account' && (
                 <p className="mt-2 text-xs text-lp-ink">
@@ -663,7 +663,7 @@ export function AssignmentCard({
             />
             <span className="text-sm text-lp-ink">
               {accountWithheld
-                ? `I confirm I sent ${fiatDisplay} to the seller's bank account before this notice appeared.`
+                ? `I confirm I already sent ${fiatDisplay} to the seller's bank account.`
                 : `I confirm I sent ${fiatDisplay} to the account above.`}
             </span>
           </label>

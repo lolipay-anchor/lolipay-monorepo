@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
@@ -64,7 +64,7 @@ const AFTER = (e: string) =>
 const LINE = (e: string) =>
   `Send the rupiah only if you can also mark this order as paid before ${e}. After that it can no longer be marked as paid, even if you already sent the rupiah, and the USDC can go back to the seller.`
 const ABOVE = `I confirm I sent ${FIAT} to the account above.`
-const WITHHELD_BOX = `I confirm I sent ${FIAT} to the seller's bank account before this notice appeared.`
+const WITHHELD_BOX = `I confirm I already sent ${FIAT} to the seller's bank account.`
 
 describe('a FUNDED withdrawal and the end of its window', () => {
   beforeEach(() => {
@@ -94,16 +94,34 @@ describe('a FUNDED withdrawal and the end of its window', () => {
     expect(screen.queryByText('Do not pay this order')).toBeNull()
   })
 
-  it('an account withheld because the customer is unverified offers no mark-paid, in either window state', () => {
+  it('an account that went away because the seller lost verification keeps receipt, tick and mark-paid until the window ends', () => {
     const open = order({ payment_instructions: undefined, payment_instructions_withheld: 'kyc_required' })
     const view = render(card(open))
-    expect(screen.getByText(/Withheld until the customer finishes identity verification/)).toBeTruthy()
-    expect(screen.queryByRole('checkbox')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Mark fiat paid — sign' })).toBeNull()
+    expect(screen.getByText('Do not pay this order')).toBeTruthy()
+    expect(screen.getByText(WITHHELD_BOX)).toBeTruthy()
+    expect(screen.getByTestId('proof-upload-input')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Mark fiat paid — sign' })).toBeTruthy()
     const closed = order({ payment_instructions: undefined, payment_instructions_withheld: 'kyc_required', refund_opens_at: nowSecs() - 10 })
     view.rerender(card(closed))
     expect(screen.getByText(AFTER(end(closed)))).toBeTruthy()
     expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Mark fiat paid — sign' })).toBeNull()
+  })
+
+  it('an account that is ticked and then replaced by kyc_required clears the tick, and a new tick makes mark-paid work', async () => {
+    vi.mocked(apiClient.getMarkPaidTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'np' })
+    const o = order()
+    const view = render(card(o))
+    fireEvent.click(screen.getByRole('checkbox'))
+    view.rerender(card({ ...o, payment_instructions: undefined, payment_instructions_withheld: 'kyc_required' }))
+    const box = screen.getByRole('checkbox') as HTMLInputElement
+    const btn = screen.getByRole('button', { name: 'Mark fiat paid — sign' }) as HTMLButtonElement
+    expect(box.checked).toBe(false)
+    expect(btn.disabled).toBe(true)
+    fireEvent.click(box)
+    expect(btn.disabled).toBe(false)
+    fireEvent.click(btn)
+    await waitFor(() => expect(apiClient.getMarkPaidTx).toHaveBeenCalledWith(expect.anything(), o.id))
   })
 })
 

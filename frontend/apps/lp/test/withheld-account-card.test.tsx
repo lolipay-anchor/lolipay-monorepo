@@ -61,7 +61,7 @@ const BEFORE = (end: string) =>
   `The seller's bank account is not shown to you, so do not send rupiah for this order. If you already sent it, add your receipt and mark the order as paid below before ${end}. If it is not marked as paid by then, the USDC can go back to the seller.`
 const AFTER = (end: string) =>
   `The time to mark this order as paid ended at ${end}, and the USDC can go back to the seller. Do not send rupiah for it. If you already sent it, keep your receipt. When this card shows REFUNDED, open a dispute on it. You have only a short time for that.`
-const CHECKBOX = `I confirm I sent ${FIAT} to the seller's bank account before this notice appeared.`
+const CHECKBOX = `I confirm I already sent ${FIAT} to the seller's bank account.`
 
 describe('AssignmentCard: a FUNDED withdrawal that carries no account', () => {
   beforeEach(() => {
@@ -127,10 +127,11 @@ describe('AssignmentCard: a FUNDED withdrawal that carries no account', () => {
     expect(screen.getByText(`I confirm I sent ${FIAT} to the account above.`)).toBeTruthy()
   })
 
-  it('an account withheld because the customer is unverified keeps its own card', () => {
+  it('an account that disappeared because the seller lost verification gets the same do-not-pay card', () => {
     render(card(order({ payment_instructions_withheld: 'kyc_required' })))
-    expect(screen.queryByText('Do not pay this order')).toBeNull()
-    expect(screen.getByText(/Withheld until the customer finishes identity verification/)).toBeTruthy()
+    expect(screen.getByText('Do not pay this order')).toBeTruthy()
+    expect(screen.getByText(BEFORE(windowEnd(order({ payment_instructions_withheld: 'kyc_required' }))))).toBeTruthy()
+    expect(screen.queryByText(/Withheld until the customer finishes identity verification/)).toBeNull()
   })
 
   it('a top-up is never given this card', () => {

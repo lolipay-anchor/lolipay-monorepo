@@ -968,7 +968,7 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
     expect(screen.queryByRole('button', { name: /Lock USDC/i })).toBeNull()
   })
 
-  it('tells the provider why the bank account is withheld on a FUNDED withdrawal whose customer is not yet verified', () => {
+  it('a FUNDED withdrawal whose customer lost verification shows the do-not-pay card, and still lets the provider mark an order already paid', () => {
     render(
       <TestProviders kit={fakeKit}>
         <AssignmentCard
@@ -978,7 +978,9 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
       </TestProviders>,
     )
 
-    expect(screen.getByText(/Withheld until the customer finishes identity verification/i)).toBeTruthy()
+    expect(screen.getByTestId('closed-heading').textContent).toBe('Do not pay this order')
+    expect(screen.queryByText(/Withheld until the customer finishes identity verification/i)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Mark fiat paid — sign' })).toBeTruthy()
   })
 
   it('says nothing about withholding on a FUNDED withdrawal whose customer is verified', () => {
