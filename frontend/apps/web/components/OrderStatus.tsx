@@ -49,6 +49,17 @@ function releasedTitle(flow: Flow): string {
   return flow === 'TOP_UP' ? 'USDC delivered ✓' : 'Payment complete'
 }
 
+function formatDeadline(ms: number): string {
+  return new Date(ms).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+}
+
 function caseId(orderId: string): string {
   return '#' + orderId.slice(-6).toUpperCase()
 }
@@ -488,7 +499,10 @@ export function OrderStatus({ id, submitFn }: Props) {
             <div className="flex-1">
               <p className="text-sm font-semibold text-lp-danger">Dispute open — under review</p>
               <p className="mt-1 text-xs leading-[1.45] text-lp-ink-soft">
-                An operator reviews the case and releases or refunds the escrow. Case {caseId(order.id)}.
+                {order.settled_at
+                  ? "The dispute resolver reviews the evidence and decides. If they have not decided 24 hours after the dispute opened, the platform can decide instead, but a person has to do it, so it can take longer. If the decision is for you and the provider ended up with the USDC, you may be paid from the provider's stake, up to the trade amount."
+                  : 'An operator reviews the case and releases or refunds the escrow.'}{' '}
+                Case {caseId(order.id)}.
               </p>
             </div>
           </div>
@@ -516,7 +530,16 @@ export function OrderStatus({ id, submitFn }: Props) {
                 >
                   Something wrong? Open a dispute
                 </button>
-                <Countdown deadline={postSettleDeadlineMs!} className="text-[11px]" />
+                {order.flow === 'TOP_UP' ? (
+                  <p className="text-[11px] text-lp-ink-soft" data-testid="post-settle-dispute-line">
+                    Sent the rupiah and got no USDC? You can open a dispute until{' '}
+                    {formatDeadline(postSettleDeadlineMs!)}, with your transfer receipt attached.
+                  </p>
+                ) : (
+                  <span className="text-[11px] text-lp-ink-soft" data-testid="post-settle-deadline">
+                    {formatDeadline(postSettleDeadlineMs!)}
+                  </span>
+                )}
               </div>
             )}
             <button
@@ -549,7 +572,9 @@ export function OrderStatus({ id, submitFn }: Props) {
                 >
                   Something wrong? Open a dispute
                 </button>
-                <Countdown deadline={postSettleDeadlineMs!} className="text-[11px]" />
+                <span className="text-[11px] text-lp-ink-soft" data-testid="post-settle-deadline">
+                  {formatDeadline(postSettleDeadlineMs!)}
+                </span>
               </div>
             )}
             <button

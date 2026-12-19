@@ -76,8 +76,14 @@ export function ResolveActions({
   }
 
   const isTopUp = order.flow === 'TOP_UP'
-  const releaseLabel = isTopUp ? 'Release to user' : 'Release to LP'
-  const refundLabel = isTopUp ? 'Refund to LP' : 'Refund to user'
+  const settled = !!order.settled_at
+  const releaseLabel = settled
+    ? isTopUp ? 'Find for the user' : 'Find for the provider'
+    : isTopUp ? 'Release to user' : 'Release to LP'
+  const refundLabel = settled
+    ? isTopUp ? 'Find for the provider' : 'Find for the user'
+    : isTopUp ? 'Refund to LP' : 'Refund to user'
+  const recoveryBelow = providerDefaulted(order)
 
   return (
     <div className="mt-3 border-t border-lp-line pt-3 space-y-2">
@@ -114,10 +120,9 @@ export function ResolveActions({
       </div>
       {}
       <p className="text-[11px] leading-relaxed text-lp-muted">
-        Resolve first. Resolving is what establishes the liability a slash requires, so a slash is
-        submitted after this, never before. Once liability exists a further dispute can extend the
-        deadline but no longer blocks recovery. A recovery panel appears on settlements where the
-        provider is the one that defaulted.
+        {recoveryBelow
+          ? "This is a verdict only, and no USDC moves when you sign it. If the provider ended up with the USDC and you find for the user, the recovery panel below lets you pay the user from the provider's stake. In that same case, finding for the provider ends recovery on this trade unless an earlier verdict already found against the provider."
+          : 'Resolve first. Resolving is what establishes the liability a slash requires, so a slash is submitted after this, never before. Once liability exists a further dispute can extend the deadline but no longer blocks recovery. A recovery panel appears on settlements where the provider is the one that defaulted.'}
       </p>
     </div>
   )
