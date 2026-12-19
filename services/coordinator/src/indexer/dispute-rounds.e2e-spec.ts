@@ -173,7 +173,13 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
   }
 
   const seedRefundedTopUp = (over: Record<string, any> = {}) =>
-    seedOrder({ status: 'REFUNDED', settledStatus: 'REFUNDED', settledAt: new Date(iso(5)), ...over });
+    seedOrder({
+      status: 'REFUNDED',
+      settledStatus: 'REFUNDED',
+      settledAt: new Date(iso(5)),
+      postSettleDeadline: BigInt(sec(iso(5)) + 3600),
+      ...over,
+    });
 
   const row = (id: string) => prisma.order.findUniqueOrThrow({ where: { id } });
   const rowWithLp = (id: string) => prisma.order.findUniqueOrThrow({ where: { id }, include: { lp: true } });
@@ -246,15 +252,20 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
   const A5_V1 = iso(45);
   const A5_D2 = iso(30);
 
-  async function lateVerdictUntilBeforeDispute2(verdictAt = A5_V1, d2At = A5_D2) {
+  async function lateVerdictUntilBeforeDispute2(
+    verdictAt = A5_V1,
+    d2At = A5_D2,
+    settled: 'released' | 'refunded' = 'released',
+    slashDeadline = 0n,
+  ) {
     const o = await seedOrder();
     stellar.getTradeStatus.mockResolvedValue(disputedChain(d2At));
     await status.refreshOrderStatus(o.id, await rowWithLp(o.id));
     expect((await row(o.id)).status).toBe('DISPUTED');
-    expect(await indexer.applyEvent(settledEv(o, 'released', 1, A5_RELEASED))).toBe(1);
+    expect(await indexer.applyEvent(settledEv(o, settled, 1, A5_RELEASED))).toBe(1);
     expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 2, A5_D1))).toBe(1);
-    stellar.getTradeStatusStrict.mockResolvedValue({ ...disputedChain(d2At), liabilityEstablished: false, slashDeadline: 0n, postSettleDeadline: BigInt(sec(A5_RELEASED) + 3600) });
-    await indexer.applyEvent(verdictEv(o, true, true, 3, verdictAt));
+    stellar.getTradeStatusStrict.mockResolvedValue({ ...disputedChain(d2At), liabilityEstablished: false, slashDeadline, postSettleDeadline: BigInt(sec(A5_RELEASED) + 3600) });
+    expect(await indexer.applyEvent(verdictEv(o, true, true, 3, verdictAt))).toBe(1);
     return o;
   }
 
@@ -302,7 +313,9 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     const o = await seedOrder();
     await draft(userKp, o.id, 'signed user words', false);
     expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 1, A5_D1))).toBe(1);
-    expect(await indexer.applyEvent(settledEv(o, 'refunded', 2, iso(5)))).toBe(1);
+    const refundedAt = iso(5);
+    setChain(settledChain('REFUNDED', refundedAt));
+    expect(await indexer.applyEvent(settledEv(o, 'refunded', 2, refundedAt))).toBe(1);
     const settled = await row(o.id);
     expect(settled).toMatchObject({ status: 'REFUNDED', onChainDisputedBy: userKp.publicKey() });
 
@@ -319,7 +332,7 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     expect(userView.body.post_settle_dispute_until).toBeNull();
     expect((await row(o.id)).disputeNote).toBe('signed user words');
 
-    setChain(settledChain('REFUNDED', iso(5)));
+    setChain(settledChain('REFUNDED', refundedAt));
     expect(await indexer.applyEvent(verdictEv(o, false, false, 3, iso(4)))).toBe(1);
     await request(app.getHttpServer())
       .post(`/orders/${o.id}/dispute`)
@@ -418,8 +431,14 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     });
   });
 
-  it('A5 a late verdict closes round 1 before dispute 2 arrives, writes the decision and its notice, and leaves the status alone', async () => {
+  const lostOf = async () => (await prisma.lp.findUniqueOrThrow({ where: { id: lpId } })).disputesLost;
+
+  it('A5 a late verdict closes round 1 before dispute 2 arrives, writes the decision and its notice, counts the provider\u2019s loss once, and leaves the status alone', async () => {
+    const lostBefore = await lostOf();
     const o = await lateVerdictUntilBeforeDispute2();
+    expect(await lostOf()).toBe(lostBefore + 1);
+    expect(await indexer.applyEvent(verdictEv(o, true, true, 3, A5_V1))).toBe(0);
+    expect(await lostOf()).toBe(lostBefore + 1);
     const before = await row(o.id);
     expect(before).toMatchObject({ status: 'DISPUTED', onChainDisputedBy: null, resolution: 'released', disputeBy: null });
     const closed = await audits(o.id);
@@ -443,6 +462,13 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     const after = await row(o.id);
     expect(after).toMatchObject({ status: 'DISPUTED', onChainDisputedBy: lpKp.publicKey() });
     expect(after.disputeAt?.toISOString()).toBe(A5_D2);
+  });
+
+  it('A5c a top-up settled as refunded, so the provider holds the USDC, and a late verdict for the user while the stake can still be taken tells the user they may be paid from it', async () => {
+    const o = await lateVerdictUntilBeforeDispute2(A5_V1, A5_D2, 'refunded', BigInt(sec(iso(0)) + 86400));
+    const decided = await noticesOf(o.id, 'DISPUTE_DECIDED:');
+    const userNotice = decided.find((n) => n.address === userKp.publicKey());
+    expect(userNotice?.body).toContain("You may be paid from the provider's stake");
   });
 
   it('A5b a late verdict whose dispute time is not later than the verdict adds no line about another dispute and no tail', async () => {
@@ -513,23 +539,29 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     });
   });
 
+  const TWO_SETTLED = iso(60);
+  const TWO_D1 = iso(50);
+  const TWO_V1 = iso(45);
+  const TWO_D2 = iso(30);
+  const TWO_V2 = iso(25);
+
   async function settledOrderWithTwoRounds(secondVerdictAfterSecondDispute: boolean) {
     const o = await seedOrder();
-    expect(await indexer.applyEvent(settledEv(o, 'released', 1, iso(60)))).toBe(1);
-    setChain(settledChain('RELEASED', iso(60)));
-    expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 2, iso(50)))).toBe(1);
-    await indexer.applyEvent(verdictEv(o, true, true, 3, iso(45)));
+    expect(await indexer.applyEvent(settledEv(o, 'released', 1, TWO_SETTLED))).toBe(1);
+    setChain(settledChain('RELEASED', TWO_SETTLED));
+    expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 2, TWO_D1))).toBe(1);
+    await indexer.applyEvent(verdictEv(o, true, true, 3, TWO_V1));
     if (secondVerdictAfterSecondDispute) {
-      expect(await indexer.applyEvent(disputedEv(o, lpKp.publicKey(), 4, iso(30)))).toBe(1);
+      expect(await indexer.applyEvent(disputedEv(o, lpKp.publicKey(), 4, TWO_D2))).toBe(1);
     }
-    await indexer.applyEvent(verdictEv(o, true, true, 5, iso(25)));
+    await indexer.applyEvent(verdictEv(o, true, true, 5, TWO_V2));
     return o;
   }
 
   it('A8 two full rounds on a settled order give two opened and two decided notices per party and two emails of each kind per reachable party', async () => {
     const o = await settledOrderWithTwoRounds(true);
-    const t1 = sec(iso(50));
-    const t2 = sec(iso(30));
+    const t1 = sec(TWO_D1);
+    const t2 = sec(TWO_D2);
     const opened = await noticesOf(o.id, 'DISPUTED:');
     expect(opened.map((n) => `${n.address}|${n.event}`).sort()).toEqual(
       [userKp.publicKey(), lpKp.publicKey()].flatMap((a) => [`${a}|DISPUTED:${t1}`, `${a}|DISPUTED:${t2}`]).sort(),
@@ -538,8 +570,8 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     expect(decided).toHaveLength(4);
     expect(decided.filter((n) => n.address === userKp.publicKey())).toHaveLength(2);
     expect(decided.filter((n) => n.address === lpKp.publicKey())).toHaveLength(2);
-    expect(decided.map((n) => n.event)).toContain(`DISPUTE_DECIDED:${verdictEv(o, true, true, 3, iso(45)).id}`);
-    expect(decided.map((n) => n.event)).toContain(`DISPUTE_DECIDED:${verdictEv(o, true, true, 5, iso(25)).id}`);
+    expect(decided.map((n) => n.event)).toContain(`DISPUTE_DECIDED:${verdictEv(o, true, true, 3, TWO_V1).id}`);
+    expect(decided.map((n) => n.event)).toContain(`DISPUTE_DECIDED:${verdictEv(o, true, true, 5, TWO_V2).id}`);
     const openedMail = (await emailsOf(o.id, 'DISPUTED:')).map((m) => m.dedupeKey).sort();
     expect(openedMail).toEqual(
       [userPersonId, lpId].flatMap((r) => [`email:${o.id}:DISPUTED:${t1}:${r}`, `email:${o.id}:DISPUTED:${t2}:${r}`]).sort(),
@@ -642,6 +674,17 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     expect(await emailsOf(o.id, 'DISPUTED:')).toHaveLength(2);
   });
 
+  it('A15 a page read that shows DISPUTED without a dispute time writes the status and sends no notice; the indexer\u2019s event sends it', async () => {
+    const o = await seedOrder();
+    stellar.getTradeStatus.mockResolvedValue({ status: 'DISPUTED', settledAt: 0 });
+    await status.refreshOrderStatus(o.id, await rowWithLp(o.id));
+    expect(await row(o.id)).toMatchObject({ status: 'DISPUTED', disputeAt: null });
+    expect(await noticesOf(o.id, 'DISPUTED:')).toHaveLength(0);
+    expect(await emailsOf(o.id, 'DISPUTED:')).toHaveLength(0);
+    expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 1, A5_D1))).toBe(1);
+    expect(await noticesOf(o.id, 'DISPUTED:')).toHaveLength(2);
+  });
+
   describe('A12 the page and the indexer name one dispute by the chain\u2019s time, so each party gets one notice', () => {
     const EVENT = iso(180);
 
@@ -684,6 +727,8 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
     expect(first.notices).toBe(2);
     expect(await indexer.applyEvent(ev)).toBe(0);
     expect(await count()).toEqual(first);
+    expect((await row(o.id)).onChainDisputedBy).toBe(userKp.publicKey());
+    expect(await audits(o.id)).toHaveLength(0);
   });
 
   it('A14 sending an unchanged filing again writes no audit row', async () => {
