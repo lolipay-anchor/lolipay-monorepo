@@ -16,6 +16,8 @@ describe('which provider the anchor talks to is decided by configuration alone',
   it.each([
     ['no key', { diditApiKey: '' }],
     ['no workflow', { diditWorkflowId: '' }],
+    ['a key of only spaces', { diditApiKey: '   ' }],
+    ['a workflow of only spaces', { diditWorkflowId: ' \t ' }],
   ])('falls back to the stub when there is %s, rather than half configuring itself', (_n, over) => {
     expect(chooseKycProvider(cfg(over), counter())).toBeInstanceOf(StubKycProvider);
   });

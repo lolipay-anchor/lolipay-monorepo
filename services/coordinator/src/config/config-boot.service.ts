@@ -63,6 +63,19 @@ export class ConfigBootService implements OnModuleInit {
       );
     }
 
+    if (process.env.NODE_ENV === 'production' || this.cfg.networkPassphrase === Networks.PUBLIC) {
+      const missing = !this.cfg.diditApiKey?.trim()
+        ? 'DIDIT_API_KEY'
+        : !this.cfg.diditWorkflowId?.trim()
+          ? 'DIDIT_WORKFLOW_ID'
+          : null;
+      if (missing) {
+        throw new Error(
+          `refusing to start: ${missing} is empty in production, so identity verification would fall back to a stub that accepts every customer`,
+        );
+      }
+    }
+
     if (this.cfg.diditApiKey && this.cfg.diditWorkflowId && !this.cfg.diditWebhookSecret) {
       throw new Error(
         'refusing to start: an identity provider is configured but DIDIT_WEBHOOK_SECRET is not, so every verdict it sends would be refused and no deposit could ever open',
@@ -73,11 +86,6 @@ export class ConfigBootService implements OnModuleInit {
       if (this.cfg.diditEnvironment !== 'live') {
         throw new Error(
           `refusing to start: DIDIT_ENVIRONMENT is ${this.cfg.diditEnvironment} while the network is public, and a mocked environment reports screenings that never happened`,
-        );
-      }
-      if (!this.cfg.diditApiKey || !this.cfg.diditWorkflowId) {
-        throw new Error(
-          'refusing to start: the network is public and no identity verification provider is configured, so every customer would be accepted by a stub',
         );
       }
     }

@@ -210,6 +210,45 @@ describe('a stack that only pretends to screen must never be the one taking real
   });
 });
 
+describe('a production coordinator without its identity provider must not start, whatever network it runs on', () => {
+  const TESTNET = 'Test SDF Network ; September 2015';
+  const vendor = { diditApiKey: 'k', diditWorkflowId: 'wf', diditWebhookSecret: 'shared' };
+  const saved = process.env.NODE_ENV;
+  afterEach(() => {
+    process.env.NODE_ENV = saved;
+  });
+
+  const boot = (nodeEnv: string, over: Record<string, unknown>) => {
+    process.env.NODE_ENV = nodeEnv;
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    return new ConfigBootService(prisma, makeCfg({ ...vendor, networkPassphrase: TESTNET, ...over }), makeStellar()).onModuleInit();
+  };
+
+  it.each([
+    ['DIDIT_API_KEY', { diditApiKey: '' }],
+    ['DIDIT_API_KEY', { diditApiKey: '   ' }],
+    ['DIDIT_WORKFLOW_ID', { diditWorkflowId: '' }],
+    ['DIDIT_WORKFLOW_ID', { diditWorkflowId: ' \t ' }],
+  ])('refuses and names %s when it is missing', async (name, over) => {
+    await expect(boot('production', over)).rejects.toThrow(new RegExp(`refusing to start: ${name} `));
+  });
+
+  it('never prints a value in the refusal', async () => {
+    const err = await boot('production', { diditApiKey: '  ', diditWorkflowId: 'wf-secret-id' }).catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect(String((err as Error).message)).toMatch(/DIDIT_API_KEY/);
+    expect(String((err as Error).message)).not.toContain('wf-secret-id');
+  });
+
+  it('starts in production when both are set', async () => {
+    await expect(boot('production', {})).resolves.toBeUndefined();
+  });
+
+  it.each(['development', 'test'])('keeps the stub allowed when NODE_ENV is %s', async (env) => {
+    await expect(boot(env, { diditApiKey: '', diditWorkflowId: '' })).resolves.toBeUndefined();
+  });
+});
+
 describe('an anchor that cannot name itself cannot serve SEP-24', () => {
   it('refuses to start without an absolute https base url', async () => {
     const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
