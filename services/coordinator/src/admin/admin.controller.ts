@@ -19,6 +19,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { AdminService, MetricsOverview, OrderRisk } from './admin.service';
+import { ApproveLpDto } from './dto/approve-lp.dto';
 import { SetLpStatusDto } from './dto/set-lp-status.dto';
 import { AttestFiatPaidDto } from './dto/attest-fiat-paid.dto';
 import { RegisterLpDto } from './dto/register-lp.dto';
@@ -59,8 +60,11 @@ export class AdminController {
 
   @Post('lps/:id/approve')
   @HttpCode(200)
-  approveLp(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SetLpStatusDto) {
-    return this.admin.setStatus(id, 'APPROVED', noteOf(dto), req.user.address);
+  approveLp(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveLpDto) {
+    return this.admin.setStatus(id, 'APPROVED', noteOf(dto), req.user.address, {
+      contact: dto.contact,
+      liquidityProof: dto.liquidityProof,
+    });
   }
 
   @Post('lps/:id/suspend')

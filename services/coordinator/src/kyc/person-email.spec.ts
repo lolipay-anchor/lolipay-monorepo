@@ -24,6 +24,7 @@ function make(opts: { refused?: boolean; personEmail?: string | null } = {}) {
       }),
     },
     $executeRaw: jest.fn(async () => 0),
+    $queryRaw: jest.fn(async () => []),
     $transaction: jest.fn(async (cb: any) => cb(prisma)),
   };
   const people = { lookupPerson: jest.fn(async () => ({ id: 'p1' })) } as any;

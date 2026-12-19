@@ -42,9 +42,15 @@ function actionVariant(a: Action): 'primary' | 'ghost' {
 type FilterChip = 'ALL' | LpStatus
 const FILTERS: FilterChip[] = ['ALL', 'PENDING', 'APPROVED', 'SUSPENDED', 'REVOKED']
 
+interface Seen {
+  contact: string
+  liquidityProof: string
+}
+
 interface PendingAction {
   lpId: string
   action: Action
+  seen: Seen
 }
 
 interface LpCardProps {
@@ -310,8 +316,8 @@ function LpList() {
   })
 
   const mutation = useMutation({
-    mutationFn: ({ id, action, note }: { id: string; action: Action; note: string }) =>
-      setLpStatus(client, id, action, note || undefined),
+    mutationFn: ({ id, action, note, seen }: { id: string; action: Action; note: string; seen: Seen }) =>
+      setLpStatus(client, id, action, note || undefined, action === 'approve' ? seen : undefined),
     onSuccess: () => {
       setPendingAction(null)
       setMutError(null)
@@ -334,12 +340,15 @@ function LpList() {
     if (pendingAction?.lpId === lpId && pendingAction?.action === action) {
       setPendingAction(null)
     } else {
-      setPendingAction({ lpId, action })
+      const shown = lps?.find((l) => l.id === lpId)
+      if (!shown) return
+      setPendingAction({ lpId, action, seen: { contact: shown.contact, liquidityProof: shown.liquidityProof } })
     }
   }
 
   const handleConfirm = (lpId: string, action: Action, note: string) => {
-    mutation.mutate({ id: lpId, action, note })
+    if (!pendingAction || pendingAction.lpId !== lpId) return
+    mutation.mutate({ id: lpId, action, note, seen: pendingAction.seen })
   }
 
   return (

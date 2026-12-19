@@ -103,5 +103,15 @@ describe('a withdrawal the provider has paid can be released by a person with no
     const built = await http().get(`/sep24/interactive/${id}/release-tx`).set('Cookie', cookie).expect(200);
     expect(built.body.xdr).toBe('AAAA-release');
     expect(build).toHaveBeenLastCalledWith(expect.any(String), address, expect.any(String));
+
+    const reload = await http().get(`/sep24/interactive/${id}`).set('Cookie', cookie).expect(200);
+    expect(reload.text).toContain('Confirm your rupiah arrived');
+    expect(reload.text).not.toContain('Verification refused');
+
+    await prisma.order.updateMany({ where: { userAddress: address }, data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: new Date() } });
+    const ended = await http().get(`/sep24/interactive/${id}`).set('Cookie', cookie).expect(200);
+    expect(ended.text).not.toContain('Verification refused');
+    expect(ended.text).not.toContain('Verify your identity');
+    expect(ended.text).not.toContain('Confirm your rupiah arrived');
   });
 });
