@@ -211,8 +211,7 @@ export class OrderTxService {
     }
 
     const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
-    const config = await this.config();
-    if (!canDispute(currentOrder, config)) {
+    if (!canDispute(currentOrder)) {
       throw new ConflictException(
         'A dispute cannot be opened on this order now. Reload the page to see its status.',
       );

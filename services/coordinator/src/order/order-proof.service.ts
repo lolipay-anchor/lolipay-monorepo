@@ -213,8 +213,7 @@ export class OrderProofService {
     }
 
     const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
-    const config = await this.config();
-    if (!canDispute(currentOrder, config)) {
+    if (!canDispute(currentOrder)) {
       throw new ConflictException(
         'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window',
       );
