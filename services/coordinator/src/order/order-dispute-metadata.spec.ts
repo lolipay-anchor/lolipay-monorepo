@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OrderService } from './order.service';
+import { OrderController } from './order.controller';
 import { makeUserReputationStub, orderStatusFor, orderTxFor } from './test-helpers';
 import { FakeObjectStorage } from '../storage/object-storage.fake';
 
@@ -359,6 +360,20 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       expect(prisma.adminAudit.create.mock.calls[0][0].data.before).toMatchObject({ disputeNote: 'judged words' });
     });
 
+    it('an indexed account is recorded even when an older round was closed, because the closing may not have been processed yet', async () => {
+      const { svc, prisma } = makeSvc({
+        status: 'RELEASED',
+        settledAt: new Date(Date.now() - 60_000),
+        disputeBy: 'user',
+        disputeReason: 'OTHER',
+        disputeNote: 'judged words',
+        disputeAt: new Date(Date.now() - 60_000),
+        disputeClosedAt: new Date(Date.now() - 3_600_000),
+      });
+      await svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'rewrite', undefined);
+      expect(prisma.adminAudit.create).toHaveBeenCalledTimes(1);
+    });
+
     it('the same party replacing its own unsigned draft is not recorded', async () => {
       const { svc, prisma } = makeSvc({ status: 'FIAT_PAID', disputeBy: 'user', disputeReason: 'OTHER', disputeNote: 'draft' });
       await svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'second draft', undefined);
@@ -391,6 +406,47 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     await expect(
       svc.postDispute('order-1', LP_ADDR, 'PAYMENT_NOT_RECEIVED', 'raced refill', undefined),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('the dispute route carries its own tighter rate limit', () => {
+    const handler = OrderController.prototype.postDispute;
+    expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(10);
+    expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+  });
+
+  it('the read, the write and the audit row all go through the transaction client, and the read selects only the filing fields', async () => {
+    const { svc, prisma } = makeSvc({
+      status: 'FIAT_PAID',
+      disputeBy: 'lp',
+      disputeReason: 'OTHER',
+      disputeNote: 'p',
+      disputeEvidenceUrl: 'evidence/order-1-lp.jpg',
+    });
+    const prior = await prisma.order.findUnique({ where: { id: 'order-1' } });
+    const outside = prisma.order.updateMany.mock.calls.length;
+    const txClient = {
+      order: {
+        findUnique: jest.fn().mockResolvedValue(prior),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      adminAudit: { create: jest.fn().mockResolvedValue({}) },
+    };
+    prisma.$transaction.mockImplementationOnce((fn: any) => fn(txClient));
+    prisma.adminAudit.create.mockClear();
+    await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'mine', undefined);
+    expect(txClient.order.findUnique).toHaveBeenCalledTimes(1);
+    expect(txClient.order.findUnique.mock.calls[0][0].select).toEqual({
+      disputeBy: true,
+      disputeReason: true,
+      disputeNote: true,
+      disputeEvidenceUrl: true,
+      disputeAt: true,
+    });
+    expect(txClient.order.updateMany).toHaveBeenCalledTimes(1);
+    expect(txClient.order.updateMany.mock.calls[0][0].where.disputeEvidenceUrl).toBe('evidence/order-1-lp.jpg');
+    expect(txClient.adminAudit.create).toHaveBeenCalledTimes(1);
+    expect(prisma.adminAudit.create).not.toHaveBeenCalled();
+    expect(prisma.order.updateMany.mock.calls.length).toBe(outside);
   });
 
   it('the write uses the status the chain refresh produced, not the one the order had when it was loaded', async () => {

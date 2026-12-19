@@ -12,6 +12,8 @@ describe('OrderService — an on-chain trade must bind to the order before it co
   const CONTRACT = 'CESCROW';
   const FAKE_TRADE_ID = 'a'.repeat(64);
 
+  const NOW_SECS = Math.floor(Date.now() / 1000);
+
   function makeOrder(overrides: Partial<any> = {}): any {
     return {
       id: 'order-1',
@@ -30,9 +32,9 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       lpWallet: LP_ADDR,
       lpId: 'lp-1',
       lpPaymentDetails: 'BCA 1234567890 a/n Provider',
-      payDeadline: BigInt(Math.floor(Date.now() / 1000) + 1800),
-      confirmDeadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
-      disputeDeadline: BigInt(Math.floor(Date.now() / 1000) + 7200),
+      payDeadline: BigInt(NOW_SECS + 1800),
+      confirmDeadline: BigInt(NOW_SECS + 3600),
+      disputeDeadline: BigInt(NOW_SECS + 7200),
       lp: { id: 'lp-1', stellarAddress: LP_ADDR, approvedAt: new Date(), createdAt: new Date(), online: true },
       ...overrides,
     };
@@ -85,7 +87,7 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       makeUserReputationStub(),
       orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),
     );
-    return { svc, prisma, stellar, order };
+    return { svc, prisma, stellar, order, notifications };
   }
 
   const underfunded = (order: any) => onChainTradeFor(order, 'FUNDED', { usdcAmount: 1n });
@@ -124,10 +126,11 @@ describe('OrderService — an on-chain trade must bind to the order before it co
 
       await expect(svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
 
-      const data = prisma.order.update.mock.calls[0][0].data;
-      expect(data.status).toBe('DISPUTED');
-      if (expectStamp) expect(data.disputeAt).toBeInstanceOf(Date);
-      else expect(data).not.toHaveProperty('disputeAt');
+      const write = prisma.order.updateMany.mock.calls[0][0];
+      expect(write.where).toEqual({ id: 'order-1', status: 'FIAT_PAID' });
+      expect(write.data.status).toBe('DISPUTED');
+      if (expectStamp) expect(write.data.disputeAt).toBeInstanceOf(Date);
+      else expect(write.data).not.toHaveProperty('disputeAt');
     });
 
     it('still refuses the cancel when the on-chain trade genuinely binds and is funded', async () => {
@@ -143,7 +146,49 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       await expect(svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow(
         'cannot cancel order at this stage',
       );
-      expect(prisma.order.update).toHaveBeenCalled();
+      expect(prisma.order.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'order-1', status: 'MATCHED' } }),
+      );
+      expect(prisma.order.updateMany.mock.calls[0][0].data).not.toHaveProperty('disputeAt');
+    });
+
+    it('keeps the time of a dispute the indexer recorded while the chain was being read', async () => {
+      const EVENT = new Date('2026-12-19T10:00:00.000Z');
+      const holder: { prisma?: any } = {};
+      const { svc, prisma } = makeSvc(
+        { status: 'FIAT_PAID' },
+        {
+          getTradeStatusStrict: jest.fn().mockImplementation(async () => {
+            await holder.prisma.order.updateMany({
+              where: { id: 'order-1' },
+              data: { status: 'DISPUTED', disputeAt: EVENT },
+            });
+            return onChainTradeFor(makeOrder(), 'DISPUTED');
+          }),
+        },
+      );
+      holder.prisma = prisma;
+      await expect(svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
+      const stored = await prisma.order.findUnique({ where: { id: 'order-1' } });
+      expect(stored.disputeAt).toEqual(EVENT);
+    });
+
+    it('tells the parties once when its own chain read moves the order, and not when another writer got there first', async () => {
+      const first = makeSvc(
+        { status: 'FIAT_PAID' },
+        { getTradeStatusStrict: jest.fn().mockImplementation(async () => onChainTradeFor(makeOrder(), 'DISPUTED')) },
+      );
+      await expect(first.svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
+      expect(first.notifications.notifyOrderStatus).toHaveBeenCalledTimes(1);
+      expect(first.notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
+
+      const raced = makeSvc(
+        { status: 'FIAT_PAID' },
+        { getTradeStatusStrict: jest.fn().mockImplementation(async () => onChainTradeFor(makeOrder(), 'DISPUTED')) },
+      );
+      raced.prisma.order.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(raced.svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
+      expect(raced.notifications.notifyOrderStatus).not.toHaveBeenCalled();
     });
   });
 
