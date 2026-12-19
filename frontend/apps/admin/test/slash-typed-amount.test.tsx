@@ -11,7 +11,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => ({
 }))
 
 import * as api from '@lolipay/api-client'
-import { SlashAction } from '@/app/orders/page'
+import { SlashAction, OutcomeUnknown } from '@/app/orders/page'
 import type { Order } from '@lolipay/api-client'
 
 type SlashState = Awaited<ReturnType<typeof api.getSlashState>>
@@ -339,4 +339,80 @@ it.each(['typing', 'fill'])('the confirmed note goes away when the operator star
   if (how === 'typing') type('5')
   else fireEvent.click(screen.getByTestId('slash-fill'))
   expect(screen.queryByTestId('slash-confirmed')).toBeNull()
+})
+
+const chainState = (get: () => number) => async () => {
+  const r = get()
+  return { trade_amount: '50000000', recovered: String(r), remaining: String(50000000 - r), slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true } as unknown as SlashState
+}
+
+it('one tab: unknown outcome, 2 typed again, the first lands while the popup is open, popup declined: the amount is gone and nothing more is sent', async () => {
+  let rec = 0
+  let decline: (e: Error) => void = () => {}
+  let signs = 0
+  const kit = { ...fakeKit, signTransaction: vi.fn(() => (signs++ === 0 ? Promise.resolve({ signedTxXdr: 'S' }) : new Promise((_, rej) => { decline = rej }))) }
+  vi.mocked(api.getSlashState).mockImplementation(chainState(() => rec))
+  const submit = vi.fn().mockRejectedValue(new OutcomeUnknown())
+  render(<TestProviders kit={kit as typeof fakeKit}><SlashAction order={B} onSlashed={vi.fn()} submitFn={submit} /></TestProviders>)
+  await settle()
+  type('20000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  type('20000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  rec = 20000000
+  await act(async () => { decline(new Error('The user rejected this request.')) })
+  await settle()
+  expect(amt()).toBe('')
+  expect(submitBtn().disabled).toBe(true)
+  expect(vi.mocked(api.getSlashTx).mock.calls.map((c) => c[3])).toEqual(['0', '0'])
+})
+
+it('one tab: unknown outcome, the read after it fails: nothing can be typed until a read shows the new figure, and then the field is empty', async () => {
+  let rec = 0
+  let failing = false
+  vi.mocked(api.getSlashState).mockImplementation(async () => {
+    if (failing) throw new Error('x')
+    return chainState(() => rec)()
+  })
+  const submit = vi.fn().mockImplementationOnce(async () => { failing = true; throw new OutcomeUnknown() })
+  const r = render(wrap(B, submit))
+  await settle()
+  type('20000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect((screen.getByTestId('slash-amount') as HTMLInputElement).disabled).toBe(true)
+  rec = 20000000
+  failing = false
+  r.rerender(wrap(DISPUTED_LATER, submit))
+  await settle()
+  expect((screen.getByTestId('slash-amount') as HTMLInputElement).disabled).toBe(false)
+  expect(amt()).toBe('')
+  expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00 USDC already recovered')
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it.each([
+  ['an unanswered send', () => vi.fn().mockRejectedValue(new OutcomeUnknown())],
+  ['an UNCONFIRMED result', () => vi.fn().mockResolvedValue({ status: 'UNCONFIRMED' })],
+])('the unconfirmed note after %s prints the figure that was on screen at the press, not zero', async (_n, make) => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('10000000'))
+  render(wrap(B, make()))
+  await settle()
+  type('20000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(screen.getByTestId('slash-unconfirmed').textContent).toContain('Before it, 1.00 USDC had been recovered.')
+})
+
+it('after a refusal the amount is bound to the figure that was shown, so a changed figure empties it', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('20000000'))
+  vi.mocked(api.getSlashTx).mockRejectedValue(new Error('moved'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(amt()).toBe('')
 })
