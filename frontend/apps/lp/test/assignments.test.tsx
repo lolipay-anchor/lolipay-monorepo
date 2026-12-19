@@ -1358,7 +1358,10 @@ describe('AssignmentCard — the release waits for the ledger, and is not offere
     queryClient.clear()
     vi.clearAllMocks()
   })
-  afterEach(drainMocks)
+  afterEach(() => {
+    drainMocks()
+    resetClock()
+  })
 
   it('keeps the sheet open and does not refetch until the release is on the ledger, not when the network merely accepted it', async () => {
     queueReleaseTx()
@@ -1419,7 +1422,6 @@ describe('AssignmentCard — the release waits for the ledger, and is not offere
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(RELEASE_CONFIRMED))
     expect(screen.queryByText(/The clock on this device/)).toBeNull()
-    resetClock()
   })
 
   it('on a card still reading FUNDED after the release landed, the status line replaces the check-your-account paragraph and the button', async () => {
