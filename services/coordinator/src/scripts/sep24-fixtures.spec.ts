@@ -38,6 +38,9 @@ import {
   partiesOf,
   withAttempts,
   screenFromTitle,
+  assertReleaseRecorded,
+  providerBlockers,
+  readyLp,
   writeConfig,
   say,
   plain,
@@ -1003,5 +1006,73 @@ describe('the fixture driver will not write a signing seed into a file another n
     expect(() => writeConfig({ secret: 'placeholder-second-seed' }, path)).not.toThrow();
 
     expect(statSync(path).nlink).toBe(1);
+  });
+});
+
+const RELEASE = 'd'.repeat(64);
+const LOCKED = 'a'.repeat(64);
+
+describe('the driver checks the release of a withdrawal against what the anchor recorded for it', () => {
+  it('accepts the release hash the anchor recorded', () => {
+    expect(() => assertReleaseRecorded(RELEASE, RELEASE)).not.toThrow();
+  });
+
+  it('refuses the lock hash standing where the release should be', () => {
+    expect(() => assertReleaseRecorded(LOCKED, RELEASE)).toThrow(/is not the release transaction/);
+  });
+
+  it('refuses a release the anchor has not recorded yet, so the caller can read again', () => {
+    expect(() => assertReleaseRecorded(null, RELEASE)).toThrow(/not recorded/);
+  });
+});
+
+describe('the provider the driver trades with is matchable before the first order is opened', () => {
+  const me = { status: 'APPROVED', online: true, identityAccepted: true, paymentMethods: [{ rail: 'BANK', currency: 'IDR', active: true }] };
+  const eligible = { eligible: true, staked: '1000000000' };
+
+  it('admits a provider that is approved, staked, accepted and has an active bank method', () => {
+    expect(providerBlockers(me, eligible)).toEqual([]);
+  });
+
+  it('names an identity the matching would refuse', () => {
+    expect(providerBlockers({ ...me, identityAccepted: false }, eligible).join(' ')).toMatch(/identity/);
+  });
+
+  it('does not refuse on an anchor too old to report the identity, where the matching has no such rule', () => {
+    const { identityAccepted, ...old } = me;
+    expect(providerBlockers(old as any, eligible)).toEqual([]);
+  });
+
+  it('names an unstaked provider and a missing method together', () => {
+    const out = providerBlockers({ ...me, paymentMethods: [] }, { eligible: false, staked: '0' });
+    expect(out).toHaveLength(2);
+  });
+
+  describe('readyLp', () => {
+    const answer = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    const run = (meBody: unknown) => {
+      const urls: string[] = [];
+      const spy = jest.spyOn(global, 'fetch').mockImplementation(((url: string) => {
+        urls.push(String(url));
+        if (String(url).endsWith('/lp/me')) return answer(meBody);
+        if (String(url).endsWith('/lp/eligibility')) return answer(eligible);
+        return answer({});
+      }) as any);
+      return { urls, spy, call: () => readyLp(async () => 'jwt', 'GLP') };
+    };
+    afterEach(() => jest.restoreAllMocks());
+
+    it('stops with a clear message and touches nothing else when the identity is not accepted', async () => {
+      const { urls, call } = run({ ...me, online: false, identityAccepted: false });
+      await expect(call()).rejects.toThrow(/cannot be matched[\s\S]*identity/);
+      expect(urls.map((u) => u.replace(/^.*\/lp/, '/lp'))).toEqual(['/lp/me', '/lp/eligibility']);
+    });
+
+    it('goes on to go online and beat for a provider the matching accepts', async () => {
+      const { urls, call } = run({ ...me, online: false });
+      const stop = await call();
+      stop();
+      expect(urls.map((u) => u.replace(/^.*\/lp/, '/lp'))).toEqual(['/lp/me', '/lp/eligibility', '/lp/availability', '/lp/heartbeat']);
+    });
   });
 });

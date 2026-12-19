@@ -598,8 +598,30 @@ async function sep10Jwt(kp: Keypair, anchor: { signingKey: string; webAuthDomain
 
 const bearer = (jwt: string) => ({ authorization: `Bearer ${jwt}` });
 
-async function readyLp(lpJwt: () => Promise<string>, lpPub: string): Promise<() => void> {
-  const me = await json<{ status: string; online: boolean; paymentMethods: Array<{ rail: string; currency: string; active: boolean }> } | null>(
+export interface ProviderSelf {
+  status: string;
+  online: boolean;
+  identityAccepted?: boolean;
+  paymentMethods: Array<{ rail: string; currency: string; active: boolean }>;
+}
+
+export function providerBlockers(me: ProviderSelf, eligibility: { eligible: boolean; staked: string }): string[] {
+  const missing: string[] = [];
+  if (!eligibility.eligible) missing.push(`provider is not eligible (staked ${Number(eligibility.staked) / 1e7} USDC)`);
+  if (!me.paymentMethods.some((m) => m.rail === 'BANK' && m.currency === 'IDR' && m.active)) {
+    missing.push('provider has no active BANK/IDR payment method');
+  }
+  if (me.identityAccepted === false) missing.push('provider identity is not accepted for funds, so the matching skips it');
+  return missing;
+}
+
+export function assertReleaseRecorded(recorded: string | null, released: string): void {
+  if (!recorded) throw new Error(`the release transaction ${released} is not recorded yet`);
+  if (recorded !== released) throw new Error(`recorded hash ${recorded} is not the release transaction ${released}`);
+}
+
+export async function readyLp(lpJwt: () => Promise<string>, lpPub: string): Promise<() => void> {
+  const me = await json<ProviderSelf | null>(
     await fetch(`${API}/lp/me`, { headers: bearer(await lpJwt()) }),
     'lp/me',
   );
@@ -609,11 +631,7 @@ async function readyLp(lpJwt: () => Promise<string>, lpPub: string): Promise<() 
     await fetch(`${API}/lp/eligibility`, { headers: bearer(await lpJwt()) }),
     'lp/eligibility',
   );
-  const missing: string[] = [];
-  if (!eligibility.eligible) missing.push(`provider is not eligible (staked ${Number(eligibility.staked) / 1e7} USDC)`);
-  if (!me.paymentMethods.some((m) => m.rail === 'BANK' && m.currency === 'IDR' && m.active)) {
-    missing.push('provider has no active BANK/IDR payment method');
-  }
+  const missing = providerBlockers(me, eligibility);
   if (missing.length) throw new Error(`the provider cannot be matched:\n  ${missing.join('\n  ')}`);
   if (!me.online) {
     await json(
@@ -896,6 +914,17 @@ async function withdrawToCompleted(a: Actors): Promise<{ id: string; hash: strin
   say(`  escrow released by the demo account: ${released}`);
   const hash = await settledHash(a, session.id, record);
   if (hash !== funded.hash) throw new Error(`recorded hash ${hash} is not the lock transaction ${funded.hash}`);
+  await withAttempts(
+    async () => {
+      const settled = await json<{ settlement_tx_hash: string | null }>(
+        await fetch(`${API}/orders/${order.id}`, { headers: bearer(await a.demoJwt()) }),
+        'orders/:id',
+      );
+      assertReleaseRecorded(settled.settlement_tx_hash, released);
+    },
+    7,
+    POLL_MS,
+  );
   return { id: session.id, hash };
 }
 
