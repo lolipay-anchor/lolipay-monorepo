@@ -339,8 +339,9 @@ describe('OrderTxService — recovery already taken on chain', () => {
   afterEach(() => errSpy.mockRestore());
 
   it('measures the ceiling against what is left, not against the trade value', async () => {
-    const { svc } = makeSvc(BigInt('600000000'));
+    const { svc, stellar } = makeSvc(BigInt('600000000'));
     await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'), 'admin', BigInt('600000000'))).resolves.toBeDefined();
+    expect((stellar.buildSlashTx as jest.Mock).mock.calls[0][4]).toBe(BigInt('600000000'));
     await expect(
       svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000001'), 'admin', BigInt('600000000')),
     ).rejects.toBeInstanceOf(BadRequestException);
