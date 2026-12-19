@@ -3,6 +3,8 @@ import type { Request, Response } from 'express';
 import { escapeHtml, page } from './interactive-page';
 import { interactiveSentenceOf } from './interactive-sentence';
 
+export const TOO_MANY_IDENTITY_CHECKS_TITLE = 'Too many identity checks';
+
 type Told = { title: string; body: string };
 
 const DEAD_LINK: Told = {
@@ -57,7 +59,9 @@ export class InteractiveErrorFilter implements ExceptionFilter {
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
     const told = SAID[status] ?? ANYTHING_ELSE;
-    const said = interactiveSentenceOf(exception) ?? told.body;
+    const own = interactiveSentenceOf(exception);
+    const said = own ?? told.body;
+    const title = own && status === HttpStatus.TOO_MANY_REQUESTS ? TOO_MANY_IDENTITY_CHECKS_TITLE : told.title;
 
     const id = String((req.params as Record<string, string>)?.id ?? '');
     const back =
@@ -69,6 +73,6 @@ export class InteractiveErrorFilter implements ExceptionFilter {
       .status(status)
       .type('text/html; charset=utf-8')
       .setHeader('cross-origin-opener-policy', 'unsafe-none')
-      .send(page(told.title, `<p>${escapeHtml(said)}</p>${back}`));
+      .send(page(title, `<p>${escapeHtml(said)}</p>${back}`));
   }
 }

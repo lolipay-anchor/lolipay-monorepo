@@ -179,6 +179,16 @@ describe('opening a verification a customer can actually complete', () => {
     expect(interactiveSentenceOf(refused)).toBe(TOO_MANY_SESSIONS_SENTENCE);
   });
 
+  it('lets only five of fourteen simultaneous starts for one account reach the vendor, and still serves another account', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const results = await Promise.allSettled(Array.from({ length: 14 }, (_, i) => p.start(`${REF}:${i}`, fields)));
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(5);
+    expect(results.filter((r) => r.status === 'rejected' && (r.reason as any).status === 429)).toHaveLength(9);
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    await p.start('GOTHERACCOUNT', fields);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+
   it('does not count a session the provider failed to open toward the five', async () => {
     const { p, fetcher } = provider({ status: 502, body: {} });
     for (let i = 0; i < 6; i++) await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);

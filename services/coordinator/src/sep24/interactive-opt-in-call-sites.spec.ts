@@ -70,7 +70,8 @@ describe('every refusal opted in carries its marker at the throw, and the rows b
   it('builds the one page it ever builds under the title the status chose, so no opt-in can reach the popup chrome', () => {
     const filter = flattened('sep24/interactive-error.filter.ts');
     expect(filter.split('page(').length - 1).toBe(1);
-    expect(filter).toContain('page(told.title, ');
+    expect(filter).toContain('page(title, ');
+    expect(filter).toContain("? TOO_MANY_IDENTITY_CHECKS_TITLE : told.title");
   });
 
   it('reads the source, so it proves the marker is written at the throw and not that it survives at runtime', () => {

@@ -428,7 +428,7 @@ describe('a declined document is final when a person decided it or a fraud findi
   const declinedDocument = (decision: Record<string, unknown>, over: Record<string, unknown> = {}) =>
     payload({ status: 'Declined', decision: { aml_screenings: [clean], id_verifications: [{ status: 'Declined' }], ...decision }, ...over });
 
-  it.each(['LIVENESS_FACE_ATTACK', 'INJECTION_ATTACK_DETECTED', 'FACE_IN_BLOCKLIST', 'ID_DOCUMENT_IN_BLOCKLIST'])(
+  it.each(['LIVENESS_FACE_ATTACK', 'INJECTION_ATTACK_DETECTED', 'FACE_IN_BLOCKLIST', 'ID_DOCUMENT_IN_BLOCKLIST', 'FRONT_CAMERA_FACE_IN_BLOCKLIST'])(
     'refuses a declined document that carries %s',
     (code) => {
       const res = readDiditDecision(
