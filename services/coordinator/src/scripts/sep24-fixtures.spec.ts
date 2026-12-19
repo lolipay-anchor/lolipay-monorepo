@@ -39,6 +39,7 @@ import {
   withAttempts,
   screenFromTitle,
   assertReleaseRecorded,
+  verifyWithdrawalRecorded,
   providerBlockers,
   readyLp,
   writeConfig,
@@ -1026,13 +1027,54 @@ describe('the driver checks the release of a withdrawal against what the anchor 
   });
 });
 
-describe('the withdrawal leg reads the recorded release hash back', () => {
-  it('calls assertReleaseRecorded with the order read from the anchor and the release it submitted, after the lock check', () => {
+describe('the withdrawal leg verifies what the anchor recorded before it hands a fixture to the suite', () => {
+  const input = (over: Record<string, unknown> = {}) => ({
+    recordedLock: LOCKED,
+    lock: LOCKED,
+    released: RELEASE,
+    readSettled: async () => RELEASE as string | null,
+    attempts: 3,
+    sleepMs: 0,
+    ...over,
+  });
+
+  it('passes when the lock and the release are both what the anchor recorded', async () => {
+    await expect(verifyWithdrawalRecorded(input())).resolves.toBeUndefined();
+  });
+
+  it('reads again while the release is not recorded yet, and passes once it is', async () => {
+    const reads: Array<string | null> = [null, null, RELEASE];
+    const readSettled = jest.fn(async () => reads.shift() ?? null);
+    await verifyWithdrawalRecorded(input({ readSettled }));
+    expect(readSettled).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails when the release is never recorded', async () => {
+    const readSettled = jest.fn(async () => null);
+    await expect(verifyWithdrawalRecorded(input({ readSettled }))).rejects.toThrow(/not recorded yet/);
+    expect(readSettled).toHaveBeenCalledTimes(3);
+  });
+
+  it('fails when the recorded release is another transaction, and says which', async () => {
+    await expect(verifyWithdrawalRecorded(input({ readSettled: async () => LOCKED }))).rejects.toThrow(/is not the release transaction/);
+  });
+
+  it('fails when the recorded lock is not the lock the driver submitted, before reading the release', async () => {
+    const readSettled = jest.fn(async () => RELEASE);
+    await expect(verifyWithdrawalRecorded(input({ recordedLock: RELEASE, readSettled }))).rejects.toThrow(/is not the lock transaction/);
+    expect(readSettled).not.toHaveBeenCalled();
+  });
+
+  it('is awaited at the call site and its refusal reaches nobody who would swallow it', () => {
     const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
     const leg = src.slice(src.indexOf('async function withdrawToCompleted'), src.indexOf('async function depositToFunded'));
-    expect(leg.indexOf('is not the lock transaction')).toBeGreaterThan(-1);
-    expect(leg.indexOf('assertReleaseRecorded(settled.settlement_tx_hash, released)')).toBeGreaterThan(leg.indexOf('is not the lock transaction'));
+    expect(leg).toMatch(/\n  await verifyWithdrawalRecorded\(\{[\s\S]*?\n  \}\);\n  return \{ id: session\.id, hash \};/);
     expect(leg).toContain('`${API}/orders/${order.id}`');
+  });
+
+  it('checks the release of a deposit by the same assertion, and does not catch it', () => {
+    const src = readFileSync(join(__dirname, 'sep24-fixtures.ts'), 'utf8');
+    expect(src).toMatch(/const hash = await settledHash\(a, first\.id, DEPOSIT_RECORD\);\n    assertReleaseRecorded\(hash, released\);/);
   });
 });
 
@@ -1062,6 +1104,7 @@ describe('the provider the driver trades with is matchable before the first orde
     const answer = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
     const run = (meBody: unknown) => {
       const urls: string[] = [];
+      jest.spyOn(global, 'setInterval').mockReturnValue(0 as any);
       const spy = jest.spyOn(global, 'fetch').mockImplementation(((url: string) => {
         urls.push(String(url));
         if (String(url).endsWith('/lp/me')) return answer(meBody);

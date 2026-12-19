@@ -620,6 +620,18 @@ export function assertReleaseRecorded(recorded: string | null, released: string)
   if (recorded !== released) throw new Error(`recorded hash ${recorded} is not the release transaction ${released}`);
 }
 
+export async function verifyWithdrawalRecorded(i: {
+  recordedLock: string;
+  lock: string;
+  released: string;
+  readSettled: () => Promise<string | null>;
+  attempts: number;
+  sleepMs: number;
+}): Promise<void> {
+  if (i.recordedLock !== i.lock) throw new Error(`recorded hash ${i.recordedLock} is not the lock transaction ${i.lock}`);
+  await withAttempts(async () => assertReleaseRecorded(await i.readSettled(), i.released), i.attempts, i.sleepMs);
+}
+
 export async function readyLp(lpJwt: () => Promise<string>, lpPub: string): Promise<() => void> {
   const me = await json<ProviderSelf | null>(
     await fetch(`${API}/lp/me`, { headers: bearer(await lpJwt()) }),
@@ -914,18 +926,20 @@ async function withdrawToCompleted(a: Actors): Promise<{ id: string; hash: strin
   const released = (await signAndSubmit(a.demo, await popupXdrFor(session, 'release-tx'), a.escrow, 'confirm_and_release', { tradeIdHex: funded.tradeIdHex })).hash;
   say(`  escrow released by the demo account: ${released}`);
   const hash = await settledHash(a, session.id, record);
-  if (hash !== funded.hash) throw new Error(`recorded hash ${hash} is not the lock transaction ${funded.hash}`);
-  await withAttempts(
-    async () => {
-      const settled = await json<{ settlement_tx_hash: string | null }>(
-        await fetch(`${API}/orders/${order.id}`, { headers: bearer(await a.demoJwt()) }),
-        'orders/:id',
-      );
-      assertReleaseRecorded(settled.settlement_tx_hash, released);
-    },
-    7,
-    POLL_MS,
-  );
+  await verifyWithdrawalRecorded({
+    recordedLock: hash,
+    lock: funded.hash,
+    released,
+    readSettled: async () =>
+      (
+        await json<{ settlement_tx_hash: string | null }>(
+          await fetch(`${API}/orders/${order.id}`, { headers: bearer(await a.demoJwt()) }),
+          'orders/:id',
+        )
+      ).settlement_tx_hash,
+    attempts: 7,
+    sleepMs: POLL_MS,
+  });
   return { id: session.id, hash };
 }
 
@@ -1216,7 +1230,7 @@ async function main(): Promise<void> {
     ).hash;
     say(`  escrow released by the provider: ${released}`);
     const hash = await settledHash(a, first.id, DEPOSIT_RECORD);
-    if (hash !== released) throw new Error(`recorded hash ${hash} is not the release transaction ${released}`);
+    assertReleaseRecorded(hash, released);
 
     const second = await depositToFunded(a);
     const rotsAt = second.refundsAt;
