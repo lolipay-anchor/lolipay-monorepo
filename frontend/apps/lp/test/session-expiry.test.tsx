@@ -95,6 +95,7 @@ describe('a dead session returns the app to its login screen', () => {
         profileReads += 1
         return { ok: true, status: 200, json: async () => pending }
       }
+      if (url.endsWith('/customer')) return { ok: true, status: 200, json: async () => ({ status: 'NEEDS_INFO' }) }
       return { ok: false, status: 401, json: async () => ({ message: 'Unauthorized' }) }
     }))
     vi.useFakeTimers()

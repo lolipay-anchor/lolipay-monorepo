@@ -12,6 +12,7 @@ import { NavShell } from '@/app/nav-shell'
 import { HeartbeatKeeper } from './HeartbeatKeeper'
 import { LoginScreen } from './LoginScreen'
 import { TrustlineNotice } from './TrustlineNotice'
+import { IdentityRow } from './IdentityRow'
 
 function ApplyForm({ onSuccess }: { onSuccess: () => void }) {
   const [contact, setContact] = React.useState('')
@@ -140,6 +141,14 @@ function PendingScreen({
             <span className="text-lp-muted break-words">{me.liquidityProof}</span>
           </p>
         </div>
+
+        <section
+          className="w-full bg-lp-surface border border-lp-line rounded-lp-card p-4"
+          data-testid="pending-identity"
+          aria-label="Identity check"
+        >
+          <IdentityRow me={me} as="div" />
+        </section>
 
         <Button variant="ghost" onClick={onRefresh}>
           Refresh

@@ -2,7 +2,7 @@ import { ApiClient } from './http'
 import { Quote, Order, OrderStatus, Rate, CreateOrderResponse, TxEnvelope,
   Lp, LpStatus, LpMe, PaymentMethod, AdminConfig, Assignment, Eligibility, Rail,
   NotificationsResponse, Market, PostDisputeResponse, DisputeReason,
-  UserProfile, OrderRisk, MetricsOverview, MetricsRange, LpEarnings, UserTier } from './types'
+  UserProfile, OrderRisk, MetricsOverview, MetricsRange, LpEarnings, UserTier, CustomerRecord } from './types'
 
 export const getNotifications = (c: ApiClient) =>
   c.request<NotificationsResponse>('GET', '/notifications')
@@ -129,6 +129,12 @@ export const applyLp = (c: ApiClient, b: { contact: string; liquidityProof: stri
 
 export const getLpMe = (c: ApiClient) =>
   c.request<LpMe | null>('GET', '/lp/me')
+
+export const getCustomer = (c: ApiClient) =>
+  c.request<CustomerRecord>('GET', '/customer')
+
+export const putCustomer = (c: ApiClient, fields: Record<string, string>) =>
+  c.request<{ id: string }>('PUT', '/customer', fields)
 
 export const getLpEarnings = (c: ApiClient) =>
   c.request<LpEarnings>('GET', '/lp/earnings')

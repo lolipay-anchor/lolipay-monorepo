@@ -1,0 +1,45 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { ApiClient } from '../http'
+import { getCustomer, putCustomer } from '../endpoints'
+import { splitProviderLink } from '../kyc'
+
+function makeClient() {
+  const fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  const client = new ApiClient({ baseUrl: 'https://api.test', getToken: () => null, setToken: () => {} })
+  return { client, fetchMock }
+}
+
+describe('customer endpoints', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('getCustomer reads GET /customer', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: 'NEEDS_INFO' }) })
+    expect(await getCustomer(client)).toEqual({ status: 'NEEDS_INFO' })
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/customer')
+    expect(fetchMock.mock.calls[0][1].method).toBe('GET')
+  })
+
+  it('putCustomer sends the typed fields as the body of PUT /customer', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 202, json: async () => ({ id: 'G1' }) })
+    await putCustomer(client, { first_name: 'Budi' })
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.test/customer')
+    expect(fetchMock.mock.calls[0][1].method).toBe('PUT')
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ first_name: 'Budi' })
+  })
+})
+
+describe('splitProviderLink', () => {
+  it('cuts the message around an https link and stops the link at a semicolon', () => {
+    expect(splitProviderLink('complete it at https://verify.didit.me/s/1; if expired')).toEqual([
+      'complete it at ', 'https://verify.didit.me/s/1', '; if expired',
+    ])
+  })
+
+  it('returns the whole message and no link when there is none, and never a non-https link', () => {
+    expect(splitProviderLink('no link here')).toEqual(['no link here', null, ''])
+    expect(splitProviderLink('go to http://evil.example/')).toEqual(['go to http://evil.example/', null, ''])
+  })
+})
