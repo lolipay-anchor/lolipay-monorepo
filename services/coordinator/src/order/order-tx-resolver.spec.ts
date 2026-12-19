@@ -9,7 +9,7 @@ function svcWith(opts: {
   resolverAddress?: string;
   disputeAt?: Date | null;
   contractId?: string | null;
-  status?: 'DISPUTED' | 'REFUNDED';
+  status?: 'DISPUTED' | 'REFUNDED' | 'FUNDED';
   live?: string | Error;
 } = {}) {
   const order = {
@@ -154,6 +154,11 @@ describe('the signer is judged before the order status, so the answer is 403 and
   it('resolve: a wallet the contract does not name gets 403 on an order that is not disputed', async () => {
     const { svc } = svcWith({ resolverAddress: RESOLVER, status: 'REFUNDED' });
     await expect(svc.buildResolveTx('order-1', CONTRACT_ADMIN, 'refund')).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('slash: a wallet the contract does not name gets 403, not the 409 about a funded order', async () => {
+    const { svc } = svcWith({ resolverAddress: RESOLVER, status: 'FUNDED' });
+    await expect(svc.buildSlashTx('order-1', CONTRACT_ADMIN, 1n, 'admin')).rejects.toMatchObject({ status: 403 });
   });
 
   it('slash: a wallet the contract does not name gets 403 before the order is looked at further', async () => {
