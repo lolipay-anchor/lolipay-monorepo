@@ -203,7 +203,7 @@ export class Sep24Service {
         ? {
             OR: [
               { flow: 'WITHDRAW' as const, order: { lockTxHash: query.stellar_transaction_id } },
-              { flow: 'TOP_UP' as const, order: { settlementTxHash: query.stellar_transaction_id } },
+              { flow: 'TOP_UP' as const, order: { status: 'RELEASED' as const, settlementTxHash: query.stellar_transaction_id } },
             ],
           }
         : query.external_transaction_id

@@ -235,8 +235,12 @@ polling on it: the Stellar Demo Wallet's deposit poller
 Every other withdrawal state follows the deposit table.
 
 **Two things about the amounts, because the table above publishes the statuses they belong to.** On
-`refunded`, `amount_out` continues to report what the user would have received and **no `refunds`
-object is emitted**, so SEP-24's amount formula does not close for that status. And on a
+a `refunded` **withdrawal** whose return transaction this anchor has recorded, `refunds.payments` carries
+that transaction (`id_type` `stellar`), `amount_refunded` equals `amount_in`, both fees are zero and
+`amount_out` is `0`, so SEP-24's amount formula closes. Until the return is recorded no `refunds` object
+is emitted and `amount_out` is unchanged. A `refunded` **deposit** carries no `refunds` object, because
+the escrow returns to the provider and not to the person, and its `stellar_transaction_id` is `null`,
+because no transfer completed the deposit. And on a
 **withdrawal** the record reports `fee_details.total` as **zero**, because that direction's charge is
 carried inside the rate rather than declared as a fee.
 

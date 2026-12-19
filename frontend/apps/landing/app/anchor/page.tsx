@@ -403,7 +403,7 @@ export default async function AnchorPage() {
             {
               term: 'refunded',
               detail:
-                'The trade closed without completing, and no USDC was sent to the person. It does not tell you whether the person sent the rupiah: the escrow can return to the provider either because the rupiah never arrived or because the provider did not confirm one that did. Render message. It covers the transfer receipt and does not end there: it goes on to name a page the person can sign in to with the same wallet, and what to look for there. A wallet that shows only the receipt clause drops that. lolipay emits no refunds object and no amount_refunded, so there is no refund figure here to show anyone.',
+                'The trade closed without completing, and no USDC was sent to the person. It does not tell you whether the person sent the rupiah: the escrow can return to the provider either because the rupiah never arrived or because the provider did not confirm one that did. Render message. It covers the transfer receipt and does not end there: it goes on to name a page the person can sign in to with the same wallet, and what to look for there. A wallet that shows only the receipt clause drops that. lolipay emits no refunds object on a deposit, because the escrow returns to the provider and not to the person, so there is no refund figure here to show anyone. stellar_transaction_id is null here, because no transfer completed the deposit.',
             },
             {
               term: 'expired',
@@ -440,7 +440,7 @@ export default async function AnchorPage() {
             {
               term: 'refunded',
               detail:
-                'The trade closed without completing, and the locked USDC returned to the person. completed_at is when it returned. stellar_transaction_id is still the transaction that locked the USDC, not the return, and it is null when this anchor has no record of that lock. The page at more_info_url shows the return once this anchor has recorded it. lolipay emits no refunds object and no amount_refunded.',
+                'The trade closed without completing, and the locked USDC returned to the person. completed_at is when it returned. stellar_transaction_id is still the transaction that locked the USDC, not the return, and it is null when this anchor has no record of that lock. Once this anchor has recorded the return, refunds.payments carries it with id_type stellar, amount_refunded equals amount_in, the refund fees are zero and amount_out is 0. Until then no refunds object is sent and amount_out is unchanged. The page at more_info_url shows the return too.',
             },
             {
               term: 'expired',
@@ -466,7 +466,7 @@ export default async function AnchorPage() {
         </P>
         <P>
           {
-            "Three more things about the record. fee_details carries total and asset; amount_fee is deprecated in SEP-24 and this anchor does not emit it, so read amount_in, amount_out and fee_details, which are the three figures the person is agreeing to. completed_at appears on completed and on refunded. What stellar_transaction_id names depends on kind. On a deposit it appears on those same two statuses and names the transaction that settled the escrow, which on refunded is the return to the provider. On a withdrawal it names the transaction that locked the USDC, and it is present from the moment this anchor has recorded that lock, whatever the status. Either field can be absent or null, so read them defensively rather than assuming a hash is there. Asset identifiers use the SEP-38 Asset Identification Format, because SEP-24 requires it: stellar:USDC:issuer on the USDC side and iso4217:currency on the rupiah side. lolipay does not serve SEP-38's quote endpoints."
+            "Three more things about the record. fee_details carries total and asset; amount_fee is deprecated in SEP-24 and this anchor does not emit it, so read amount_in, amount_out and fee_details, which are the three figures the person is agreeing to. completed_at appears on completed and on refunded. What stellar_transaction_id names depends on kind. On a deposit it appears on completed and names the transaction that settled the escrow. On a refunded deposit it is null, because no transfer completed the deposit. On a withdrawal it names the transaction that locked the USDC, and it is present from the moment this anchor has recorded that lock, whatever the status. Either field can be absent or null, so read them defensively rather than assuming a hash is there. Asset identifiers use the SEP-38 Asset Identification Format, because SEP-24 requires it: stellar:USDC:issuer on the USDC side and iso4217:currency on the rupiah side. lolipay does not serve SEP-38's quote endpoints."
           }
         </P>
       </Band>

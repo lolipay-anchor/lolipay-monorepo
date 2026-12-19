@@ -75,6 +75,12 @@ describe('finding a transaction by stellar_transaction_id', () => {
     await expect(find([row('TOP_UP')], LOCK)).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('does not find a refunded deposit by the hash that returned its escrow, because that hash is not served on it', async () => {
+    const refunded = row('TOP_UP', { status: 'REFUNDED' });
+    expect((await service([refunded]).one(OWNER, { id: 'TOP_UP-1' } as any)).transaction.stellar_transaction_id).toBeNull();
+    await expect(find([refunded], SETTLE)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('never finds another account\'s transaction, whichever hash is named', async () => {
     await expect(find([row('WITHDRAW', {}, 'GSTRANGER')], LOCK)).rejects.toBeInstanceOf(NotFoundException);
     await expect(find([row('TOP_UP', {}, 'GSTRANGER')], SETTLE)).rejects.toBeInstanceOf(NotFoundException);
