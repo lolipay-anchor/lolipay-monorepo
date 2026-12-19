@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   LP_CAPACITY_LOST_SENTENCE,
+  NO_PROVIDER_SENTENCE,
   PAYMENT_DESTINATION_BAD_CHARS_SENTENCE,
   PAYMENT_DESTINATION_MISSING_SENTENCE,
   PAYMENT_DESTINATION_TOO_LONG_SENTENCE,
@@ -27,7 +28,7 @@ import { signingDeadlineSecs } from '../config/contract-limits';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
-import { MatchingService } from '../matching/matching.service';
+import { MatchingService, matchableLpWhere } from '../matching/matching.service';
 import { AppConfigService } from '../config/app-config.service';
 import { MarketsService } from '../market/markets.service';
 import { NotificationService } from '../notification/notification.service';
@@ -292,6 +293,17 @@ export class OrderService {
           }
 
           await this.assertIdentityVerified(personId, tx);
+
+          const stillMatchable = await tx.lp.count({
+            where: { ...matchableLpWhere(this.cfg.kycRequireAml), id: lp.id },
+          });
+          if (stillMatchable === 0) {
+            this.log.warn(`match refused: lp ${lp.id} stopped matching between the pick and the write`);
+            throw withInteractiveSentence(
+              new ServiceUnavailableException('the matched provider is no longer available'),
+              NO_PROVIDER_SENTENCE,
+            );
+          }
 
           const consumed = await tx.quote.updateMany({
             where: { id: quoteId, usedAt: null },

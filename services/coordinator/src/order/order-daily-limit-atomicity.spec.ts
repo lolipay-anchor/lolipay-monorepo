@@ -49,6 +49,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     usedInsideTx?: bigint;
     limitBase?: bigint;
     quoteConsumeCount?: number;
+    providerStillMatchable?: boolean;
   } = {}) {
     const quote = makeQuote(opts.quoteOverrides);
     const limitBase = opts.limitBase ?? 1_000_000_000n;
@@ -71,7 +72,8 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     const txExecuteRaw = jest.fn().mockResolvedValue(0);
 
     const txQueryRaw = jest.fn().mockResolvedValue([{ total: '0' }]);
-    const tx = { quote: txQuote, order: txOrder, $executeRaw: txExecuteRaw, $queryRaw: txQueryRaw,
+    const txLp = { count: jest.fn().mockResolvedValue(opts.providerStillMatchable === false ? 0 : 1) };
+    const tx = { quote: txQuote, order: txOrder, lp: txLp, $executeRaw: txExecuteRaw, $queryRaw: txQueryRaw,
       kycVerification: verifiedCustomerStub() };
 
     const transactionSpy = jest.fn((cb: (tx: any) => unknown) => cb(tx));
@@ -113,7 +115,7 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     const storage = {} as any;
 
     const svc = new OrderService(prisma, stellar, matching, cfg, markets, notifications, storage, userReputation, orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg));
-    return { svc, prisma, tx, txQuote, txOrder, txExecuteRaw, transactionSpy, userReputation };
+    return { svc, prisma, tx, txLp, txQuote, txOrder, txExecuteRaw, transactionSpy, userReputation };
   }
 
   it('TOP_UP/WITHDRAW path: wraps the critical section in prisma.$transaction exactly once', async () => {
@@ -150,6 +152,36 @@ describe('OrderService.createFromQuote — advisory-lock transaction wiring (SEC
     await expect(svc.createFromQuote(USER, 'q1', 'bank details')).rejects.toThrow(
       'no eligible LP available',
     );
+  });
+
+  it('re-reads the picked provider inside the transaction with the shared matching rule, so a provider refused, switched offline or suspended since the pick gets no order', async () => {
+    const { svc, txLp } = makeSvc();
+    await svc.createFromQuote(USER, 'q1', 'bank details');
+    expect(txLp.count).toHaveBeenCalledTimes(1);
+    expect(txLp.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'lp1',
+        status: 'APPROVED',
+        online: true,
+        lastHeartbeatAt: { gt: expect.any(Date) },
+        person: expect.any(Object),
+      }),
+    });
+  });
+
+  it('refuses the order, consumes no quote and writes no order when the picked provider no longer matches, and says nothing about capacity', async () => {
+    const { svc, txQuote, txOrder } = makeSvc({ providerStillMatchable: false });
+
+    expect.assertions(5);
+    try {
+      await svc.createFromQuote(USER, 'q1', 'bank details');
+    } catch (e) {
+      expect((e as Error).message).toBe('the matched provider is no longer available');
+      expect(interactiveSentenceOf(e)).toBe(NO_PROVIDER_SENTENCE);
+      expect(interactiveSentenceOf(e)).not.toBe(LP_CAPACITY_LOST_SENTENCE);
+    }
+    expect(txQuote.updateMany).not.toHaveBeenCalled();
+    expect(txOrder.create).not.toHaveBeenCalled();
   });
 
   it('hands the lost-capacity refusal the sentence that blames the lost headroom, not the matcher\'s global-absence sentence', async () => {
