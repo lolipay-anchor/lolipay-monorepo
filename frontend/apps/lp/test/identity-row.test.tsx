@@ -194,7 +194,7 @@ describe('the provider app shows the identity check as a row with an honest badg
   it('announces a refused submission', async () => {
     mockRequest.mockImplementation(async (method: string) => {
       if (method === 'GET') return NOT_STARTED
-      throw new Error('email_address is not valid')
+      throw new ApiError(400, 'email_address is not valid')
     })
     mount({ identityAccepted: false })
     fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
@@ -346,5 +346,29 @@ describe('the provider app shows the identity check as a row with an honest badg
     await waitFor(() => expect(badge()).toBe('Done'))
     await new Promise((r) => setTimeout(r, 30))
     expect(spy).not.toHaveBeenCalledWith({ queryKey: ['lpMe'] })
+  })
+})
+
+describe('a raw server answer never reaches the provider', () => {
+  beforeEach(() => {
+    queryClient.clear()
+    vi.clearAllMocks()
+    network.passphrase = 'Test SDF Network ; September 2015'
+  })
+  it.each([
+    ['Internal server error', 500],
+    ['PUT /customer → 502', 502],
+    ['Unauthorized', 401],
+  ])('%s hides behind the plain sentence', async (message, status) => {
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'GET') return NOT_STARTED
+      throw new ApiError(status, message)
+    })
+    mount({ identityAccepted: false })
+    fireEvent.change(await screen.findByLabelText(/given name/), { target: { value: 'Budi' } })
+    fireEvent.change(screen.getByLabelText(/family name/), { target: { value: 'S' } })
+    fireEvent.change(screen.getByLabelText(/verification mail/), { target: { value: 'x@y.id' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    expect((await screen.findByTestId('identity-refusal')).textContent).toBe('Could not start the check. Try again.')
   })
 })
