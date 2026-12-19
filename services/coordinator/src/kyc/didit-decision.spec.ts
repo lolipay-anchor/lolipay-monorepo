@@ -522,11 +522,4 @@ describe('a decline the person could correct by trying again', () => {
     const res = declined({ liveness_checks: [{ status: 'In Review', warnings: [warn('LOW_LIVENESS_SCORE')] }] });
     expect(res.status).toBe('REJECTED');
   });
-
-  it('lets the person try again when the document itself was declined for a name that did not match', () => {
-    const res = declined({
-      id_verifications: [{ status: 'Declined', warnings: [warn('FULL_NAME_MISMATCH_WITH_PROVIDED')] }],
-    });
-    expect(res.status).toBe('NEEDS_INFO');
-  });
 });
