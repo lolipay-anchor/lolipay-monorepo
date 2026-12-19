@@ -449,7 +449,7 @@ export function AssignmentCard({
   const accountWithheld = isFundedWithdrawal(order) && kind !== 'account'
   const doNotPay = showsDoNotPay(order, nowMs)
   const showPay = windowOpen
-  const clockLine = (what: string) => clockSentence(order, nowMs, offsetMs, what)
+  const clockLine = (what: string) => (stale ? '' : clockSentence(order, nowMs, offsetMs, what))
   if (tickedKind !== null && tickedKind !== kind) setTickedKind(null)
   const paidChecked = tickedKind === kind
   const headingRef = React.useRef<HTMLParagraphElement>(null)

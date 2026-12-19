@@ -12,7 +12,10 @@ export const resetClock = () => {
   offsetMs = 0
 }
 
+const LONGEST_TRIP_MS = 10_000
+
 export function noteServerTime(date: string | null, sentAt: number, receivedAt: number) {
+  if (receivedAt < sentAt || receivedAt - sentAt > LONGEST_TRIP_MS) return
   const parsed = date ? Date.parse(date) : NaN
   if (!Number.isFinite(parsed)) {
     offsetMs = 0

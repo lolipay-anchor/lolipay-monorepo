@@ -155,7 +155,7 @@ export const deletePaymentMethod = (c: ApiClient, id: string) =>
   c.request<{ ok: boolean }>('DELETE', `/lp/payment-methods/${id}`)
 
 export const getAssignments = async (c: ApiClient, onServerTime?: (date: string | null, sentAt: number, receivedAt: number) => void) => {
-  const r = await c.requestWithDate<Assignment[]>('GET', '/lp/assignments')
+  const r = await c.requestWithDate<Assignment[]>('GET', '/lp/assignments', undefined, 'no-store')
   onServerTime?.(r.date, r.sentAt, r.receivedAt)
   return r.data
 }

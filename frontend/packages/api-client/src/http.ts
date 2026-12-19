@@ -14,7 +14,7 @@ export class ApiClient {
     return (await this.requestWithDate<T>(method, path, body)).data
   }
 
-  async requestWithDate<T>(method: string, path: string, body?: unknown): Promise<{ data: T; date: string | null; sentAt: number; receivedAt: number }> {
+  async requestWithDate<T>(method: string, path: string, body?: unknown, cache?: RequestCache): Promise<{ data: T; date: string | null; sentAt: number; receivedAt: number }> {
     const token = this.o.getToken()
 
     const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
@@ -25,6 +25,7 @@ export class ApiClient {
       method,
       headers,
       body: isFormData ? (body as FormData) : body ? JSON.stringify(body) : undefined,
+      ...(cache ? { cache } : {}),
     })
     const receivedAt = Date.now()
     if (!res.ok) await this.refuse(res, token, method, path)

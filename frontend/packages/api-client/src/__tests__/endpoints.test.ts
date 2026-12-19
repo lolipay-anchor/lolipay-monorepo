@@ -782,6 +782,15 @@ describe('endpoints', () => {
     expect(seen.mock.calls[1][0]).toBeNull()
   })
 
+  it('getAssignments asks the browser not to use its cache, and no other read does', async () => {
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => [] })
+    await getAssignments(client)
+    await getLpEligibility(client)
+    expect(fetchMock.mock.calls[0][1].cache).toBe('no-store')
+    expect('cache' in fetchMock.mock.calls[1][1]).toBe(false)
+  })
+
   it('getAssignments does not call the callback when the read fails', async () => {
     const { client, fetchMock } = makeClient()
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })

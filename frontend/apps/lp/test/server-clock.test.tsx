@@ -60,9 +60,9 @@ function order(overrides: Partial<Order> = {}): Order {
   }
 }
 
-const card = (o: Order) => (
+const card = (o: Order, stale = false) => (
   <TestProviders kit={fakeKit}>
-    <AssignmentCard assignment={{ order: o }} onRefetch={vi.fn()} submitFn={vi.fn()} />
+    <AssignmentCard assignment={{ order: o }} stale={stale} onRefetch={vi.fn()} submitFn={vi.fn()} />
   </TestProviders>
 )
 
@@ -225,5 +225,76 @@ describe('a receipt without a typed payment time is stamped with the server time
     await waitFor(() => expect(apiClient.uploadProof).toHaveBeenCalled())
     const meta = vi.mocked(apiClient.uploadProof).mock.calls[0][3] as { paidAt: string }
     expect(Math.abs(Date.parse(meta.paidAt) - (Date.now() - 600_000))).toBeLessThan(3000)
+  })
+})
+
+describe('a page paused while a request was in flight does not move the clock', () => {
+  it('a round trip over ten seconds, or a receive before the send, keeps the last offset', () => {
+    serverIs(-600_000)
+    const before = clockOffsetMs()
+    const now = Date.now()
+    noteServerTime(new Date(now).toUTCString(), now - 11_000, now)
+    expect(clockOffsetMs()).toBe(before)
+    noteServerTime(new Date(now).toUTCString(), now, now - 1)
+    expect(clockOffsetMs()).toBe(before)
+  })
+  it('a round trip of ten seconds is still used', () => {
+    const now = Date.now()
+    noteServerTime(new Date(now - 600_000 - 5_000).toUTCString(), now - 10_000, now)
+    expect(Math.abs(clockOffsetMs() + 600_000)).toBeLessThan(1500)
+  })
+  it('H-1: the answer was stamped before a 30 minute pause, the account must not come back after the end', () => {
+    const now = Date.now()
+    noteServerTime(new Date(now - 1_800_000).toUTCString(), now - 1_800_000, now)
+    expect(clockOffsetMs()).toBe(0)
+    render(card(order({ refund_opens_at: nowSecs() - 186 })))
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    expect(screen.getByText('Do not pay this order')).toBeTruthy()
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+  })
+  it('H-2: the request reached the server after a 30 minute pause, mark-paid and the tick stay with 14 minutes left', () => {
+    const o = order({ refund_opens_at: nowSecs() + 894 })
+    const view = render(card(o))
+    fireEvent.click(screen.getByRole('checkbox'))
+    const now = Date.now()
+    noteServerTime(new Date(now).toUTCString(), now - 1_800_000, now)
+    expect(clockOffsetMs()).toBe(0)
+    view.rerender(card(o))
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true)
+    expect(screen.getByRole('button', MARK)).toBeTruthy()
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+  })
+})
+
+describe('a clock repaired between two polls', () => {
+  const run = (updatedAt: number) =>
+    renderHook(({ at }) => useListStale(true, at, false), {
+      initialProps: { at: updatedAt },
+      wrapper: ({ children }) => <TestProviders kit={fakeKit}>{children}</TestProviders>,
+    })
+  it('a list stamped in the future is stale, because its age cannot be known', () => {
+    expect(run(Date.now() + 30 * 60_000).result.current).toBe(true)
+  })
+  it('the warning goes away after a good poll, even though the old stamp was later than the new one', () => {
+    const h = run(Date.now() + 30 * 60_000)
+    expect(h.result.current).toBe(true)
+    h.rerender({ at: Date.now() })
+    expect(h.result.current).toBe(false)
+  })
+})
+
+describe('the clock line is not shown over a list that cannot be trusted', () => {
+  it('hidden while stale, shown again when fresh', () => {
+    serverIs(-600_000)
+    const o = order({ refund_opens_at: nowSecs() - 270 })
+    const view = render(card(o, true))
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
+    view.rerender(card(o, false))
+    expect(screen.getByText(/The clock on this device/)).toBeTruthy()
+  })
+  it('hidden on the top-up card too', () => {
+    serverIs(-600_000)
+    render(card(order({ flow: 'TOP_UP', payment_instructions: undefined, refund_opens_at: nowSecs() - 270 }), true))
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
   })
 })
