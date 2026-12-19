@@ -190,12 +190,10 @@ describe('a provider whose own identity check was refused gets no bank account, 
     expect((await svc.getOrder('order-1', USER_ADDR)).payment_instructions).toBe(LP_BANK);
   });
 
-  it('a refunded withdrawal shows the user the same view whether or not the provider stood down', async () => {
-    const refused = build(makeOrder({ flow: 'WITHDRAW', status: 'REFUNDED' }), [LP_PERSON]);
-    const good = build(makeOrder({ flow: 'WITHDRAW', status: 'REFUNDED' }), []);
-    const a = await refused.svc.getOrder('order-1', USER_ADDR);
-    const b = await good.svc.getOrder('order-1', USER_ADDR);
-    expect(a.payment_instructions).toEqual(b.payment_instructions);
+  it('a refunded withdrawal never asks whether the provider stood down, because it only concerns top-ups', async () => {
+    const { svc, prisma } = build(makeOrder({ flow: 'WITHDRAW', status: 'REFUNDED' }), [LP_PERSON]);
+    await svc.getOrder('order-1', USER_ADDR);
+    expect(prisma.kycVerification.findFirst.mock.calls.filter((c: any[]) => c[0].where.status === 'REJECTED')).toHaveLength(0);
   });
 
   it('still lets the refused provider read the order itself, so a dispute stays arguable', async () => {
