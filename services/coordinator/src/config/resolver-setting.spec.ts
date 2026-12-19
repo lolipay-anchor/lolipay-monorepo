@@ -89,13 +89,16 @@ describe('the boot service applies it', () => {
       platformWallet: WALLET,
       escrowContractId: 'CESCROW',
       anchorBaseUrl: 'https://api.lolipay.app',
+      networkPassphrase: 'Test SDF Network ; September 2015',
       rpcUrl: 'https://soroban-testnet.stellar.org',
       usdcAssetCode: 'USDC',
       usdcAssetIssuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
       adminAddresses: [ADMIN],
       ...over,
     } as any;
-    return new ConfigBootService(prisma, c, stellar).onModuleInit();
+    const svc = new ConfigBootService(prisma, c, stellar);
+    jest.spyOn(svc as any, 'readRpcPassphrase').mockResolvedValue(c.networkPassphrase);
+    return svc.onModuleInit();
   }
 
   afterEach(() => jest.restoreAllMocks());

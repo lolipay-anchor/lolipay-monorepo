@@ -3,6 +3,7 @@ import { windowsFitTheContract } from './contract-limits';
 import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
 import { platformWalletRemedy } from './platform-wallet-remedy';
 import { RPC_TIMEOUT_MS } from '../stellar/stellar-read.service';
+import { readRpcPassphrase } from './rpc-network';
 
 export const BOOT_CHAIN_READ_MS = 2 * RPC_TIMEOUT_MS + 1000;
 import { PrismaService } from '../prisma/prisma.service';
@@ -20,6 +21,10 @@ export class ConfigBootService implements OnModuleInit {
     private cfg: AppConfigService,
     private readonly stellar: StellarReadService,
   ) {}
+
+  protected readRpcPassphrase(): Promise<string | undefined> {
+    return readRpcPassphrase(this.cfg.rpcUrl);
+  }
 
   async onModuleInit(): Promise<void> {
     const budgetRaw = (process.env.DIDIT_DAILY_SESSION_BUDGET ?? '').trim();
@@ -79,6 +84,12 @@ export class ConfigBootService implements OnModuleInit {
       );
     }
 
+    if (this.cfg.networkPassphrase !== Networks.TESTNET && this.cfg.networkPassphrase !== Networks.PUBLIC) {
+      throw new Error(
+        'refusing to start: STELLAR_NETWORK_PASSPHRASE must be exactly the testnet or the public passphrase, character for character',
+      );
+    }
+
     if (process.env.NODE_ENV === 'production' || this.cfg.networkPassphrase === Networks.PUBLIC) {
       const missing = !this.cfg.diditApiKey?.trim()
         ? 'DIDIT_API_KEY'
@@ -110,6 +121,20 @@ export class ConfigBootService implements OnModuleInit {
           `refusing to start: DIDIT_ENVIRONMENT is not live while the network is public, and a mocked environment reports screenings that never happened`,
         );
       }
+    }
+
+    const served = await this.readRpcPassphrase();
+    if (served === undefined) {
+      if (this.cfg.networkPassphrase === Networks.PUBLIC) {
+        throw new Error(
+          'refusing to start: STELLAR_RPC_URL could not be asked which network it serves, and on the public network that is not left unchecked',
+        );
+      }
+      this.log.warn('STELLAR_RPC_URL could not be asked which network it serves, so it is unchecked against STELLAR_NETWORK_PASSPHRASE for this start');
+    } else if (served !== this.cfg.networkPassphrase) {
+      throw new Error(
+        'refusing to start: STELLAR_RPC_URL answers for a different network than STELLAR_NETWORK_PASSPHRASE names, and every transaction built here would be signed for the wrong one',
+      );
     }
 
     if (!this.cfg.usdcAssetCode) {
