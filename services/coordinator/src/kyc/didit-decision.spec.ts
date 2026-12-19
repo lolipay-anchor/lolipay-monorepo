@@ -403,3 +403,23 @@ describe('a session the vendor has only created is not a vendor that has spoken'
     expect(readDiditDecision(payload({ status }))).not.toHaveProperty('notStarted');
   });
 });
+
+describe('a decline for a failed face, liveness or name check is a refusal', () => {
+  it.each(['LOW_LIVENESS_SCORE', 'NO_FACE_DETECTED', 'LOW_FACE_MATCH_SIMILARITY', 'FULL_NAME_MISMATCH_WITH_PROVIDED'])(
+    'is refused for %s when the document was approved and nothing else is named',
+    (risk) => {
+      const res = readDiditDecision(
+        payload({
+          status: 'Declined',
+          decision: {
+            aml_screenings: [clean],
+            id_verifications: [{ status: 'Approved', warnings: [] }],
+            liveness_checks: [{ status: 'Declined', warnings: [{ risk, log_type: 'error' }] }],
+          },
+        }),
+      );
+      expect(res.status).toBe('REJECTED');
+      expect(res.rejectionReason).toBe(UNREADABLE_DECLINE);
+    },
+  );
+});
