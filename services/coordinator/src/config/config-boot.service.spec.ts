@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Networks } from '@stellar/stellar-sdk';
 import { BOOT_CHAIN_READ_MS, ConfigBootService } from './config-boot.service';
+import { AppConfigService } from './app-config.service';
 import { RPC_TIMEOUT_MS } from '../stellar/stellar-read.service';
 
 const WALLET = 'GBSYTTNQVWKH2DOIWXSE6UVJXRCUIXKSC5TBPYWNLCXLS35FKH7DNOHT';
@@ -369,6 +370,19 @@ describe('the network is one of the two known passphrases, and the endpoint must
   it('refuses on the public network when the endpoint cannot answer', async () => {
     rpcAnswers(undefined);
     expect(await message(boot({ networkPassphrase: Networks.PUBLIC }))).toMatch(/refusing to start: STELLAR_RPC_URL could not be asked which network it serves/);
+  });
+});
+
+describe('a pasted seed in a contract id setting stops the start instead of being swallowed by the chain read', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const VALID = 'CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526';
+  it.each(['ESCROW_CONTRACT_ID', 'STAKING_CONTRACT_ID', 'ESCROW_CONTRACT_IDS_EXTRA'])('%s', async (name) => {
+    const env: Record<string, string> = { ESCROW_CONTRACT_ID: VALID, STAKING_CONTRACT_ID: VALID, [name]: SEED };
+    const real = new AppConfigService({ get: (k: string) => env[k] } as any);
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    const err = await new ConfigBootService(prisma, real, makeStellar()).onModuleInit().catch((e: unknown) => e as Error);
+    expect((err as Error).message).toContain(name);
+    expect((err as Error).message).not.toContain(SEED);
   });
 });
 

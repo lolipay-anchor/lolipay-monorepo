@@ -27,6 +27,8 @@ export class ConfigBootService implements OnModuleInit {
   }
 
   async onModuleInit(): Promise<void> {
+    void [this.cfg.escrowContractId, this.cfg.stakingContractId, this.cfg.escrowContractIdsExtra];
+
     const budgetRaw = (process.env.DIDIT_DAILY_SESSION_BUDGET ?? '').trim();
     if (budgetRaw !== '' && !(Number.isFinite(Number(budgetRaw)) && Number(budgetRaw) >= 0)) {
       throw new Error(
