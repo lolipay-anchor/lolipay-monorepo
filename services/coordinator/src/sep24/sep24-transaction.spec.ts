@@ -367,7 +367,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       );
       expect(out.status).toBe('refunded');
       expect(out.message).toBe(
-        'This deposit closed without completing, and the escrow sent no USDC to you. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
+        'This deposit closed without completing, and the escrow sent no USDC to you. If you sent no rupiah, there is nothing to do. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
       );
       expect(out.message).not.toMatch(/refunded to you|your money back|fully refunded/i);
     });
@@ -376,9 +376,18 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'REFUNDED', settledAt: new Date('2026-09-26T00:00:00.000Z') }) }), BASE);
       expect(out.status).toBe('refunded');
       expect(out.message).toBe(
-        'This deposit closed without completing, and the escrow sent no USDC to you. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
+        'This deposit closed without completing, and the escrow sent no USDC to you. If you sent no rupiah, there is nothing to do. If you did send the rupiah, keep your transfer receipt: sign in with this same wallet at app.lolipay.app, where the order shows whether a dispute can still be opened and until when.',
       );
       expect(out).not.toHaveProperty('user_action_required_by');
+    });
+
+    it.each(['CANCELLED', 'EXPIRED'])('tells a depositor on a %s deposit not to send rupiah, and says nothing to a withdrawing user', (status) => {
+      const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status }) }), BASE);
+      expect(out.message).toBe(
+        'This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app. A deposit can open again in rare cases. Open its page again to check, and send rupiah only if it then shows you an account to pay.',
+      );
+      expect(out).not.toHaveProperty('user_action_required_by');
+      expect(serializeSep24(tx({ flow: 'WITHDRAW', order: order({ status }) }), BASE)).not.toHaveProperty('message');
     });
 
     it('says nothing before an order exists, where the popup itself is the message', () => {
