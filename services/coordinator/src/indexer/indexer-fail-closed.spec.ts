@@ -1,4 +1,5 @@
 import { nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { eventAt, withDefaultPosition } from './indexer-test-kit';
 import { IndexerService } from './indexer.service';
 
 const TRADE_ID_A = 'a'.repeat(64);
@@ -67,7 +68,7 @@ function make(status: string, stellarOverrides: Record<string, any> = {}, orderO
   } as any;
   const userReputation = { recordDisputeLost: jest.fn().mockResolvedValue(undefined) } as any;
   return {
-    svc: new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any,
+    svc: withDefaultPosition(new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any),
     prisma,
     stellar,
     notifications,
@@ -75,7 +76,7 @@ function make(status: string, stellarOverrides: Record<string, any> = {}, orderO
 }
 
 describe('the indexer refuses to lose an event it could not verify', () => {
-  it('a post-settlement dispute whose chain read fails throws, so the cursor cannot advance past it', async () => {
+  it('a post-settlement dispute no longer reads the chain, so a chain that is down cannot lose it', async () => {
     const { svc, prisma } = make('RELEASED', {
       getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')),
     });
@@ -86,9 +87,9 @@ describe('the indexer refuses to lose an event it could not verify', () => {
         value: nativeToScVal({ by: 'GUSER' }),
         contractId: 'CXXX',
       }),
-    ).rejects.toThrow('rpc down');
+    ).resolves.toBe(1);
 
-    expect(prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(prisma.order.updateMany).toHaveBeenCalled();
   });
 
   it('index() leaves the cursor where it was when applying an event threw', async () => {
@@ -138,7 +139,7 @@ describe('the indexer refuses to lose an event it could not verify', () => {
       getTradeStatus: jest.fn().mockRejectedValue(new Error('rpc down')),
     });
     const advanced = await svc.applyEvent({
-      id: 'ev-127',
+      id: eventAt(100, 0, 127).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',
@@ -188,7 +189,7 @@ describe('a dispute cannot act on an order whose trade was never verified', () =
       getTradeStatusStrict: jest.fn().mockResolvedValue(null),
     });
     const advanced = await svc.applyEvent({
-      id: 'ev-176',
+      id: eventAt(100, 0, 176).id,
       topic: [TOPIC_RESOLVED, tradeIdTopic(TRADE_ID_A)],
       value: nativeToScVal({ released: true, post_settle: false }),
       contractId: 'CXXX',

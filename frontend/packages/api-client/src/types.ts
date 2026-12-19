@@ -42,7 +42,7 @@ export interface Order {
   sign_by?: number
   created_at: string
   payment_instructions?: string
-  payment_instructions_withheld?: 'kyc_required'
+  payment_instructions_withheld?: 'kyc_required' | 'provider_refused'
   payment_institution?: string
   user_claimed_paid_at?: string | null
   lp_reputation?: LpReputation

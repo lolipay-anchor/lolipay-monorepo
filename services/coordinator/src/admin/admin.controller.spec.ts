@@ -81,9 +81,25 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
   it('POST /admin/lps/:id/approve with valid UUID → 200 (service called)', async () => {
     await request(app.getHttpServer())
       .post(`/admin/lps/${VALID_UUID_V4}/approve`)
-      .send({})
+      .send({ contact: 'tg:@lp', liquidityProof: 'proof' })
       .expect(200);
-    expect(mockAdminService.setStatus).toHaveBeenCalledWith(VALID_UUID_V4, 'APPROVED', undefined, expect.anything());
+    expect(mockAdminService.setStatus).toHaveBeenCalledWith(VALID_UUID_V4, 'APPROVED', undefined, expect.anything(), {
+      contact: 'tg:@lp',
+      liquidityProof: 'proof',
+    });
+  });
+
+  it.each([{}, { contact: 'tg:@lp' }, { liquidityProof: 'proof' }, { contact: '', liquidityProof: 'proof' }, { contact: 'x'.repeat(501), liquidityProof: 'p' }])(
+    'POST /admin/lps/:id/approve without the contact and proof the admin saw (%j) → 400, nothing written',
+    async (body) => {
+      await request(app.getHttpServer()).post(`/admin/lps/${VALID_UUID_V4}/approve`).send(body).expect(400);
+      expect(mockAdminService.setStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['suspend', 'revoke'])('POST /admin/lps/:id/%s still takes no contact or proof', async (action) => {
+    await request(app.getHttpServer()).post(`/admin/lps/${VALID_UUID_V4}/${action}`).send({}).expect(200);
+    expect(mockAdminService.setStatus).toHaveBeenCalledTimes(1);
   });
 
   const VALID_ADDR = 'G' + 'A'.repeat(55);

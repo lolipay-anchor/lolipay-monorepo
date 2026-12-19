@@ -380,6 +380,48 @@ describe('OrderStatus component', () => {
     8000,
   )
 
+  it(
+    'lpPaysFiat+FUNDED: still switches to the expired row when every timer fires a few milliseconds early',
+    async () => {
+      const realSetTimeout = globalThis.setTimeout
+      const early = vi
+        .spyOn(globalThis, 'setTimeout')
+        .mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) =>
+          realSetTimeout(fn, Math.max(0, (ms ?? 0) - 8), ...rest)) as typeof setTimeout)
+      try {
+        const now = Math.floor(Date.now() / 1000)
+        mockGetOrder.mockResolvedValue({
+          ...BASE_ORDER,
+          id: 'ord-withdraw-early',
+          flow: 'WITHDRAW',
+          status: 'FUNDED',
+          confirm_deadline: now + 1,
+          refund_opens_at: now + 1,
+        } as Order)
+
+        render(
+          <TestProviders>
+            <OrderStatusComponent id="ord-withdraw-early" />
+          </TestProviders>,
+        )
+
+        await waitFor(() => {
+          expect(screen.getByText('Merchant pays within')).toBeTruthy()
+        })
+        await waitFor(
+          () => {
+            expect(screen.getByText("Merchant's time is up")).toBeTruthy()
+          },
+          { timeout: 3000 },
+        )
+        expect(screen.getByText('Refund open')).toBeTruthy()
+      } finally {
+        early.mockRestore()
+      }
+    },
+    8000,
+  )
+
   it('RELEASED (TOP_UP): shows the flow-aware Done panel, hides all action CTAs, Done → /orders', async () => {
     const order: Order = { ...BASE_ORDER, id: 'ord-c8', status: 'RELEASED' }
     mockGetOrder.mockResolvedValue(order)

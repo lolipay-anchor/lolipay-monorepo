@@ -185,7 +185,7 @@ Both are limited to 30 requests per minute per IP.
 |---|---|---|
 | GET | `/customer` | the verification status for the token's person |
 | PUT | `/customer` | submit the identity fields; opens a session with the verification provider |
-| DELETE | `/customer/:account` | erasure; a refused verification is redacted and retained |
+| DELETE | `/customer/:account` | erasure; a refused verification is redacted and retained. Answered with a 409, and nothing removed, while the person has an order they opened as the customer in `FUNDED` whose confirm deadline has not passed; an order in any other status does not stop it |
 
 ### SEP-24 (SEP-10 token for the transaction endpoints; the interactive pages carry their own credential, issued when the transaction is opened)
 
@@ -275,7 +275,8 @@ signed-in wallet when its session token verifies and per address otherwise, and
 session wallet is the user or the provider of that order, and per address otherwise,
 at the cost of one small database read per request with a valid token
 (`src/lp/heartbeat-throttler.guard.ts`). A route's own `@Throttle` replaces the
-global limit where present: 30 per minute on the two app-login routes, 10 per minute on `POST /quotes`, 120
+global limit where present: 30 per minute on the two app-login routes, 10 per minute on `POST /quotes`, `POST /orders/:id/dispute` and
+`POST /orders/:id/dispute-evidence`, 120
 per minute on the two SEP-10 routes, 30 per minute on `GET /rate`, `GET /markets`
 and `GET /sep24/info`, 40 per hour on `PUT /customer`, and per-route limits on
 the SEP-24 pages that are read in `src/sep24/sep24.controller.ts`. Exceeding a

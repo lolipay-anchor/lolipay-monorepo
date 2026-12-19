@@ -243,6 +243,7 @@ export class StellarReadService {
       disputeDeadline: asBigInt(ret.dispute_deadline),
       postSettleDeadline: asBigInt(ret.post_settle_deadline),
       slashDeadline: asBigInt(ret.slash_deadline),
+      resolverDeadline: asBigInt(ret.resolver_deadline),
       liabilityEstablished:
         typeof ret.liability_established === 'boolean' ? ret.liability_established : undefined,
     };
