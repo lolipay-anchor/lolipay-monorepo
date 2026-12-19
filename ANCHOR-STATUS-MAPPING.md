@@ -189,7 +189,10 @@ has no such account: the transaction record serves `withdraw_anchor_account`, `w
 interactive page, which needs the Freighter browser extension on that page: the page speaks Freighter's
 message protocol and no other. A wallet that implements only the standard mechanism cannot complete a
 withdrawal here, although `/sep24/info` advertises the direction as enabled. Every SEP-24 withdrawal
-completed so far was signed on the user's side by lolipay's own account.
+completed so far was signed on the user's side by lolipay's own account. On a withdrawal,
+`stellar_transaction_id` names that `create_trade` transaction, the one that locked the USDC, and not
+the release (changed in December 2026; it used to name the transaction that settled the escrow).
+`GET /sep24/transaction` finds a withdrawal by the lock's hash, not by the release's.
 
 ---
 
@@ -282,8 +285,10 @@ permits a settled trade to be reopened inside its dispute window. When that happ
 order leaves `completed` and serves `pending_anchor`. SEP-24 is not entirely without vocabulary here —
 `on_hold` exists, and the `refunds` object can describe money returned after completion — but **there
 is no field meaning *this settled, and is now contested***. The practical consequence for a wallet is
-concrete: the transaction returns to `pending_anchor` **and loses its `stellar_transaction_id` and
-`completed_at`**, both of which are emitted only for `completed` and `refunded`.
+concrete: the transaction returns to `pending_anchor` **and loses its `completed_at`**, which is
+emitted only for `completed` and `refunded`. A deposit also loses its `stellar_transaction_id`. A
+withdrawal keeps it when this anchor has recorded the lock, because there the field names the
+transaction that locked the USDC (changed in December 2026; a withdrawal used to lose both).
 
 **What is accepted and not yet built, stated as such (2026-09-30).** The change accepted for this gap
 is to hold the settled wire status — `completed` or `refunded`, with its `stellar_transaction_id` and

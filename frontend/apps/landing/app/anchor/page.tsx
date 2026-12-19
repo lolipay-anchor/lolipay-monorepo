@@ -435,12 +435,12 @@ export default async function AnchorPage() {
             {
               term: 'completed',
               detail:
-                'The escrow released to the provider and the rupiah has been sent. stellar_transaction_id and completed_at are set.',
+                'The escrow released to the provider and the rupiah has been sent. completed_at is when the escrow released. stellar_transaction_id is the transaction that locked the USDC in escrow, not the release, and it is null when this anchor has no record of that lock. The page at more_info_url shows the release once this anchor has recorded it.',
             },
             {
               term: 'refunded',
               detail:
-                'The trade closed without completing, and the locked USDC returned to the person. stellar_transaction_id and completed_at describe that return. lolipay emits no refunds object and no amount_refunded.',
+                'The trade closed without completing, and the locked USDC returned to the person. completed_at is when it returned. stellar_transaction_id is still the transaction that locked the USDC, not the return, and it is null when this anchor has no record of that lock. The page at more_info_url shows the return once this anchor has recorded it. lolipay emits no refunds object and no amount_refunded.',
             },
             {
               term: 'expired',
@@ -466,7 +466,7 @@ export default async function AnchorPage() {
         </P>
         <P>
           {
-            "Three more things about the record. fee_details carries total and asset; amount_fee is deprecated in SEP-24 and this anchor does not emit it, so read amount_in, amount_out and fee_details, which are the three figures the person is agreeing to. stellar_transaction_id and completed_at appear on completed and on refunded, and both are nullable, so read them defensively rather than assuming a hash is there. Asset identifiers use the SEP-38 Asset Identification Format, because SEP-24 requires it: stellar:USDC:issuer on the USDC side and iso4217:currency on the rupiah side. lolipay does not serve SEP-38's quote endpoints."
+            "Three more things about the record. fee_details carries total and asset; amount_fee is deprecated in SEP-24 and this anchor does not emit it, so read amount_in, amount_out and fee_details, which are the three figures the person is agreeing to. completed_at appears on completed and on refunded. What stellar_transaction_id names depends on kind. On a deposit it appears on those same two statuses and names the transaction that settled the escrow, which on refunded is the return to the provider. On a withdrawal it names the transaction that locked the USDC, and it is present from the moment this anchor has recorded that lock, whatever the status. Either field can be absent or null, so read them defensively rather than assuming a hash is there. Asset identifiers use the SEP-38 Asset Identification Format, because SEP-24 requires it: stellar:USDC:issuer on the USDC side and iso4217:currency on the rupiah side. lolipay does not serve SEP-38's quote endpoints."
           }
         </P>
       </Band>

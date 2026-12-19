@@ -289,3 +289,20 @@ describe('the deposit statuses the page lists are the ones the anchor reports', 
     expect(page).toContain('pending_user_transfer_start is deposit-only, pending_user is withdrawal-only')
   })
 })
+
+describe('what the page says stellar_transaction_id names on a withdrawal and on a deposit', () => {
+  it('says it is the transaction that locked the USDC, and where the release or the return can be seen', () => {
+    const page = readFileSync(resolve(process.cwd(), 'app/anchor/page.tsx'), 'utf8')
+
+    expect(page).toContain('stellar_transaction_id is the transaction that locked the USDC in escrow, not the release')
+    expect(page).toContain('stellar_transaction_id is still the transaction that locked the USDC, not the return')
+    expect(page).toContain('it is present from the moment this anchor has recorded that lock, whatever the status')
+    expect(page).toContain('The page at more_info_url shows the release once this anchor has recorded it.')
+    expect(page).toContain('The page at more_info_url shows the return once this anchor has recorded it.')
+    expect(page).toContain('not the release, and it is null when this anchor has no record of that lock')
+    expect(page).toContain('not the return, and it is null when this anchor has no record of that lock')
+    expect(page).toContain('On a deposit it appears on those same two statuses and names the transaction that settled the escrow, which on refunded is the return to the provider.')
+    expect(page).not.toContain('stellar_transaction_id and completed_at describe that return')
+    expect(page).not.toContain("the rupiah has been sent. stellar_transaction_id and completed_at are set")
+  })
+})
