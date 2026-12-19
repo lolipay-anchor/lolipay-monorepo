@@ -19,6 +19,9 @@ export function useSubmitCustomer() {
   return useMutation({
     mutationFn: (fields: Record<string, string>) =>
       client.request<{ id: string }>('PUT', '/customer', fields),
-    onSuccess: () => queries.invalidateQueries({ queryKey: CUSTOMER_KEY }),
+    onSuccess: () => {
+      queries.setQueryData<CustomerRecord>(CUSTOMER_KEY, (old) => old && { ...old, message: undefined }, { updatedAt: 0 })
+      return queries.invalidateQueries({ queryKey: CUSTOMER_KEY })
+    },
   })
 }
