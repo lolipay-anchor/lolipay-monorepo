@@ -27,10 +27,13 @@ import { formatUSDC, formatIDR } from '@/lib/money'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useListStale } from '@/hooks/useListStale'
 import { Announce } from '@/components/Announce'
-import { clock } from '@/lib/clock'
+import { clock, clockOffsetMs, noteServerTime } from '@/lib/clock'
 import {
   DO_NOT_PAY,
   accountKind,
+  accountHideAt,
+  clockSentence,
+  type AccountKind,
   announcement,
   isFundedWithdrawal,
   showsDoNotPay,
@@ -315,7 +318,7 @@ export function AssignmentCard({
   const [paidBusy, setPaidBusy] = React.useState(false)
   const [paidError, setPaidError] = React.useState<string | null>(null)
   const [paidUnknown, setPaidUnknown] = React.useState(false)
-  const [tickedKind, setTickedKind] = React.useState<ReturnType<typeof accountKind> | null>(null)
+  const [tickedKind, setTickedKind] = React.useState<AccountKind | null>(null)
 
   React.useEffect(() => {
     if (releaseSubmitted) releaseConfirmedRef.current?.focus()
@@ -361,7 +364,7 @@ export function AssignmentCard({
         ? {
             rrn: cleanRrn,
             paidAmount: String(parseInt(proofAmount, 10)),
-            paidAt: proofPaidAt ? new Date(proofPaidAt).toISOString() : new Date().toISOString(),
+            paidAt: proofPaidAt ? new Date(proofPaidAt).toISOString() : new Date(clock()).toISOString(),
           }
         : undefined
       await uploadProof(client, order.id, file, meta)
@@ -431,7 +434,8 @@ export function AssignmentCard({
       setDisputeBusy(false)
     }
   }
-  const nowMs = Date.now()
+  const nowMs = clock()
+  const offsetMs = clockOffsetMs()
   const postSettleDeadlineMs = order.post_settle_dispute_until
     ? Date.parse(order.post_settle_dispute_until)
     : null
@@ -441,22 +445,26 @@ export function AssignmentCard({
     postSettleDeadlineMs > nowMs
   const windowOpen = windowIsOpen(order, nowMs)
   const windowEnd = new Date(order.refund_opens_at * 1000).toLocaleString()
-  const kind = accountKind(order)
+  const kind = accountKind(order, nowMs)
   const accountWithheld = isFundedWithdrawal(order) && kind !== 'account'
   const doNotPay = showsDoNotPay(order, nowMs)
   const showPay = windowOpen
+  const clockLine = (what: string) => (stale ? '' : clockSentence(order, nowMs, offsetMs, what))
   if (tickedKind !== null && tickedKind !== kind) setTickedKind(null)
   const paidChecked = tickedKind === kind
   const headingRef = React.useRef<HTMLParagraphElement>(null)
   const wasDoNotPay = React.useRef(doNotPay)
+  const wasShowPay = React.useRef(showPay)
   const focusInside = React.useRef(false)
   React.useEffect(() => {
     const active = document.activeElement
-    if (doNotPay && !wasDoNotPay.current && focusInside.current && (!active || active === document.body)) {
+    const closed = (doNotPay && !wasDoNotPay.current) || (!showPay && wasShowPay.current)
+    if (closed && focusInside.current && (!active || active === document.body)) {
       headingRef.current?.focus()
     }
     wasDoNotPay.current = doNotPay
-  }, [doNotPay])
+    wasShowPay.current = showPay
+  }, [doNotPay, showPay])
 
   const DisputeLink = (
     <div>
@@ -564,6 +572,11 @@ export function AssignmentCard({
               </button>
             </div>
           )}
+          {windowOpen && !releaseSubmitted && clockLine('confirm this payment') && (
+            <p className="text-sm font-semibold text-lp-ink" data-testid="clock-line">
+              {clockLine('confirm this payment')}
+            </p>
+          )}
           {windowOpen && !releaseSubmitted && (
             <Button onClick={() => setReleaseOpen(true)}>
               Confirm receipt &amp; release
@@ -639,16 +652,21 @@ export function AssignmentCard({
               <p className="break-all text-sm font-bold text-lp-accent-ink">
                 {order.payment_instructions}
               </p>
-              {kind === 'account' && (
-                <p className="mt-2 text-xs text-lp-ink">
-                  {`Send the rupiah only if you can also mark this order as paid before ${windowEnd}. After that it can no longer be marked as paid, even if you already sent the rupiah, and the USDC can go back to the seller.`}
-                </p>
-              )}
+              <p className="mt-2 text-xs font-semibold text-lp-ink">
+                Already sent the rupiah for this order? Do not send it again. Mark the order as paid below.
+              </p>
+              <p className="mt-2 text-xs text-lp-ink">
+                {`Send the rupiah only if you can also mark this order as paid before ${windowEnd}. After that it can no longer be marked as paid, even if you already sent the rupiah, and the USDC can go back to the seller. This account is shown until ${accountHideAt(order)}.`}
+              </p>
             </div>
           )}
           {showPay && (
           <>
-          {}
+          {clockLine('mark this order as paid') && (
+            <p className="text-sm font-semibold text-lp-ink" data-testid="clock-line">
+              {clockLine('mark this order as paid')}
+            </p>
+          )}
           <div className="rounded-xl bg-lp-danger-soft p-3 text-sm text-lp-danger">
             Only mark as paid AFTER you have actually sent {fiatDisplay} to the
             seller. This lets them release your USDC.
@@ -829,7 +847,7 @@ export default function AssignmentsPage() {
     dataUpdatedAt,
   } = useQuery({
     queryKey: ['assignments'],
-    queryFn: () => getAssignments(client),
+    queryFn: () => getAssignments(client, noteServerTime),
     refetchInterval: 7_000,
   })
 

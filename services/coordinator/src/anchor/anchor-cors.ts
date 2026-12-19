@@ -4,6 +4,7 @@ export interface AnchorCorsOptions {
   credentials: boolean;
   methods: string[];
   allowedHeaders: string[];
+  exposedHeaders?: string[];
 }
 
 const ANCHOR_PATHS = ['/auth', '/customer'];
@@ -30,6 +31,7 @@ export function anchorCorsOptions(path: string, allowlist: string[]): AnchorCors
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['Date'],
   };
 }
 

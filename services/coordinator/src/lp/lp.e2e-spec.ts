@@ -499,7 +499,10 @@ describe('LP registry + admin actions (e2e)', () => {
     expect(link).toBeNull();
   });
 
-  it('refuses to approve an application whose contact or proof changed after the admin looked, and writes nothing', async () => {
+  it.each([
+    ['contact', { contact: 'changed@test.com', liquidityProof: 'seen-proof' }],
+    ['proof', { contact: 'seen@test.com', liquidityProof: 'changed-proof' }],
+  ])('refuses to approve an application whose %s changed after the admin looked, and writes nothing', async (_field, after) => {
     const kp = Keypair.random();
     const jwt = await mintJwt(app, kp);
     const applied = await request(app.getHttpServer())
@@ -510,7 +513,7 @@ describe('LP registry + admin actions (e2e)', () => {
     await request(app.getHttpServer())
       .post('/lp/apply')
       .set('Authorization', `Bearer ${jwt}`)
-      .send({ contact: 'changed@test.com', liquidityProof: 'changed-proof' })
+      .send(after)
       .expect(201);
     const audits = await prisma.adminAudit.count({ where: { targetId: applied.body.id } });
 
@@ -528,7 +531,7 @@ describe('LP registry + admin actions (e2e)', () => {
     await request(app.getHttpServer())
       .post(`/admin/lps/${applied.body.id}/approve`)
       .set('Authorization', `Bearer ${adminJwt}`)
-      .send({ contact: 'changed@test.com', liquidityProof: 'changed-proof' })
+      .send(after)
       .expect(200);
   });
 

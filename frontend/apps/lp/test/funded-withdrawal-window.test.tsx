@@ -61,8 +61,8 @@ function card(o: Order) {
 const end = (o: Order) => new Date(o.refund_opens_at * 1000).toLocaleString()
 const AFTER = (e: string) =>
   `The time to mark this order as paid ended at ${e}, and the USDC can go back to the seller. Do not send rupiah for it. If you already sent it, keep your receipt. When this card shows REFUNDED, open a dispute on it. You have only a short time for that.`
-const LINE = (e: string) =>
-  `Send the rupiah only if you can also mark this order as paid before ${e}. After that it can no longer be marked as paid, even if you already sent the rupiah, and the USDC can go back to the seller.`
+const LINE = (e: string, h: string) =>
+  `Send the rupiah only if you can also mark this order as paid before ${e}. After that it can no longer be marked as paid, even if you already sent the rupiah, and the USDC can go back to the seller. This account is shown until ${h}.`
 const ABOVE = `I confirm I sent ${FIAT} to the account above.`
 const WITHHELD_BOX = `I confirm I already sent ${FIAT} to the seller's bank account.`
 
@@ -90,7 +90,7 @@ describe('a FUNDED withdrawal and the end of its window', () => {
     const o = order()
     render(card(o))
     expect(screen.getByText(ACCOUNT)).toBeTruthy()
-    expect(screen.getByText(LINE(end(o)))).toBeTruthy()
+    expect(screen.getByText(LINE(end(o), new Date((o.refund_opens_at - 600) * 1000).toLocaleString()))).toBeTruthy()
     expect(screen.queryByText('Do not pay this order')).toBeNull()
   })
 
