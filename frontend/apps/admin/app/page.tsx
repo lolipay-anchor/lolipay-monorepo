@@ -300,11 +300,13 @@ function LpList() {
   const { data: lps, isLoading, error } = useQuery({
     queryKey: ['lps', filter],
     queryFn: () => getLps(client, statusParam),
+    refetchInterval: 60_000,
   })
 
   const { data: allLps } = useQuery({
     queryKey: ['lps-all'],
     queryFn: () => getLps(client),
+    refetchInterval: 60_000,
   })
 
   const mutation = useMutation({
@@ -401,11 +403,11 @@ function LpList() {
         </p>
       )}
 
-      {!isLoading && !error && lps && lps.length === 0 && (
+      {!isLoading && lps && lps.length === 0 && (
         <p className="text-lp-muted text-sm text-center py-8">No LPs found.</p>
       )}
 
-      {!isLoading && !error && lps && lps.length > 0 && (
+      {!isLoading && lps && lps.length > 0 && (
         <ul className="space-y-3">
           {lps.map((lp) => (
             <li key={lp.id}>

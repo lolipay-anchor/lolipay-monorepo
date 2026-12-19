@@ -41,6 +41,7 @@ function makeSvc(rowStatus: string, onChainStatus: string, notifications: any, s
   let current: any = { ...order };
   const onChain = onChainTradeFor(order, onChainStatus);
   const prisma: any = {
+    lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
       updateMany: jest.fn().mockImplementation(async ({ where, data }: any) => {

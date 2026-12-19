@@ -16,6 +16,11 @@ import { OrderStatusService } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute } from './dispute.util';
+import { providerStoodDown } from '../lp/lp-standing';
+import { assertResolverMayRead } from '../auth/resolver-scope';
+
+export const NO_LOCK_TO_SIGN =
+  'This order has no lock to sign now, and nothing was signed this time. Reload the page. If the order is closed or no longer listed, do not lock USDC for it.';
 
 const CLOCK_SKEW_MARGIN_SECS = 900n;
 const ESCROW_INVALID_STATE_RE = /Error\(Contract,\s*#9\)/i;
@@ -112,10 +117,9 @@ export class OrderTxService {
 
     const preChainCreateStatuses = ['MATCHED', 'AWAITING_ONCHAIN'];
     if (!preChainCreateStatuses.includes(currentOrder.status)) {
-      throw new ConflictException(
-        `order must be in ${preChainCreateStatuses.join(' or ')} status to build create_trade`,
-      );
+      throw new ConflictException(NO_LOCK_TO_SIGN);
     }
+    if (await providerStoodDown(this.prisma, lp.id)) throw new ConflictException(NO_LOCK_TO_SIGN);
     if (signingCutoffSecs(Number(currentOrder.payDeadline)) * 1000 <= Date.now()) {
       throw new ConflictException('the signing window for this order has closed; it will expire on its own');
     }
@@ -231,6 +235,16 @@ export class OrderTxService {
         'cannot read who may settle this dispute right now — refusing rather than sending you to sign something that will be rejected',
       );
     }
+    if (this.cfg.resolverAddress) {
+      if (callerAddress !== signers.resolver) {
+        const only =
+          contract === 'escrow'
+            ? `the escrow lets only its resolver ${signers.resolver} settle this dispute`
+            : `the staking contract lets only its resolver ${signers.resolver} slash a provider`;
+        throw new ForbiddenException(`${only}; ${callerAddress} is not it`);
+      }
+      return;
+    }
     if (callerAddress !== signers.resolver && callerAddress !== signers.admin) {
       const rule =
         contract === 'escrow'
@@ -251,11 +265,11 @@ export class OrderTxService {
     });
     if (!order) throw new NotFoundException('order not found');
 
+    await this.assertDisputeSigner(this.status.contractIdFor(order), callerAddress, 'escrow');
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
     if (currentOrder.status !== 'DISPUTED') {
       throw new ConflictException('order is not in DISPUTED status');
     }
-    await this.assertDisputeSigner(this.status.contractIdFor(currentOrder), callerAddress, 'escrow');
     try {
       return await this.stellar.buildResolveTx(
         this.status.contractIdFor(currentOrder),
@@ -272,12 +286,17 @@ export class OrderTxService {
     orderId: string,
     callerAddress: string,
     amount: bigint,
+    role: string,
   ): Promise<{ xdr: string; networkPassphrase: string }> {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: { lp: true },
     });
     if (!order) throw new NotFoundException('order not found');
+    if (role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, this.status.contractIdFor(order), callerAddress);
+    }
+    await this.assertDisputeSigner(this.cfg.stakingContractId, callerAddress, 'staking contract');
     const lp = requireLp(order);
 
     if (amount <= 0n) {
@@ -300,8 +319,6 @@ export class OrderTxService {
         'a slash is restitution after settlement — this order has not settled, and while it has not, releasing or refunding the escrow is the remedy',
       );
     }
-
-    await this.assertDisputeSigner(this.cfg.stakingContractId, callerAddress, 'staking contract');
 
     let chain;
     try {
@@ -373,11 +390,19 @@ export class OrderTxService {
     }
   }
 
+  stakingContractId(): string {
+    return this.cfg.stakingContractId;
+  }
+
   async orderForSlashState(
     orderId: string,
+    caller?: { role: string; address: string },
   ): Promise<{ tradeId: string; usdcAmount: bigint; contractId: string | null }> {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('order not found');
+    if (caller?.role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, this.status.contractIdFor(order), caller.address);
+    }
     return {
       tradeId: order.tradeId,
       usdcAmount: order.usdcAmount,

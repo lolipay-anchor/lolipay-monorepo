@@ -119,7 +119,7 @@ and only the Didit webhook route opts out (`SkipThrottle` appears in
 What matters is the routes a wallet's backend calls, which are the ones a Worker-hosted wallet reaches from that /64. The tightest are hourly: 60 an hour on
 `POST /sep24/transactions/deposit/interactive` and `/sep24/transactions/withdraw/interactive`
 (`services/coordinator/src/sep24/sep24.controller.ts:88`, `:103`) and 40 an hour on SEP-12
-`PUT /customer` (`services/coordinator/src/kyc/sep12.controller.ts:67`). SEP-10 `/auth` is 120 a
+`PUT /customer` (the `@Put()` handler in `services/coordinator/src/kyc/sep12.controller.ts`). SEP-10 `/auth` is 120 a
 minute in the coordinator (`services/coordinator/src/sep10/sep10.controller.ts:11`, `:18`) and
 10 a second, burst 20, in nginx. The popup's own routes, such as `interactive/:id/fund-tx` and
 `release-tx`, are outside that bucket: the popup's scripts fetch them from the depositor's browser

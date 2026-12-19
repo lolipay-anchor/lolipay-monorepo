@@ -33,6 +33,8 @@ import { applyBps, baseUnitsToUsdc } from '../money/money';
 import { MetricsRange } from './dto/metrics-overview-query.dto';
 import { dailyLimitBelowMinOrderMessage, CONFIG_WRITE_CONFLICT_SENTENCE } from './config-sentence';
 import { NotificationService } from '../notification/notification.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { announceCancelled, lockProviderCapacity } from '../lp/lp-stand-down';
 import { AttestorService } from '../stellar/attestor.service';
 import { TradeOnChain } from '../stellar/stellar-read.types';
 import { contractIdFor } from '../order/order.params';
@@ -41,6 +43,7 @@ import { verifySep53 } from '../auth/sep53';
 import { ConfirmReceiptDto } from './dto/confirm-receipt.dto';
 import { PROVIDER_SERVER_ERROR, providerReceiptMessage, ReceiptFields, SignedReceipt } from './provider-receipt-message';
 import { AccountSignersService } from '../sep10/account-signers.service';
+import { assertLiveResolver, assertResolverMayRead } from '../auth/resolver-scope';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -124,6 +127,7 @@ export class AdminService {
     private attestor: AttestorService,
     private notifications: NotificationService,
     private accounts: AccountSignersService,
+    private realtime?: RealtimeGateway,
   ) {}
 
   async list(status?: LpStatus) {
@@ -201,6 +205,7 @@ export class AdminService {
   ) {
     const standingDown = status === 'SUSPENDED' || status === 'REVOKED';
     const { updated, cancelled } = await this.prisma.$transaction(async (tx) => {
+      if (standingDown) await lockProviderCapacity(tx, id);
       const lp = await tx.lp.findUnique({ where: { id }, omit: { alertEmail: false } });
       if (!lp) throw new NotFoundException();
       if (lp.status === status && (note == null || note === lp.approvalNote)) {
@@ -258,25 +263,34 @@ export class AdminService {
       return { updated, cancelled: reachable };
     });
 
-    for (const order of cancelled) {
+    if (standingDown) {
       try {
-        await this.notifications.notifyOrderStatus(order as any, 'CANCELLED');
+        await this.realtime?.dropLpAssignments(updated.stellarAddress);
       } catch (err) {
         this.log.warn(
-          `setStatus: notify failed for order ${order.id}: ${err instanceof Error ? err.message : String(err)}`,
+          `setStatus: could not drop ${updated.id} from the assignment feed: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
 
+    await announceCancelled(this.notifications, this.log, cancelled as any);
+
     return withReachable(updated);
   }
 
-  listOrders(
+  async listOrders(
     status?: OrderStatus,
     page: { take: number; skip: number } = { take: 50, skip: 0 },
+    caller?: { role: string; address: string },
   ) {
+    const current = this.cfg.escrowContractId;
+    const forResolver = caller?.role === 'resolver';
+    if (forResolver) await assertLiveResolver(this.stellar, current, caller.address);
     return this.prisma.order.findMany({
-      where: status ? { status } : {},
+      where: {
+        ...(status ? { status } : {}),
+        ...(forResolver ? { disputeAt: { not: null }, contractId: current } : {}),
+      },
       orderBy: { createdAt: 'desc' },
       take: page.take,
       skip: page.skip,
@@ -438,9 +452,16 @@ export class AdminService {
     return updated;
   }
 
-  async getOrderRisk(id: string): Promise<OrderRisk> {
+  currentEscrowId(): string {
+    return this.cfg.escrowContractId;
+  }
+
+  async getOrderRisk(id: string, caller?: { role: string; address: string }): Promise<OrderRisk> {
     const order = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
     if (!order) throw new NotFoundException();
+    if (caller?.role === 'resolver') {
+      await assertResolverMayRead(this.stellar, order, order.contractId ?? this.cfg.escrowContractId, caller.address);
+    }
 
     const since30d = new Date(Date.now() - THIRTY_DAYS_MS);
 

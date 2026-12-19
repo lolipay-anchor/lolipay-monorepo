@@ -24,9 +24,10 @@ in [`ANCHOR-STATUS-MAPPING.md`](../../ANCHOR-STATUS-MAPPING.md), which mirrors
 ## Environment
 
 `.env.example` in this directory declares 44 names: every name the service reads
-from the environment except the six `MINIO_*` names below, plus six that `src/`
-does not read — the `POSTGRES_*` and `MINIO_ROOT_*` names the compose files read,
-and `NODE_ENV`. Twenty-two of them carry a value, development defaults and public
+from the environment except the six `MINIO_*` names below, plus five that `src/`
+does not read — the `POSTGRES_*` and `MINIO_ROOT_*` names the compose files read.
+`NODE_ENV` is read at start: `production` makes the service refuse to start without
+the identity provider. Twenty-two of them carry a value, development defaults and public
 testnet configuration such as the USDC issuer; the rest, the secrets among them,
 are empty. Copy it to `.env` and fill it in.
 
@@ -46,7 +47,7 @@ grouped by where the refusal lives:
 |---|---|
 | `DATABASE_URL` | the container's start command, before migrations; on the host, `src/prisma/prisma.service.ts` |
 | `JWT_SECRET` (32 characters or more), `STELLAR_RPC_URL`, `STELLAR_NETWORK_PASSPHRASE`, `PLATFORM_WALLET` (a G-address), `ALERT_WEBHOOK_URL` when it is set and is not an https URL | `src/config/app-config.service.ts` |
-| `STELLAR_RPC_URL` (https, with a host and no userinfo), `ANCHOR_BASE_URL` (a plain https origin), `USDC_ASSET_CODE`, `USDC_ASSET_ISSUER`, `DIDIT_DAILY_SESSION_BUDGET` when it is set and is not a number of zero or more (unset, it is 200), `DIDIT_WEBHOOK_SECRET` when a verification provider is configured, `DIDIT_ENVIRONMENT` other than `live` on a public network (unset, it is `live`), `DIDIT_API_KEY` or `DIDIT_WORKFLOW_ID` absent on a public network, `PRICE_DEVIATION_MAX_BPS` unless it is strictly below the stored `Config.spreadBps` and, added to the stored `Config.platformFeeBps`, still strictly below that spread | `src/config/config-boot.service.ts` |
+| `STELLAR_RPC_URL` (https, with a host and no userinfo), `ANCHOR_BASE_URL` (a plain https origin), `USDC_ASSET_CODE`, `USDC_ASSET_ISSUER`, `DIDIT_DAILY_SESSION_BUDGET` when it is set and is not a number of zero or more (unset, it is 200), `DIDIT_WEBHOOK_SECRET` when a verification provider is configured, `DIDIT_ENVIRONMENT` anything other than exactly `live` or `sandbox` when `DIDIT_API_KEY` and `DIDIT_WORKFLOW_ID` are set, and other than `live` on a public network, `DIDIT_API_KEY` or `DIDIT_WORKFLOW_ID` empty or only spaces when `NODE_ENV` is `production` or the network is public, `PRICE_DEVIATION_MAX_BPS` unless it is strictly below the stored `Config.spreadBps` and, added to the stored `Config.platformFeeBps`, still strictly below that spread | `src/config/config-boot.service.ts` |
 | `JWT_ISSUER` unless it is an absolute http(s) URI with no credentials (unset, it is `https://lolipay.app`; set but empty, it is refused) | `src/auth/jwt-options.ts`, reached from the constructor in `src/auth/jwt.strategy.ts` |
 | `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | `src/config/app-config.service.ts`, reached from the constructor in `src/storage/object-storage.service.ts` |
 | `SEP10_SIGNING_KEY` when it is set and is not a Stellar secret seed, `ANCHOR_HOME_DOMAIN` and `SEP10_WEB_AUTH_DOMAIN` when set and not a bare host short enough that `<host> auth` fits in 64 characters | `src/sep10/sep10.service.ts` |
@@ -90,7 +91,10 @@ table above refuses to start without — `JWT_SECRET`, `PLATFORM_WALLET` and
 `ANCHOR_BASE_URL` — and the two contract ids. In `DATABASE_URL`, replace the
 template's placeholder password `CHANGE_ME` with `lolipay`, the development
 password `docker-compose.yml` sets for its Postgres, or the database refuses the
-login.
+login. The template sets `NODE_ENV=production`, which makes the service refuse to start without `DIDIT_API_KEY` and `DIDIT_WORKFLOW_ID`; `docker-compose.yml` overrides it with `development`, so the local stub runs.
+
+`docker compose up` refuses to load the project until `.env` exists, so run the
+copy above first.
 
 ```bash
 docker compose up -d
@@ -126,6 +130,7 @@ which refuses to load the project without it.
 docker compose up -d postgres minio
 npm ci
 npx prisma generate
+export NODE_ENV=development
 export DATABASE_URL="postgresql://lolipay:lolipay@127.0.0.1:5432/lolipay?schema=public"
 npx prisma migrate deploy
 export MINIO_ENDPOINT=<host the service can reach> MINIO_PORT=9000 MINIO_USE_SSL=false MINIO_ACCESS_KEY=lolipay MINIO_SECRET_KEY=lolipaydev MINIO_BUCKET=lolipay-uploads

@@ -38,6 +38,8 @@ export class AppConfigService {
   }
   get challengeTtl() { return Number(this.c.get('AUTH_CHALLENGE_TTL_SECONDS') ?? 120); }
   get adminAddresses() { return (this.c.get<string>('ADMIN_ADDRESSES') ?? '').split(',').map(s => s.trim()).filter(Boolean); }
+  get resolverAddress(): string | undefined { return (this.c.get<string>('RESOLVER_ADDRESS') ?? '').trim() || undefined; }
+  get contractAdminAddress(): string | undefined { return (this.c.get<string>('CONTRACT_ADMIN_ADDRESS') ?? '').trim() || undefined; }
   get rpcUrl() { return this.req('STELLAR_RPC_URL'); }
   get networkPassphrase() { return this.req('STELLAR_NETWORK_PASSPHRASE'); }
   get diditWebhookSecret(): string { return this.c.get<string>('DIDIT_WEBHOOK_SECRET') ?? ''; }
@@ -65,7 +67,7 @@ export class AppConfigService {
   get priceDeviationMaxBps() { return Number(this.c.get('PRICE_DEVIATION_MAX_BPS') ?? 100); }
   get platformWallet(): string {
     const w = this.req('PLATFORM_WALLET');
-    if (!/^G[A-Z2-7]{55}$/.test(w)) throw new Error(`PLATFORM_WALLET is not a valid Stellar public key: "${w}"`);
+    if (!/^G[A-Z2-7]{55}$/.test(w)) throw new Error('PLATFORM_WALLET is not a valid Stellar public key');
     return w;
   }
 
@@ -94,7 +96,7 @@ export class AppConfigService {
 
   get stellarReadKey(): string | undefined {
     const v = this.c.get<string>('STELLAR_READ_KEY') || undefined;
-    if (v && !/^G[A-Z2-7]{55}$/.test(v)) throw new Error(`STELLAR_READ_KEY must be a Stellar G-address (public key): "${v}"`);
+    if (v && !/^G[A-Z2-7]{55}$/.test(v)) throw new Error('STELLAR_READ_KEY must be a Stellar G-address (public key)');
     return v;
   }
 
