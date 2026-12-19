@@ -1,10 +1,5 @@
-import { HEARTBEAT_STALE_MS, providerIdentity } from '../matching/matching.service';
-import { MonitoringService, MONITORING_ALERT_SCOPE } from './monitoring.service';
+import { MonitoringService } from './monitoring.service';
 import { DiditRefusalsService } from './didit-refusals.service';
-import { byUrgencyFirst } from './alerts.service';
-import { ALERT_SAMPLE_LIMIT } from './monitoring.conditions';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 
 function rows(prefix: string, n: number) {
   return Array.from({ length: n }, (_, i) => ({

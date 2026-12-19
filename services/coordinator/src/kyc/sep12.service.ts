@@ -124,7 +124,7 @@ export class Sep12Service {
       const tagged = customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag);
       if (!followed && !(refusing && tagged)) {
         this.log.warn(
-          `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: this anchor cannot show it opened that session`,
+          `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: the row does not follow that session and the delivery is not a signed refusal`,
         );
         if (!tagged) {
           this.refusals.droppedOutOfSession(

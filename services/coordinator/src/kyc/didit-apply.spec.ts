@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Sep12Service } from './sep12.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { customerTag } from './didit-signature';
@@ -416,6 +417,16 @@ describe('only a delivery this anchor can show it opened is applied', () => {
     await s.applyDelivery(make({ providerRef: 'sess-stranger' }), AT);
     expect(store.row.status).toBe('REJECTED');
     expect(refusals.state().outOfSession).toBe(0);
+  });
+
+  it('says in the log that the row does not follow the session, which is true for a correctly signed approval too', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { s } = svc(following());
+    await s.applyDelivery(accepted({ providerRef: 'sess-other' }), AT);
+    const lines = warn.mock.calls.map((c) => String(c[0]));
+    warn.mockRestore();
+    expect(lines.some((l) => l.includes('the row does not follow that session'))).toBe(true);
+    expect(lines.some((l) => l.includes('cannot show it opened'))).toBe(false);
   });
 
   it('only logs a signed non-refusal from another session, and counts an unsigned one', async () => {
