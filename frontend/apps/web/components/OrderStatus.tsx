@@ -138,8 +138,8 @@ export function OrderStatus({ id, submitFn }: Props) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const [sheetOpen, setSheetOpen] = React.useState(false)
-  const [openedIn, setOpenedIn] = React.useState<DisputePhase | null>(null)
-  const [formEpoch, setFormEpoch] = React.useState(0)
+  const [disputeOpen, setDisputeOpen] = React.useState(false)
+  const [seenPhase, setSeenPhase] = React.useState<string | null>(null)
 
   const lockTx = useSignOrderTx(getCreateTradeTx, submitFn)
   const releaseTx = useSignOrderTx(getConfirmReleaseTx, submitFn)
@@ -211,9 +211,10 @@ export function OrderStatus({ id, submitFn }: Props) {
   const fiatAmount = parseInt(order.fiat_amount, 10)
   const effectiveRate = effectiveIdrPerUsdc(fiatAmount, order.usdc_amount)
 
-  if (openedIn !== null && openedIn !== disputePhase(order.status)) {
-    setOpenedIn(null)
-    setFormEpoch(formEpoch + 1)
+  const formKey = `${disputePhase(order.status)}:${order.dispute_at ?? ''}`
+  if (seenPhase !== formKey) {
+    setSeenPhase(formKey)
+    setDisputeOpen(false)
   }
 
   const lpPaysFiat = order.flow !== 'TOP_UP'
@@ -465,7 +466,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setOpenedIn(disputePhase(order.status))}
+              onClick={() => setDisputeOpen(true)}
             >
               Open dispute
             </button>
@@ -566,7 +567,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setOpenedIn(disputePhase(order.status))}
+              onClick={() => setDisputeOpen(true)}
             >
               Didn&apos;t receive it? Open dispute
             </button>
@@ -610,7 +611,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setOpenedIn(disputePhase(order.status))}
+                  onClick={() => setDisputeOpen(true)}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -658,7 +659,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setOpenedIn(disputePhase(order.status))}
+                  onClick={() => setDisputeOpen(true)}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -707,11 +708,11 @@ export function OrderStatus({ id, submitFn }: Props) {
       <DisputeForm
         orderId={order.id}
         flow={order.flow}
-        key={formEpoch}
-        open={openedIn !== null}
-        onClose={() => setOpenedIn(null)}
+        key={formKey}
+        open={disputeOpen}
+        onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
-          setOpenedIn(null)
+          setDisputeOpen(false)
           invalidate()
         }}
         onUnconfirmed={invalidate}

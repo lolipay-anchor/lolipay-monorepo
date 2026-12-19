@@ -92,6 +92,7 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
 
   describe('the dispute form follows the phase of the order', () => {
     let status = 'FIAT_PAID'
+    let disputeAt: string | null = null
     const settled = { post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString() }
     const move = async (to: string) => {
       status = to
@@ -118,8 +119,9 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
 
     beforeEach(() => {
       status = 'FIAT_PAID'
+      disputeAt = null
       queryClient.clear()
-      mockGetOrder.mockImplementation(async () => ({ ...ORDER, status, ...(status === 'RELEASED' ? settled : {}) }))
+      mockGetOrder.mockImplementation(async () => ({ ...ORDER, status, ...(status === 'RELEASED' ? settled : {}), dispute_at: disputeAt }))
       mockPostDispute.mockResolvedValue({ order: ORDER, dispute_tx: { xdr: 'X', networkPassphrase: 'np' } })
     })
 
@@ -131,6 +133,29 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
       await move('RELEASED')
       expect(screen.queryByTestId('dispute-note')).toBeNull()
+      await reopenEmpty()
+    })
+
+    it('closed by hand while not confirmed, then DISPUTED, then settled: opens empty', async () => {
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      fireEvent.click(screen.getByText('Cancel'))
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      await move('DISPUTED')
+      await move('RELEASED')
+      await reopenEmpty()
+    })
+
+    it('settled, not confirmed, the page asleep, settled again after a verdict that was never seen: opens empty', async () => {
+      status = 'RELEASED'
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      fireEvent.click(screen.getByText('Cancel'))
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      disputeAt = new Date().toISOString()
+      await move('RELEASED')
       await reopenEmpty()
     })
 
