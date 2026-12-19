@@ -1,0 +1,28 @@
+// @vitest-environment node
+import { describe, it, expect, vi } from 'vitest'
+vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
+vi.mock('next/link', () => ({ default: () => null }))
+vi.mock('next/navigation', () => ({ usePathname: vi.fn(), useRouter: vi.fn(), useSearchParams: vi.fn() }))
+const { makeServer, RPC_TIMEOUT_MS } = await import('@/app/orders/page')
+
+describe('the real SDK honours the timeout set by makeServer', () => {
+  it('defaults to 15 seconds', () => {
+    expect(makeServer('https://rpc.invalid').httpClient.defaults.timeout).toBe(RPC_TIMEOUT_MS)
+    expect(RPC_TIMEOUT_MS).toBe(15000)
+  })
+
+  it('stops waiting for a server that never answers', async () => {
+    const real = globalThis.fetch
+    globalThis.fetch = ((_url: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('timeout')))
+      })) as unknown as typeof fetch
+    try {
+      const started = Date.now()
+      await expect(makeServer('https://rpc.invalid', 300).getHealth()).rejects.toBeDefined()
+      expect(Date.now() - started).toBeLessThan(3000)
+    } finally {
+      globalThis.fetch = real
+    }
+  })
+})

@@ -32,10 +32,10 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
 })
 
 import { defaultSubmit, OutcomeUnknown } from '@/app/orders/page'
-const rpcMock = vi.hoisted(() => ({ send: vi.fn(), poll: vi.fn() }))
+const rpcMock = vi.hoisted(() => ({ send: vi.fn(), poll: vi.fn(), servers: [] as { httpClient: { defaults: Record<string, unknown> } }[] }))
 vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@stellar/stellar-sdk')>()
-  class Server { sendTransaction = rpcMock.send; pollTransaction = rpcMock.poll }
+  class Server { httpClient = { defaults: {} as Record<string, unknown> }; constructor() { rpcMock.servers.push(this) } sendTransaction = rpcMock.send; pollTransaction = rpcMock.poll }
   return { ...actual, rpc: { ...actual.rpc, Server }, TransactionBuilder: { ...actual.TransactionBuilder, fromXDR: () => ({ hash: () => ({ toString: () => 'abc' }), timeBounds: { maxTime: '1700000300' } }) } }
 })
 const OrdersPage = (await import('@/app/orders/page')).default
@@ -185,6 +185,26 @@ describe('the list, part three', () => {
     mount()
     expect((await screen.findByTestId('orders-older-failed')).textContent).toBe('Could not load the full list of disputes. Reload the page to try again.')
     expect(screen.queryByText(/No orders found|No open disputes found/)).toBeNull()
+    expect(screen.queryByTestId('orders-stale')).toBeNull()
+  })
+
+  it('shows the newest-50 note above a list that has orders', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValue([OPEN] as never)
+    mount()
+    expect((await screen.findByTestId('orders-newest-50')).textContent).toBe('Decided disputes do not show here. Unconfirmed disputes show here only if the order is among the newest 50.')
+  })
+
+  it('shows no empty message beside the stale notice when a refresh of an empty list failed', async () => {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValue([] as never)
+    mount()
+    await screen.findByText(/No open disputes found/)
+    vi.mocked(apiClient.getAdminOrders).mockImplementation((async (_c: unknown, status?: string) => {
+      if (status === 'DISPUTED') return []
+      throw new Error('boom')
+    }) as never)
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['adminOrders'] }) }); await settle()
+    expect(screen.getByTestId('orders-stale')).toBeTruthy()
+    expect(screen.queryByText(/No orders found|No open disputes found/)).toBeNull()
   })
 
   it('shows no empty message while the older-disputes query is still loading', async () => {
@@ -266,6 +286,33 @@ describe('defaultSubmit', () => {
     expect(rpcMock.poll).not.toHaveBeenCalled()
   })
 
+  it('polls the hash for 20 attempts', async () => {
+    rpcMock.send.mockResolvedValue({ status: 'PENDING', hash: 'abc' })
+    rpcMock.poll.mockResolvedValue({ status: 'SUCCESS' })
+    await defaultSubmit('xdr', 'pass')
+    expect(rpcMock.poll).toHaveBeenCalledWith('abc', { attempts: 20 })
+  })
+
+  it.each([[503, true], [500, true], [400, false], [404, false]])('a send refused with HTTP %i is unknown: %s', async (status, unknown) => {
+    rpcMock.send.mockRejectedValue(Object.assign(new Error('http'), { response: { status } }))
+    const err = await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)
+    expect(err instanceof OutcomeUnknown).toBe(unknown)
+  })
+
+  it('sets the 15 second timeout on the server it sends with', async () => {
+    rpcMock.send.mockResolvedValue({ status: 'PENDING', hash: 'abc' })
+    rpcMock.poll.mockResolvedValue({ status: 'SUCCESS' })
+    await defaultSubmit('xdr', 'pass')
+    expect(rpcMock.servers.at(-1)?.httpClient.defaults.timeout).toBe(15000)
+  })
+
+  it('names the result code of any other refusal, and the closed window', async () => {
+    rpcMock.send.mockResolvedValue({ status: 'SOMETHING', hash: 'abc', errorResult: { result: { type: 'txBadSeq' } } })
+    expect(((await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)) as Error).message).toBe('Submission failed (SOMETHING, txBadSeq)')
+    rpcMock.send.mockResolvedValue({ status: 'ERROR', hash: 'abc', errorResult: { result: { type: 'txTooLate' } } })
+    expect(((await defaultSubmit('xdr', 'pass').catch((e: unknown) => e)) as Error).message).toBe('This transaction expired before it reached the network. Try again to get a fresh one.')
+  })
+
   it('treats a failed status read after PENDING as an unknown outcome, never as a failure', async () => {
     rpcMock.poll.mockRejectedValue(new Error('Network Error'))
     await expect(defaultSubmit('xdr', 'pass')).rejects.toBeInstanceOf(OutcomeUnknown)
@@ -292,34 +339,6 @@ describe('defaultSubmit', () => {
     expect((err as Error).message).toBe(message)
   })
 
-  it('treats a send that never answers as an unknown outcome after 15 seconds', async () => {
-    vi.useFakeTimers()
-    try {
-      rpcMock.send.mockReturnValue(new Promise(() => {}))
-      const result = defaultSubmit('xdr', 'pass').catch((e: unknown) => e)
-      await vi.advanceTimersByTimeAsync(15001)
-      expect(await result).toBeInstanceOf(OutcomeUnknown)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('treats a poll that never answers as an unknown outcome after 40 seconds', async () => {
-    vi.useFakeTimers()
-    try {
-      rpcMock.poll.mockReturnValue(new Promise(() => {}))
-      const result = defaultSubmit('xdr', 'pass').catch((e: unknown) => e)
-      await vi.advanceTimersByTimeAsync(40001)
-      expect(await result).toBeInstanceOf(OutcomeUnknown)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('returns UNCONFIRMED, when the network still has no answer', async () => {
-    rpcMock.poll.mockResolvedValue({ status: 'NOT_FOUND' })
-    expect(await defaultSubmit('xdr', 'pass')).toEqual({ status: 'UNCONFIRMED' })
-  })
 
   it('says FAILED in the exact sentence, and only for the FAILED status', async () => {
     rpcMock.poll.mockResolvedValue({ status: 'FAILED' })

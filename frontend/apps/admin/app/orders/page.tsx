@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { rpc, TransactionBuilder } from '@stellar/stellar-sdk'
 import { getAdminOrders, getResolveTx, getSlashTx, getSlashState, downloadOrderProof, downloadDisputeEvidence, getAdminOrderRisk, attestFiatPaid } from '@lolipay/api-client'
 import type { Order, OrderStatus } from '@lolipay/api-client'
-import { useWallet } from '@lolipay/wallet'
+import { useWallet, submissionFailure, SUBMISSION_WINDOW_CLOSED } from '@lolipay/wallet'
 import { Card, StatusPill, Button, SegmentProgress, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
 import { AppHeader } from '@/components/AppHeader'
 import { client } from '@/lib/client'
@@ -52,39 +52,31 @@ function unanswered(err: unknown) {
   return !response || response.status >= 500
 }
 
-const SEND_TIMEOUT_MS = 15000
-const POLL_TIMEOUT_MS = 40000
+export const RPC_TIMEOUT_MS = 15000
 
-function within<T>(work: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new OutcomeUnknown()), ms)
-    work.then(
-      (v) => {
-        clearTimeout(timer)
-        resolve(v)
-      },
-      (e: unknown) => {
-        clearTimeout(timer)
-        reject(e)
-      },
-    )
-  })
+export function makeServer(url: string, timeoutMs = RPC_TIMEOUT_MS, allowHttp = false) {
+  const server = new rpc.Server(url, { allowHttp })
+  server.httpClient.defaults.timeout = timeoutMs
+  return server
 }
 
 export async function defaultSubmit(signedXdr: string, networkPassphrase: string): Promise<SubmitOutcome> {
-  const server = new rpc.Server(process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org')
+  const server = makeServer(process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org')
   const tx = TransactionBuilder.fromXDR(signedXdr, networkPassphrase)
-  const res = await within(server.sendTransaction(tx), SEND_TIMEOUT_MS).catch((err: unknown) => {
+  const res = await server.sendTransaction(tx).catch((err: unknown) => {
     if (unanswered(err)) throw new OutcomeUnknown()
     throw err
   })
   if (res.status === 'DUPLICATE') throw new OutcomeUnknown()
   if (res.status === 'TRY_AGAIN_LATER') throw new Error(NETWORK_BUSY_NOTE)
-  if (res.status === 'ERROR') throw new Error(NETWORK_REJECTED_NOTE)
-  if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
+  if (res.status === 'ERROR') {
+    const failure = submissionFailure(res)
+    throw new Error(failure === SUBMISSION_WINDOW_CLOSED ? failure : NETWORK_REJECTED_NOTE)
+  }
+  if (res.status !== 'PENDING') throw new Error(submissionFailure(res))
   const hash = tx.hash().toString('hex')
   if (res.hash !== hash) throw new OutcomeUnknown()
-  const final = await within(server.pollTransaction(hash, { attempts: 20 }), POLL_TIMEOUT_MS).catch(() => null)
+  const final = await server.pollTransaction(hash, { attempts: 20 }).catch(() => null)
   if (!final) throw new OutcomeUnknown()
   if (final.status === 'NOT_FOUND') return { status: 'UNCONFIRMED' }
   if (final.status === 'SUCCESS') return { status: 'SUCCESS' }
@@ -904,11 +896,13 @@ export function SlashAction({
         signedXdr = await wallet.signTransaction(tx.xdr, networkPassphrase)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Slash failed')
+        setBusy(false)
         await load()
         return
       }
       try {
         const outcome = await submitFn(signedXdr, networkPassphrase)
+        setBusy(false)
         setAmount('')
         if (isConfirmed(outcome)) {
           setPhase('confirmed')
@@ -925,6 +919,7 @@ export function SlashAction({
         } else {
           setError(err instanceof Error ? err.message : 'Slash failed')
         }
+        setBusy(false)
         await load()
       }
     } finally {
@@ -971,9 +966,6 @@ export function SlashAction({
           data-testid="slash-amount"
           className="flex-1 rounded bg-lp-surface border border-lp-line px-2 py-1 text-xs text-lp-text"
         />
-        <span id={`${fieldId}-unit`} className="text-[11px] text-lp-muted" data-testid="slash-unit">
-          {UNIT_NOTE}
-        </span>
         <Button
           size="sm"
           variant="outline"
@@ -1000,6 +992,9 @@ export function SlashAction({
           {recoverLabel}
         </Button>
       </div>
+      <p id={`${fieldId}-unit`} className="text-[11px] text-lp-muted" data-testid="slash-unit">
+        {UNIT_NOTE}
+      </p>
       {busy && (
         <p className="text-xs text-lp-muted" role="status" data-testid="slash-busy">
           {BUSY_NOTE}
@@ -1140,7 +1135,7 @@ function OrdersList() {
         </p>
       )}
 
-      {(error || disputedError) && !isLoading && orders && (
+      {(error || (disputedError && disputedOrders)) && !isLoading && orders && (
         <p className="text-lp-danger text-xs text-center py-2" role="status" data-testid="orders-stale">
           {STALE_NOTE}
         </p>

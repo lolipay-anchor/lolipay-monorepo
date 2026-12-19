@@ -211,3 +211,57 @@ it('keeps the amount, resets nothing and reads nothing again while the submissio
   expect(amt()).toBe('')
   expect(vi.mocked(api.getSlashState).mock.calls.length).toBeGreaterThan(reads)
 })
+
+it.each([['1.5', ['1', '1.', '1.5']], ['2.00000000', ['2', '2.', '2.0', '2.00', '2.000', '2.0000', '2.00000', '2.000000', '2.0000000', '2.00000000']], ['1e7', ['1', '1e', '1e7']]])('typing %s key by key never turns it into a plain number', async (full, steps) => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  render(wrap(B))
+  await settle()
+  for (const v of steps) type(v)
+  expect(amt()).toBe(full)
+  expect(screen.getByTestId('slash-amount').getAttribute('aria-invalid')).toBe('true')
+  expect(submitBtn().disabled).toBe(true)
+})
+
+it('keeps the unit note on its own line, outside the row with the field and the button', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  render(wrap(B))
+  await settle()
+  expect(screen.getByTestId('slash-unit').parentElement).not.toBe(screen.getByTestId('slash-amount').parentElement)
+})
+
+it('shows the new figure after the server refuses because the figure moved', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('20000000'))
+  vi.mocked(api.getSlashTx).mockRejectedValue(new Error('The recovered figure on the chain differs from the one on this page, so nothing was sent this time.'))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(screen.getByRole('alert').textContent).toContain('The recovered figure on the chain differs')
+  expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00 USDC already recovered')
+})
+
+it('lets Recover be used again when the read after an outcome never answers', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockReturnValue(new Promise(() => {}))
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(screen.queryByTestId('slash-busy')).toBeNull()
+  expect(screen.getByTestId('slash-confirmed')).toBeTruthy()
+  expect(screen.getByTestId('slash-amount').hasAttribute('disabled')).toBe(false)
+})
+
+it.each(['typing', 'fill'])('the confirmed note goes away when the operator starts again by %s', async (how) => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  render(wrap(B))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(screen.getByTestId('slash-confirmed')).toBeTruthy()
+  if (how === 'typing') type('5')
+  else fireEvent.click(screen.getByTestId('slash-fill'))
+  expect(screen.queryByTestId('slash-confirmed')).toBeNull()
+})
