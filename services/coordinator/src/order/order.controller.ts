@@ -28,6 +28,9 @@ import { UploadProofDto } from './dto/upload-proof.dto';
 import { UploadedFileLike } from './upload.util';
 import { ObjectStorageService } from '../storage/object-storage.service';
 
+export const STALE_RECOVER_PAGE_SENTENCE =
+  'This page is out of date, so nothing was sent. Reload it, then check how much has already been recovered before you press Recover. If you see this again after reloading, the console is still being updated. Try again in a few minutes.';
+
 export const UPLOAD_OPTS = {
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 4, fieldSize: 4096, parts: 6, ...NO_BRACKETED_FIELD_NAMES },
 };
@@ -150,7 +153,7 @@ export class OrderController {
       throw new BadRequestException('amount must be a whole number of USDC base units');
     }
     if (!/^[0-9]+$/.test(expectedRecovered ?? '')) {
-      throw new BadRequestException('expected_recovered must be the recovered figure you were shown, as a whole number of USDC base units');
+      throw new BadRequestException(STALE_RECOVER_PAGE_SENTENCE);
     }
     return this.tx.buildSlashTx(id, req.user.address, BigInt(amount), req.user.role, BigInt(expectedRecovered));
   }

@@ -231,29 +231,69 @@ it('keeps the unit note on its own line, outside the row with the field and the 
 
 it('shows the new figure after the server refuses because the figure moved', async () => {
   vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('20000000'))
-  vi.mocked(api.getSlashTx).mockRejectedValue(new Error('The recovered figure on the chain differs from the one on this page, so nothing was sent this time.'))
+  vi.mocked(api.getSlashTx).mockRejectedValue(new Error('Nothing was sent this time, because the recovered figure on the chain was not the one this page showed. This is usually because an earlier recovery went through. If the amount field is empty now, the figure below is the new one. Check it before you type again. If your amount is still there, this page has not read the new figure yet. Reload it before you try again.'))
   render(wrap(B))
   await settle()
   type('10000000')
   fireEvent.click(submitBtn())
   await settle()
-  expect(screen.getByRole('alert').textContent).toContain('The recovered figure on the chain differs')
+  expect(screen.getByRole('alert').textContent).toContain('Nothing was sent this time, because the recovered figure on the chain was not the one this page showed')
   expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00 USDC already recovered')
-  expect(amt()).toBe('10000000')
+  expect(amt()).toBe('')
+  expect(submitBtn().disabled).toBe(true)
 })
 
-it('after a refusal the amount is bound to the new figure, so a later change to it empties the field', async () => {
-  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValueOnce(st('20000000')).mockResolvedValue(st('30000000'))
-  vi.mocked(api.getSlashTx).mockRejectedValue(new Error('moved'))
+const declineKit = () => ({ ...fakeKit, signTransaction: vi.fn(async () => { throw new Error('The user rejected this request.') }) })
+const wrapKit = (o: Order, kit: typeof fakeKit) => (
+  <TestProviders kit={kit as typeof fakeKit}>
+    <SlashAction order={o} onSlashed={vi.fn()} submitFn={vi.fn()} />
+  </TestProviders>
+)
+const DISPUTED_LATER = { ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' } as Order
+
+it('a declined popup with an unchanged figure keeps the amount, and the next press sends the same figure', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValue(st('20000000'))
+  render(wrapKit(B, declineKit()))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(amt()).toBe('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(vi.mocked(api.getSlashTx).mock.calls.map((c) => c[3])).toEqual(['20000000', '20000000'])
+})
+
+it('a declined popup while another recovery landed empties the amount', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('20000000'))
+  render(wrapKit(B, declineKit()))
+  await settle()
+  type('10000000')
+  fireEvent.click(submitBtn())
+  await settle()
+  expect(amt()).toBe('')
+  expect(screen.getByTestId('slash-state').textContent).toContain('2.00 of 5.00 USDC already recovered')
+})
+
+it('a refusal followed by a failed read, then a reload that finds a new figure, empties the amount', async () => {
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockRejectedValueOnce(new Error('x')).mockResolvedValue(st('20000000'))
+  vi.mocked(api.getSlashTx).mockRejectedValue(new Error('Stellar RPC unavailable, retry later'))
   const r = render(wrap(B))
   await settle()
   type('10000000')
   fireEvent.click(submitBtn())
   await settle()
   expect(amt()).toBe('10000000')
-  r.rerender(wrap({ ...B, status: 'DISPUTED', dispute_by: 'lp', dispute_at: '2026-12-19T10:00:00Z' }))
+  r.rerender(wrap(DISPUTED_LATER))
   await settle()
   expect(amt()).toBe('')
+})
+
+it('the amount field is disabled while no figure is shown', async () => {
+  vi.mocked(api.getSlashState).mockRejectedValue(new Error('rpc down'))
+  render(wrap(B))
+  await settle()
+  expect((screen.getByTestId('slash-amount') as HTMLInputElement).disabled).toBe(true)
 })
 
 it('sends the recovered figure the page showed, not a fresh read', async () => {

@@ -29,7 +29,7 @@ const st = (recovered = '0') => ({
   slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true,
 }) as unknown as SlashState
 const UNCONFIRMED_NOTE =
-  "Sent, but not confirmed yet. It can still go through for up to 5 minutes. After that, reload this page and check how much has been recovered. If the figure has gone up by this amount, the recovery went through, and typing the amount again pays the user a second time."
+  "2 USDC sent, but not confirmed yet. It can still go through for up to 5 minutes. Before it, 0.00 USDC had been recovered. Note that figure, because reloading removes this message. After 5 minutes, reload this page. If the recovered figure is higher, a recovery went through, and any amount you type is paid on top of it. If it is the same, this page has seen no new recovery."
 const T2 =
   'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
 const T3 =
@@ -95,11 +95,11 @@ it('SUCCESS is the only result that says confirmed', async () => {
 })
 
 it.each([
-  ['text 1, the server refusing a changed figure', 'The recovered figure on the chain differs from the one on this page, so nothing was sent this time.', 'build'],
+  ['text 1, the server refusing a changed figure', 'Nothing was sent this time, because the recovered figure on the chain was not the one this page showed. This is usually because an earlier recovery went through. If the amount field is empty now, the figure below is the new one. Check it before you type again. If your amount is still there, this page has not read the new figure yet. Reload it before you try again.', 'build'],
   ['text 2, TRY_AGAIN_LATER', T2, 'submit'],
   ['text 3, ERROR', T3, 'submit'],
 ])('a second press that ends in %s keeps the unconfirmed note on screen and prints the message', async (_n, message, where) => {
-  vi.mocked(api.getSlashState).mockResolvedValue(st())
+  vi.mocked(api.getSlashState).mockResolvedValueOnce(st()).mockResolvedValue(st('10000000'))
   const submit = vi.fn()
   submit.mockRejectedValueOnce(new OutcomeUnknown())
   if (where === 'submit') submit.mockRejectedValueOnce(new Error(message))

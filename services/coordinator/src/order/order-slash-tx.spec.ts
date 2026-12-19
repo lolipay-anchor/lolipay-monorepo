@@ -375,4 +375,8 @@ describe('OrderTxService — recovery already taken on chain', () => {
     const st = await svc.slashState({ tradeId: TRADE_ID, usdcAmount: BigInt('1000000000') });
     expect(st.remaining).toBe(0n);
   });
+
+  it('words the refusal for a moved figure as the copy paper has it', () => {
+    expect(RECOVERED_FIGURE_MOVED_SENTENCE).toBe('Nothing was sent this time, because the recovered figure on the chain was not the one this page showed. This is usually because an earlier recovery went through. If the amount field is empty now, the figure below is the new one. Check it before you type again. If your amount is still there, this page has not read the new figure yet. Reload it before you try again.');
+  });
 });

@@ -27,8 +27,8 @@ export class OutcomeUnknown extends Error {
 
 const TX_FAILED = 'The transaction failed on the network. It moved no USDC and changed nothing on this trade.'
 const BUSY_NOTE = 'Sign in your wallet, then wait here. Do not reload this page. This can take a minute.'
-const UNCONFIRMED_NOTE =
-  'Sent, but not confirmed yet. It can still go through for up to 5 minutes. After that, reload this page and check how much has been recovered. If the figure has gone up by this amount, the recovery went through, and typing the amount again pays the user a second time.'
+export const unconfirmedNote = (amount: string, before: string) =>
+  `${exactUSDC(BigInt(amount))} USDC sent, but not confirmed yet. It can still go through for up to 5 minutes. Before it, ${exactUSDC(BigInt(before), 2)} USDC had been recovered. Note that figure, because reloading removes this message. After 5 minutes, reload this page. If the recovered figure is higher, a recovery went through, and any amount you type is paid on top of it. If it is the same, this page has seen no new recovery.`
 const NETWORK_BUSY_NOTE =
   'The network did not take this transaction yet. This can happen while an earlier one from this wallet is still being processed. Wait 5 minutes, reload this page and check what has changed before you try again.'
 const NETWORK_REJECTED_NOTE =
@@ -39,7 +39,7 @@ const STALE_NOTE =
   'Could not refresh the list. This is the last list that loaded, so it may be out of date. Reload the page to try again.'
 const OLDER_FAILED_NOTE = 'Could not load the full list of disputes. Reload the page to try again.'
 const NEWEST_50_NOTE =
-  'Decided disputes do not show here. Unconfirmed disputes show here only if the order is among the newest 50.'
+  'Decided disputes do not show here. Look for them under RELEASED or REFUNDED, which each show only the newest 50 orders. Unconfirmed disputes show here only if the order is among the newest 50 of all orders.'
 const NO_OPEN_DISPUTES = `No open disputes found. ${NEWEST_50_NOTE}`
 const UNIT_NOTE =
   'Type 10000000 for 1 USDC (a 1 and seven zeros), with no decimal point. Check the amount in USDC on the Recover button before you press it.'
@@ -838,8 +838,8 @@ export function SlashAction({
   const [phase, setPhase] = React.useState<'idle' | 'confirmed' | 'unconfirmed'>('idle')
   const [busy, setBusy] = React.useState(false)
   const [sentAmount, setSentAmount] = React.useState('')
+  const [unconfirmedPair, setUnconfirmedPair] = React.useState<{ amount: string; before: string } | null>(null)
   const typedAgainst = React.useRef<string | null>(null)
-  const rebind = React.useRef(false)
   const [error, setError] = React.useState<string | null>(null)
   const [state, setState] = React.useState<{
     recovered: string
@@ -865,10 +865,7 @@ export function SlashAction({
         established: st.liability_established,
       }
       setState(next)
-      if (rebind.current) {
-        rebind.current = false
-        typedAgainst.current = next.recovered
-      } else if (typedAgainst.current !== null && typedAgainst.current !== next.recovered) {
+      if (typedAgainst.current !== null && typedAgainst.current !== next.recovered) {
         typedAgainst.current = null
         setAmount('')
       }
@@ -889,7 +886,6 @@ export function SlashAction({
     if (!state) return
     const sent = amount
     const shown = state.recovered
-    setSentAmount(sent)
     setBusy(true)
     if (phase === 'confirmed') setPhase('idle')
     setError(null)
@@ -903,7 +899,6 @@ export function SlashAction({
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Slash failed')
         setBusy(false)
-        rebind.current = true
         await load()
         return
       }
@@ -912,16 +907,19 @@ export function SlashAction({
         setBusy(false)
         setAmount('')
         if (isConfirmed(outcome)) {
+          setSentAmount(sent)
           setPhase('confirmed')
           await load()
           onSlashed()
         } else {
+          setUnconfirmedPair({ amount: sent, before: shown })
           setPhase('unconfirmed')
           await load()
         }
       } catch (err) {
         if (err instanceof OutcomeUnknown) {
           setAmount('')
+          setUnconfirmedPair({ amount: sent, before: shown })
           setPhase('unconfirmed')
         } else {
           setError(err instanceof Error ? err.message : 'Slash failed')
@@ -966,7 +964,7 @@ export function SlashAction({
             typedAgainst.current = state?.recovered ?? null
             setAmount(e.target.value)
           }}
-          disabled={busy}
+          disabled={busy || !state}
           aria-label="Amount to recover, in USDC base units"
           aria-invalid={overRemaining || invalid}
           aria-describedby={overRemaining && !invalid ? `${fieldId}-over` : `${fieldId}-unit`}
@@ -1014,7 +1012,7 @@ export function SlashAction({
       )}
       {phase === 'unconfirmed' && (
         <p className="text-xs font-semibold text-lp-amber" role="status" data-testid="slash-unconfirmed">
-          {UNCONFIRMED_NOTE}
+          {unconfirmedPair ? unconfirmedNote(unconfirmedPair.amount, unconfirmedPair.before) : null}
         </p>
       )}
       {overRemaining && state && (

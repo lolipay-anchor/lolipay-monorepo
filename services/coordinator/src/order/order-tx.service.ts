@@ -19,7 +19,7 @@ import { canDispute } from './dispute.util';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 
 export const RECOVERED_FIGURE_MOVED_SENTENCE =
-  'The recovered figure on the chain differs from the one on this page, so nothing was sent this time. Check the figure below again. Any amount you type now is paid on top of what was already recovered.';
+  'Nothing was sent this time, because the recovered figure on the chain was not the one this page showed. This is usually because an earlier recovery went through. If the amount field is empty now, the figure below is the new one. Check it before you type again. If your amount is still there, this page has not read the new figure yet. Reload it before you try again.';
 
 const CLOCK_SKEW_MARGIN_SECS = 900n;
 const ESCROW_INVALID_STATE_RE = /Error\(Contract,\s*#9\)/i;

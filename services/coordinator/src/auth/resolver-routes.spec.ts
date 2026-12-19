@@ -78,7 +78,8 @@ describe('through the real guard, with RESOLVER_ADDRESS set', () => {
 
   it('refuses a slash with no, negative or non-numeric expected_recovered, before any service runs', async () => {
     for (const q of ['', '&expected_recovered=', '&expected_recovered=-1', '&expected_recovered=abc', '&expected_recovered=1.5', '&expected_recovered=1e3']) {
-      await as(h.app, 'resolver').get(`/orders/${ID}/tx/slash?amount=1${q}`).expect(400);
+      const res = await as(h.app, 'resolver').get(`/orders/${ID}/tx/slash?amount=1${q}`).expect(400);
+      expect(res.body.message).toBe('This page is out of date, so nothing was sent. Reload it, then check how much has already been recovered before you press Recover. If you see this again after reloading, the console is still being updated. Try again in a few minutes.');
     }
     expect(h.tx.buildSlashTx).not.toHaveBeenCalled();
   });

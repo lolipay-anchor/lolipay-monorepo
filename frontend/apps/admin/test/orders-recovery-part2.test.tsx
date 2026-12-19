@@ -191,7 +191,7 @@ describe('the list, part three', () => {
   it('shows the newest-50 note above a list that has orders', async () => {
     vi.mocked(apiClient.getAdminOrders).mockResolvedValue([OPEN] as never)
     mount()
-    expect((await screen.findByTestId('orders-newest-50')).textContent).toBe('Decided disputes do not show here. Unconfirmed disputes show here only if the order is among the newest 50.')
+    expect((await screen.findByTestId('orders-newest-50')).textContent).toBe('Decided disputes do not show here. Look for them under RELEASED or REFUNDED, which each show only the newest 50 orders. Unconfirmed disputes show here only if the order is among the newest 50 of all orders.')
   })
 
   it('shows no empty message beside the stale notice when a refresh of an empty list failed', async () => {
@@ -218,7 +218,7 @@ describe('the list, part three', () => {
   it('uses the DISPUTED wording, with the newest-50 limit, when nothing is open', async () => {
     vi.mocked(apiClient.getAdminOrders).mockResolvedValue([] as never)
     mount()
-    expect((await screen.findByText(/No open disputes found/)).textContent).toBe('No open disputes found. Decided disputes do not show here. Unconfirmed disputes show here only if the order is among the newest 50.')
+    expect((await screen.findByText(/No open disputes found/)).textContent).toBe('No open disputes found. Decided disputes do not show here. Look for them under RELEASED or REFUNDED, which each show only the newest 50 orders. Unconfirmed disputes show here only if the order is among the newest 50 of all orders.')
   })
 
   it('says a failed refresh of either list in the stale notice, and keeps older disputes on screen', async () => {
