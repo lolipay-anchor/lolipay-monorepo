@@ -2,11 +2,14 @@ import { Throttle } from '@nestjs/throttler';
 import {
   BadRequestException,
   Body,
+  CallHandler,
   Controller,
   Delete,
+  ExecutionContext,
   ForbiddenException,
   Get,
   HttpCode,
+  NestInterceptor,
   NotFoundException,
   Param,
   Put,
@@ -18,6 +21,7 @@ import {
 } from '@nestjs/common';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '@nestjs/passport';
+import { catchError, throwError } from 'rxjs';
 import { AllowTokenClasses } from '../auth/token-class.interceptor';
 import { accountOf } from '../sep10/account-signers.service';
 import { NO_BRACKETED_FIELD_NAMES } from '../order/multipart-limits';
@@ -25,10 +29,23 @@ import { CustomerQueryDto } from './dto/customer-query.dto';
 import { CustomerPutDto } from './dto/customer-put.dto';
 import { Sep12Service } from './sep12.service';
 
+const MULTIPART_REFUSALS: Record<string, string> = {
+  'Too many files': 'This endpoint takes no files',
+  'Malformed content type': 'this multipart header cannot be read',
+};
+
+export class RefuseUnreadableMultipart implements NestInterceptor {
+  intercept(_ctx: ExecutionContext, next: CallHandler) {
+    return next.handle().pipe(
+      catchError((e: any) =>
+        throwError(() => (MULTIPART_REFUSALS[e?.message] ? new BadRequestException(MULTIPART_REFUSALS[e.message]) : e)),
+      ),
+    );
+  }
+}
+
 export const SEP12_PUT_MULTIPART = {
-  fileFilter: (_req: unknown, _file: unknown, cb: (error: Error | null, accept: boolean) => void) =>
-    cb(new BadRequestException('This endpoint takes no files'), false),
-  limits: { files: 1, fieldSize: 1024, fields: 20, parts: 24, ...NO_BRACKETED_FIELD_NAMES },
+  limits: { files: 0, fieldSize: 1024, fields: 20, parts: 24, ...NO_BRACKETED_FIELD_NAMES },
 };
 
 function speaksFor(subject: string): { account: string; memo?: string } {
@@ -80,7 +97,7 @@ export class Sep12Controller {
 
   @Throttle({ default: { ttl: 3_600_000, limit: 40 } })
   @Put()
-  @UseInterceptors(AnyFilesInterceptor(SEP12_PUT_MULTIPART))
+  @UseInterceptors(RefuseUnreadableMultipart, AnyFilesInterceptor(SEP12_PUT_MULTIPART))
   @HttpCode(202)
   @AllowTokenClasses('sep10')
   async put(@Req() req: any, @Body() dto: CustomerPutDto) {

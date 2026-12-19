@@ -139,6 +139,28 @@ describe('put with multipart', () => {
     expect(service.put).not.toHaveBeenCalled();
   });
 
+  const filePart = (disposition: string, type: string, content = 'bytes') =>
+    `--x\r\nContent-Disposition: form-data; ${disposition}\r\nContent-Type: ${type}\r\n\r\n${content}\r\n`;
+
+  it.each([
+    ['an octet-stream part without a filename', filePart('name="first_name"', 'application/octet-stream'), 'This endpoint takes no files'],
+    ['a file part with an empty filename', filePart('name="photo_id_front"; filename=""', 'image/png'), ['property photo_id_front should not exist']],
+    ['an octet-stream part holding a stranger id', filePart('name="id"', 'application/octet-stream', stranger), 'This endpoint takes no files'],
+    ['an octet-stream part with an unknown name', filePart('name="callback"', 'application/octet-stream'), 'This endpoint takes no files'],
+    ['a file part whose filename is a slash', filePart('name="photo_id_front"; filename="/"', 'image/png'), 'This endpoint takes no files'],
+  ])('put with multipart and %s answers 400 and writes nothing', async (_label, part, message) => {
+    const res = await raw('multipart/form-data; boundary=x', field('first_name', 'Ana') + part + '--x--\r\n');
+    expect(res.status).toBe(400);
+    expect(res.body.message).toEqual(message);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
+  it('put with multipart whose boundary has spaces around the equals sign answers 400, not 500', async () => {
+    const res = await raw('multipart/form-data; boundary = x', field('first_name', 'Ana') + '--x--\r\n');
+    expect(res.status).toBe(400);
+    expect(service.put).not.toHaveBeenCalled();
+  });
+
   it('put with multipart and no fields at all is read as an empty form', async () => {
     const res = await raw('multipart/form-data; boundary=x', '--x--\r\n');
     expect(res.status).toBe(202);
