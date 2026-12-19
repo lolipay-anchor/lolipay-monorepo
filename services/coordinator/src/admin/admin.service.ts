@@ -248,6 +248,7 @@ export class AdminService {
         : [];
       if (reachable.length > 0) {
         const ids = reachable.map((o) => o.id);
+        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ANY(${ids}::text[]) AND status::text = ANY(${PRE_CHAIN_STATUSES}::text[]) ORDER BY id FOR UPDATE`;
         const { count } = await tx.order.updateMany({
           where: { id: { in: ids }, status: { in: PRE_CHAIN_STATUSES as OrderStatus[] } },
           data: { status: 'CANCELLED' },

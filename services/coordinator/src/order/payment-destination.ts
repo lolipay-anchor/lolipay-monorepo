@@ -34,6 +34,10 @@ export function normalizePaymentMethodLabel(value: unknown): unknown {
 
 const STELLAR_SECRET_SEED_SHAPE_RE = /S[A-Z2-7]{55}/i;
 
+export function redactSecretSeeds(text: string): string {
+  return text.replace(new RegExp(STELLAR_SECRET_SEED_SHAPE_RE.source, 'gi'), '[redacted]');
+}
+
 export const PAYMENT_DESTINATION_SECRET_KEY_SENTENCE =
   'That looks like a Stellar secret key, and this field needs a bank account. ' +
   'If it is your secret key and not a public address, it is no longer safe to use — move your funds to a new wallet.';

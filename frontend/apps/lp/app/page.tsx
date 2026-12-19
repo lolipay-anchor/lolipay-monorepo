@@ -20,6 +20,7 @@ import { NotReceivingReason, OnlineLabel } from '@/components/NotReceivingReason
 import { AlertEmailCard } from '@/components/AlertEmailCard'
 import { client } from '@/lib/client'
 import { formatUSDC, formatUsdcNumber } from '@/lib/money'
+import { noteServerTime } from '@/lib/clock'
 
 const EARNINGS_REFETCH_INTERVAL_MS = 30_000
 
@@ -69,7 +70,7 @@ export default function DashboardPage() {
 
   const { data: assignments } = useQuery({
     queryKey: ['assignments'],
-    queryFn: () => getAssignments(client),
+    queryFn: () => getAssignments(client, noteServerTime),
     staleTime: 30_000,
   })
   const { now } = useBeatHealth()

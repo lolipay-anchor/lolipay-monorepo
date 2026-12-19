@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { StrKey } from '@stellar/stellar-sdk';
 
 const LOLIPAY_ORIGINS = [
   'https://app.lolipay.app',
@@ -52,14 +53,23 @@ export class AppConfigService {
     const n = Number(raw);
     return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 200;
   }
-  get stakingContractId() { return this.req('STAKING_CONTRACT_ID'); }
-  get escrowContractId() { return this.req('ESCROW_CONTRACT_ID'); }
+  get stakingContractId() { return this.contractId('STAKING_CONTRACT_ID'); }
+  get escrowContractId() { return this.contractId('ESCROW_CONTRACT_ID'); }
 
   get escrowContractIdsExtra(): string[] {
-    return (this.c.get<string>('ESCROW_CONTRACT_IDS_EXTRA') ?? '')
+    const ids = (this.c.get<string>('ESCROW_CONTRACT_IDS_EXTRA') ?? '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    if (!ids.every((id) => StrKey.isValidContract(id))) {
+      throw new Error('ESCROW_CONTRACT_IDS_EXTRA must be a comma-separated list of Stellar contract ids');
+    }
+    return ids;
+  }
+  private contractId(name: string): string {
+    const v = this.req(name);
+    if (!StrKey.isValidContract(v)) throw new Error(`${name} is not a valid Stellar contract id`);
+    return v;
   }
   get priceStaleSecs() { return Number(this.c.get('PRICE_STALE_SECONDS') ?? 120); }
   get resendApiKey() { return this.c.get('RESEND_API_KEY') ?? ''; }
