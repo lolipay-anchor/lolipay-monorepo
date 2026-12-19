@@ -72,7 +72,7 @@ describe('isTooManyAttempts', () => {
   })
 })
 
-describe('every 429 reads the same sentence, whatever the framework wrote', () => {
+describe('a 429 reads the connection sentence unless our server wrote its own', () => {
   afterEach(() => { vi.restoreAllMocks() })
   const SENTENCE =
     'Too many attempts. Wait a minute, then try again.'
@@ -84,6 +84,13 @@ describe('every 429 reads the same sentence, whatever the framework wrote', () =
     const { client, fetchMock } = makeClient()
     fetchMock.mockResolvedValueOnce({ ok: false, status: 429, json: async () => body })
     await expect(getCustomer(client)).rejects.toMatchObject({ status: 429, message: SENTENCE })
+  })
+
+  it('keeps a sentence our server wrote on a 429', async () => {
+    const own = 'Five identity checks were started for this wallet account in the last 24 hours, which is the limit. Wait 24 hours, then try again.'
+    const { client, fetchMock } = makeClient()
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 429, json: async () => ({ message: own }) })
+    await expect(getCustomer(client)).rejects.toMatchObject({ status: 429, message: own })
   })
 
   it('leaves other statuses with their own words', async () => {

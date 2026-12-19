@@ -88,8 +88,14 @@ describe('explainIdentityRefusal', () => {
     expect(explainIdentityRefusal(new ApiError(403, 'this identity was refused'))).toBe('this identity was refused')
     expect(explainIdentityRefusal(new ApiError(503, 'identity checks are paused'))).toBe('identity checks are paused')
   })
-  it('says the limit sentence on a 429 whatever the body says', () => {
+  it('says the connection sentence on the throttler 429, a blank one and a raw request line', () => {
     expect(explainIdentityRefusal(new ApiError(429, 'ThrottlerException: Too Many Requests'))).toBe(TOO_MANY_ATTEMPTS)
+    expect(explainIdentityRefusal(new ApiError(429, '   '))).toBe(TOO_MANY_ATTEMPTS)
+    expect(explainIdentityRefusal(new ApiError(429, 'PUT /customer → 429'))).toBe(TOO_MANY_ATTEMPTS)
+  })
+  it('keeps the sentence our server wrote on a 429', () => {
+    const own = 'Five identity checks were started for this wallet account in the last 24 hours, which is the limit. Wait 24 hours, then try again.'
+    expect(explainIdentityRefusal(new ApiError(429, own))).toBe(own)
   })
   it.each([
     [401, 'Unauthorized'],

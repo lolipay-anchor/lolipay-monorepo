@@ -4,6 +4,8 @@ export const SESSION_EXPIRED = 'Your session expired. Reconnect your wallet to c
 export const TOO_MANY_ATTEMPTS =
   'Too many attempts. Wait a minute, then try again.'
 
+export const THROTTLER_MESSAGE = 'ThrottlerException: Too Many Requests'
+
 export class ApiError extends Error { constructor(public status: number, msg: string){ super(msg) } }
 export class ApiClient {
   constructor(private o: { baseUrl: string; getToken: () => string | null; setToken: (t: string) => void }) {}
@@ -54,7 +56,7 @@ export class ApiClient {
       }
       throw new ApiError(401, SESSION_EXPIRED)
     }
-    if (res.status === 429) detail = TOO_MANY_ATTEMPTS
+    if (res.status === 429 && (detail.trim() === '' || detail === THROTTLER_MESSAGE)) detail = TOO_MANY_ATTEMPTS
     throw new ApiError(res.status, detail || `${method} ${path} → ${res.status}`)
   }
 }
