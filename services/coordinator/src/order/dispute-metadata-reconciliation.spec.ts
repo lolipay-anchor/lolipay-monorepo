@@ -20,6 +20,8 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       const cond = where[key];
       if (key === 'OR') {
         if (!(cond as any[]).some((c) => whereMatches(c, current))) return false;
+      } else if (cond && typeof cond === 'object' && 'lt' in cond) {
+        if (!(BigInt(current[key] ?? 0) < cond.lt)) return false;
       } else if (cond && typeof cond === 'object' && 'in' in cond) {
         if (!(cond.in as any[]).includes(current[key])) return false;
       } else if (current[key] !== cond) {
@@ -131,6 +133,10 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       topic: [disputedTopic, tradeIdTopic],
       value: eventValue,
       contractId: 'CTEST',
+      ledgerClosedAt: '2026-01-01T00:00:00.000Z',
+      ledger: 100,
+      transactionIndex: 0,
+      operationIndex: 0,
     });
     expect(advanced).toBe(1);
     expect(getCurrent().status).toBe('DISPUTED');

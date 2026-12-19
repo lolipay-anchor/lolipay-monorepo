@@ -42,6 +42,7 @@ import { ConfigCache } from '../config/config-cache';
 import {
   OrderStatusService,
   isAhead,
+  disputeTimeFrom,
   REFRESH_FROM_CHAIN_STATUSES,
 } from './order-status.service';
 import { OrderTxService } from './order-tx.service';
@@ -440,13 +441,16 @@ export class OrderService {
           where: { id, status: order.status },
           data: {
             status: onChain.status as any,
-            ...(onChain.status === 'DISPUTED' && !order.disputeAt ? { disputeAt: new Date() } : {}),
+            ...disputeTimeFrom(onChain),
             ...settlementFieldsFrom(onChain),
           },
         });
+        if (written.count === 0) {
+          throw new ConflictException('cannot cancel order at this stage');
+        }
         const updated = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
         if (updated) currentStatus = updated.status;
-        if (written.count > 0 && updated) {
+        if (updated) {
           try {
             await this.notifications.notifyOrderStatus(order as any, onChain.status);
           } catch (err) {

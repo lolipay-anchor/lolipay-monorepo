@@ -7,6 +7,7 @@ import { NotificationService } from '../notification/notification.service';
 import { TradeOnChain } from '../stellar/stellar-read.types';
 import { verifyTradeMatchesOrder } from './trade-binding';
 import { contractIdFor } from './order.params';
+import { RESOLVER_WINDOW_SECS } from '../config/contract-limits';
 import { notYetBoundOnChain } from './trade-binding';
 import { providerStoodDown } from '../lp/lp-standing';
 
@@ -41,6 +42,9 @@ export function isAhead(newStatus: string, currentStatus: string): boolean {
 }
 
 export function settlementFieldsFrom(onChain: TradeOnChain): Record<string, unknown> {
+  if (onChain.status === 'DISPUTED') {
+    return onChain.settledAt > 0 ? { settledAt: new Date(onChain.settledAt * 1000) } : {};
+  }
   if (onChain.status !== 'RELEASED' && onChain.status !== 'REFUNDED') return {};
   return {
     settledStatus: onChain.status,
@@ -51,6 +55,12 @@ export function settlementFieldsFrom(onChain: TradeOnChain): Record<string, unkn
       ? { liabilityEstablished: onChain.liabilityEstablished }
       : {}),
   };
+}
+
+export function disputeTimeFrom(onChain: TradeOnChain): { disputeAt?: Date } {
+  if (onChain.status !== 'DISPUTED' || !onChain.resolverDeadline) return {};
+  const raisedAt = Number(onChain.resolverDeadline) - RESOLVER_WINDOW_SECS;
+  return raisedAt > 0 ? { disputeAt: new Date(raisedAt * 1000) } : {};
 }
 
 @Injectable()
@@ -117,9 +127,7 @@ export class OrderStatusService {
         where: { id, status: order.status },
         data: {
           status: onChain.status as any,
-          ...(onChain.status === 'DISPUTED' && !order.disputeAt
-            ? { disputeAt: new Date() }
-            : {}),
+          ...disputeTimeFrom(onChain),
           ...settlementFieldsFrom(onChain),
         },
       });
