@@ -1688,6 +1688,10 @@ mod the_holder_files_first {
     }
 
     fn verdict_against_the_provider(flow: Flow, after_settlement: u64, slash_result: Result<(), Error>) {
+        verdict_then_slash(flow, after_settlement, after_settlement, slash_result);
+    }
+
+    fn verdict_then_slash(flow: Flow, verdict_at: u64, slash_at: u64, slash_result: Result<(), Error>) {
         let (s, id, settled_as) = settled_in_the_providers_favour(flow);
         let settled_at = s.escrow.get_trade(&id).settled_at;
 
@@ -1697,7 +1701,7 @@ mod the_holder_files_first {
         sign(&s, &s.user, &s.escrow.address, "raise_dispute", (&id, &s.user).into_val(&s.env));
         assert_eq!(s.escrow.try_raise_dispute(&id, &s.user), Err(Ok(EscrowError::InvalidState)));
 
-        s.env.ledger().with_mut(|l| l.timestamp = settled_at + after_settlement);
+        s.env.ledger().with_mut(|l| l.timestamp = settled_at + verdict_at);
         let against = if settled_as == Status::Released { ResolveOutcome::Refund } else { ResolveOutcome::Release };
         sign(&s, &s.resolver, &s.escrow.address, "resolve", (&id, against, &s.resolver).into_val(&s.env));
         s.escrow.resolve(&id, &against, &s.resolver);
@@ -1713,6 +1717,7 @@ mod the_holder_files_first {
         let provider_before = s.usdc.balance(&s.lp);
         assert_eq!(s.usdc.balance(&s.staking.address), STAKE);
 
+        s.env.ledger().with_mut(|l| l.timestamp = settled_at + slash_at);
         sign(&s, &s.resolver, &s.staking.address, "slash", (&s.lp, &id, TRADE, &s.resolver).into_val(&s.env));
         let slashed = s.staking.try_slash(&s.lp, &id, &TRADE, &s.resolver);
         assert_eq!(slashed.map(|ok| ok.unwrap()).map_err(|err| err.unwrap()), slash_result);
@@ -1757,5 +1762,20 @@ mod the_holder_files_first {
     #[test]
     fn a_released_withdrawal_pays_nothing_when_the_verdict_comes_later_than_96_hours() {
         verdict_against_the_provider(Flow::Withdraw, LAST_SLASHABLE + 1, Err(Error::SlashWindowPassed));
+    }
+
+    fn the_remedy_ends_a_day_after_an_early_verdict(flow: Flow) {
+        verdict_then_slash(flow, HOUR, 25 * HOUR, Ok(()));
+        verdict_then_slash(flow, HOUR, 25 * HOUR + 1, Err(Error::SlashWindowPassed));
+    }
+
+    #[test]
+    fn a_refunded_deposit_pays_the_user_for_one_day_after_an_early_verdict() {
+        the_remedy_ends_a_day_after_an_early_verdict(Flow::TopUp);
+    }
+
+    #[test]
+    fn a_released_withdrawal_pays_the_user_for_one_day_after_an_early_verdict() {
+        the_remedy_ends_a_day_after_an_early_verdict(Flow::Withdraw);
     }
 }

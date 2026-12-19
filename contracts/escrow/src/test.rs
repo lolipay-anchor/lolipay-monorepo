@@ -4263,6 +4263,7 @@ mod settle_and_dispute_in_one_call {
         let s = Scene::funded(flow);
         let asset = s.usdc.name();
 
+        s.env.mock_auths(&[]);
         let unsigned = s.wrapper.try_refund_and_raise(&s.escrow.address, &s.id, &s.provider);
         assert!(unsigned.is_err());
         assert_eq!(s.trade().status, Status::Funded);
