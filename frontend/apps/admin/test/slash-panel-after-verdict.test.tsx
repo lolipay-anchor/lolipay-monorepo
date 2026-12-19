@@ -61,29 +61,6 @@ const DISPUTED = {
   dispute_at: DISPUTE_AT,
 }
 
-const PRE_HELP =
-  "The USDC is still in the escrow. Release if the rupiah arrived in full. Refund if it did not. When you sign, the escrow pays the side named on the button, and this cannot be undone. A release takes the trade fees off first, and a refund pays the full amount. Nothing comes out of the provider's stake."
-const QUESTION_TOP_UP =
-  'Decide for the user if their rupiah reached the provider in full. Decide for the provider if it did not.'
-const QUESTION_WITHDRAW =
-  "Decide for the user if the provider's rupiah did not reach them in full. Decide for the provider if it did."
-const PROVIDER_HOLDS =
-  "The provider has the USDC, and signing moves none. If you decide for the user, the recovery panel below lets you pay them from the provider's stake, for a limited time. Deciding for the provider usually ends that chance, but does not cancel an earlier decision for the user."
-const USER_HOLDS =
-  'The user has the USDC, and signing moves none. There is nothing to recover here. Your decision is recorded and can count against the side that loses.'
-
-async function show(order: object) {
-  vi.mocked(apiClient.getAdminOrders).mockResolvedValueOnce([order as never])
-  render(
-    <TestProviders kit={fakeKit}>
-      <OrdersPage />
-    </TestProviders>,
-  )
-  await screen.findByTestId('resolve-release')
-}
-
-const helpText = () => screen.queryByTestId('resolve-help')?.textContent ?? null
-
 describe('the recovery panel follows the verdict and the chain, not the clock', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -168,6 +145,23 @@ describe('the recovery panel follows the verdict and the chain, not the clock', 
     expect(screen.queryByTestId('slash-submit')).toBeNull()
     expect(apiClient.getSlashState).not.toHaveBeenCalled()
   })
+  it('clears the unreadable warning after a later good read', async () => {
+    vi.mocked(apiClient.getSlashState).mockRejectedValueOnce(new Error('x')).mockResolvedValue(st(true))
+    await list(DISP); await settle()
+    expect(screen.queryByTestId('slash-unreadable')).toBeTruthy()
+    await refresh(DONE)
+    expect(screen.queryByTestId('slash-unreadable')).toBeNull()
+  })
+  it('does not show the no-liability sentence beside an enabled Recover once the verdict is known', async () => {
+    vi.mocked(apiClient.getSlashState).mockResolvedValue(st(false))
+    await list(DONE); await settle()
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText(/No liability established yet/)).toBeNull()
+    expect(screen.queryByTestId('slash-unreadable')).toBeNull()
+    const w = screen.getByTestId('slash-window')
+    expect(w.textContent).toBe('This dispute was decided against the provider, but the chain answer on this page is from before that decision. Reload this page to see how much time is left. Until then, Recover may be refused.')
+    expect(w.getAttribute('role')).toBeNull()
+  })
   it('shows no warning when the chain read succeeds and says the provider is liable', async () => {
     vi.mocked(apiClient.getSlashState).mockResolvedValue(st(true))
     await list(DONE); await settle()
@@ -207,4 +201,40 @@ describe('the recovery panel follows the verdict and the chain, not the clock', 
     expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(false)
     expect(screen.getByTestId('slash-unreadable')).toBeTruthy()
   })
+
+  const DISP = { ...DONE, status: 'DISPUTED', dispute_by: 'user', resolution: null }
+  async function refresh(order: object) {
+    vi.mocked(apiClient.getAdminOrders).mockResolvedValue([order] as never)
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['adminOrders'] }) }); await settle()
+  }
+  it('a read from before the verdict answering late does not hide the panel or disable Recover', async () => {
+    let late: (v: never) => void = () => {}
+    vi.mocked(apiClient.getSlashState).mockReturnValueOnce(new Promise((r) => { late = r }) as never).mockResolvedValue(st(true))
+    await list(DISP); await settle(); await refresh(DONE)
+    await act(async () => { late(st(false)) }); await settle()
+    expect((screen.queryByTestId('slash-submit') as HTMLButtonElement | null)?.disabled).toBe(false)
+    expect(screen.queryByText(/No liability established yet/)).toBeNull()
+  })
+  it('without settled_status the panel is hidden while judged and shown after the verdict', async () => {
+    vi.mocked(apiClient.getSlashState).mockResolvedValue(st(true))
+    await list({ ...DISP, settled_status: null }); await settle()
+    expect(screen.queryByTestId('slash-submit')).toBeNull()
+    await refresh({ ...DONE, settled_status: null })
+    expect((screen.queryByTestId('slash-submit') as HTMLButtonElement | null)?.disabled).toBe(false)
+  })
+  it.each([['TOP_UP','RELEASED','released'],['TOP_UP','REFUNDED','refunded'],['WITHDRAW','RELEASED','released'],['WITHDRAW','REFUNDED','refunded']])('a pre-settlement verdict (%s %s %s) offers no panel', async (flow, status, resolution) => {
+    vi.mocked(apiClient.getSlashState).mockResolvedValue(st(false))
+    for (const settled_status of [status, null]) {
+      const r = await list({ ...DONE, flow, status, settled_status, resolution, dispute_at: '2026-12-19T07:30:00.000Z' }).catch(() => null); await settle()
+      expect(screen.queryByTestId('slash-submit')).toBeNull(); r?.unmount(); queryClient.clear()
+    }
+  })
+  it('round one for the provider and round two undecided disables Recover, and a verdict against the provider enables it', async () => {
+    vi.mocked(apiClient.getSlashState).mockResolvedValue(st(false, null))
+    await list({ ...DISP, resolution: 'refunded' }); await settle()
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+    await refresh(DONE)
+    expect((screen.queryByTestId('slash-submit') as HTMLButtonElement | null)?.disabled).toBe(false)
+  })
+
 })

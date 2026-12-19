@@ -122,7 +122,7 @@ describe('SlashAction', () => {
     vi.mocked(apiClient.getSlashTx).mockResolvedValue({
       xdr: 'XDR',
       networkPassphrase: 'NP',
-    } as any)
+    } as never)
     const submitFn = vi.fn(async () => ({}))
     const onSlashed = vi.fn()
 
@@ -142,7 +142,7 @@ describe('SlashAction', () => {
   })
 
   it('sends a partial amount when the operator lowers it', async () => {
-    vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as any)
+    vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as never)
     render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn(async () => ({}))} />
@@ -195,7 +195,7 @@ describe('SlashAction', () => {
   })
 
   it('does not call onSlashed when submission fails', async () => {
-    vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as any)
+    vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as never)
     const onSlashed = vi.fn()
     render(
       <TestProviders kit={fakeKit}>
@@ -223,7 +223,7 @@ describe('SlashAction — what has already been recovered', () => {
       remaining: '400000000',
       slash_deadline: Math.floor(Date.now() / 1000) + 7200,
       liability_established: true,
-    } as any)
+    } as never)
     render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
@@ -241,7 +241,7 @@ describe('SlashAction — what has already been recovered', () => {
       remaining: '400000000',
       slash_deadline: Math.floor(Date.now() / 1000) + 7200,
       liability_established: true,
-    } as any)
+    } as never)
     render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
@@ -255,9 +255,9 @@ describe('SlashAction — what has already been recovered', () => {
 
   it('re-reads the running total after a submission so the next click cannot repeat it', async () => {
     vi.mocked(apiClient.getSlashState)
-      .mockResolvedValueOnce({ trade_amount: '1000000000', recovered: '0', remaining: '1000000000', slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true } as any)
-      .mockResolvedValueOnce({ trade_amount: '1000000000', recovered: '1000000000', remaining: '0', slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true } as any)
-    vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as any)
+      .mockResolvedValueOnce({ trade_amount: '1000000000', recovered: '0', remaining: '1000000000', slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true } as never)
+      .mockResolvedValueOnce({ trade_amount: '1000000000', recovered: '1000000000', remaining: '0', slash_deadline: Math.floor(Date.now() / 1000) + 7200, liability_established: true } as never)
+    vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as never)
 
     render(
       <TestProviders kit={fakeKit}>
@@ -301,7 +301,7 @@ describe('SlashAction — what has already been recovered', () => {
         remaining: '1000000000',
         slash_deadline: null,
         liability_established: null,
-      } as any)
+      } as never)
       render(
         <TestProviders kit={fakeKit}>
           <SlashAction order={order('WITHDRAW', status)} onSlashed={vi.fn()} submitFn={vi.fn()} />
@@ -324,7 +324,7 @@ describe('SlashAction — what has already been recovered', () => {
       remaining: '1000000000',
       slash_deadline: Math.floor(Date.now() / 1000) + 7200,
       liability_established: true,
-    } as any)
+    } as never)
     render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
@@ -341,7 +341,7 @@ describe('SlashAction — what has already been recovered', () => {
       remaining: '1000000000',
       slash_deadline: null,
       liability_established: false,
-    } as any)
+    } as never)
     render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
@@ -363,7 +363,7 @@ describe('the operator can see the clock they are racing', () => {
       slash_deadline: Math.floor(Date.now() / 1000) + 7200,
       liability_established: true,
       ...over,
-    } as any)
+    } as never)
     return render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('WITHDRAW', status)} onSlashed={vi.fn()} submitFn={vi.fn()} />

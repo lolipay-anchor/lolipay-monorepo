@@ -60,6 +60,8 @@ const USER_HOLDS_HELP =
 
 const SLASH_UNREADABLE =
   'The recovery status of this trade could not be fully read from the chain. Reload this page. Before you press Recover, check how much has already been recovered and how long you have left, even if you have just signed.'
+const BEHIND_VERDICT =
+  'This dispute was decided against the provider, but the chain answer on this page is from before that decision. Reload this page to see how much time is left. Until then, Recover may be refused.'
 const DRAFT_HEADING = 'Unconfirmed dispute'
 const DRAFT_TEXT =
   'Our server has not seen a signed dispute for this order on the chain. The filer may not have signed, or may have signed moments ago. You can decide only when this shows as an open dispute.'
@@ -809,6 +811,7 @@ export function SlashAction({
 
   const decidedAgainstProvider = order.resolution === (order.flow === 'TOP_UP' ? 'released' : 'refunded')
   const notLiable = state?.established === false && !decidedAgainstProvider
+  const behindVerdict = state?.established === false && decidedAgainstProvider
   if (notLiable && order.status !== 'DISPUTED') return null
 
   return (
@@ -846,7 +849,12 @@ export function SlashAction({
           Recover
         </Button>
       </div>
-      {state && state.established !== null && (
+      {state && behindVerdict && (
+        <p className="text-xs font-semibold text-lp-amber" data-testid="slash-window">
+          {BEHIND_VERDICT}
+        </p>
+      )}
+      {state && state.established !== null && !behindVerdict && (
         <p
           className={
             state.deadline && state.deadline - now <= 3600
