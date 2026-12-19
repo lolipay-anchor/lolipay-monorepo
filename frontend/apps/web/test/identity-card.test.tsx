@@ -250,7 +250,7 @@ describe('explainIdentityRefusal keeps what our server wrote and drops raw reque
   const x = explainIdentityRefusal
   it.each([[400,'account does not match the account this token speaks for'],[403,'this identity was refused and cannot be resubmitted here'],[403,'this wallet is no longer permitted to register a customer'],[404,'this token names an account that cannot be read'],[503,'this anchor has already opened 40 verifications in the last day, which is its whole budget'],[503,'identity verification could not be started']])('kept %s %s',(s,m)=>expect(x(new ApiError(s,m))).toBe(m))
   it.each([401,429,403,413,503,202])('no raw request line %s',(s)=>expect(x(new ApiError(s,`PUT /customer → ${s}`))).not.toContain('→'))
-  it('429 explains the shared connection by status, whatever the text',()=>{
+  it('429 is explained by its status, whatever the text says',()=>{
     const want = 'Too many attempts. Wait a minute, then try again.'
     expect(x(new ApiError(429,'Too many attempts — please wait a moment and try again'))).toBe(want)
     expect(x(new ApiError(429,'ThrottlerException: Too Many Requests'))).toBe(want)
@@ -371,6 +371,28 @@ describe('the identity form says what to type and sends what it shows', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(queryClient.getQueryState(['customer'])?.status).toBe('error')
     expect(screen.getByRole('alert').textContent).toBe(first)
+  })
+
+  it('drops the old server message when a send succeeds and the read after it fails, so the old message is not read as the new result', async () => {
+    let sent = false
+    const OLD = 'this verification did not complete, so no trade can be opened yet; submit your details again and a new one will be opened'
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') {
+        sent = true
+        return { id: 'GDCP' }
+      }
+      if (sent) throw new Error('network down')
+      return { status: 'NEEDS_INFO', fields: FIELDS, message: OLD }
+    })
+    mount()
+    await screen.findByTestId('identity-form')
+    expect(screen.getByText(OLD)).toBeTruthy()
+    change('first_name', 'Budi')
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Your details were sent, but this page could not read the result. Reload this page before you send them again.',
+    )
+    expect(screen.queryByText(OLD)).toBeNull()
   })
 
   it('says the page could not read the result when the read after the send fails', async () => {
