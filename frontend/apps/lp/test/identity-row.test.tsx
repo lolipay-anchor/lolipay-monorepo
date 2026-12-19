@@ -133,7 +133,7 @@ describe('the provider app shows the identity check as a row with an honest badg
     failing()
     mount({ identityAccepted: false })
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('The status of your identity check could not be loaded. This page tries again by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.')
+    expect(alert.textContent).toBe('The status of your identity check could not be loaded. This page tries again by itself. If this message stays, check your internet connection.')
     expect(badge()).toBe('—')
     expect(ok()).toBe('unknown')
   })

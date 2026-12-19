@@ -13,7 +13,7 @@ vi.mock('@/lib/client', () => ({ client: { request: mockRequest } }))
 const { IdentityRow } = await import('@/components/IdentityRow')
 
 const LOAD_FAILED =
-  'The status of your identity check could not be loaded. This page tries again by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
+  'The status of your identity check could not be loaded. This page tries again by itself. If this message stays, check your internet connection.'
 const reads = () => mockRequest.mock.calls.filter((c) => c[0] === 'GET').length
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })

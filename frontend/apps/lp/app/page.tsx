@@ -16,7 +16,7 @@ import { AppHeader } from '@/components/AppHeader'
 import { PrereqCard, stakeIsReady, hasBankPaymentMethod } from '@/components/PrereqCard'
 import { useBeatHealth } from '@/components/HeartbeatKeeper'
 import { meIsFresh } from '@/lib/identity'
-import { NotReceivingReason } from '@/components/NotReceivingReason'
+import { NotReceivingReason, OnlineLabel } from '@/components/NotReceivingReason'
 import { AlertEmailCard } from '@/components/AlertEmailCard'
 import { client } from '@/lib/client'
 import { formatUSDC, formatUsdcNumber } from '@/lib/money'
@@ -151,11 +151,11 @@ export default function DashboardPage() {
                     className="font-geist text-[15px] font-semibold text-lp-paper"
                     data-testid="availability-state"
                   >
-                    {!online
-                      ? 'Offline'
-                      : matchable
-                        ? 'Online — accepting orders'
-                        : 'Online — not receiving orders'}
+                    {!online ? (
+                      'Offline'
+                    ) : (
+                      <OnlineLabel me={me} matchable={matchable} eligibility={eligibility} eligibilityFailed={eligibilityFailed} />
+                    )}
                   </span>
                 </div>
 

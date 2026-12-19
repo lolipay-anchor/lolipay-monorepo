@@ -14,7 +14,7 @@ const TESTNET_NOTE =
   "On testnet this check runs in Didit's test mode, which returns a test result and does not confirm a real document. Do not upload your own identity document. Use only a sample document that Didit offers you."
 const ELSEWHERE =
   'If you already passed a check somewhere else and this still says To do, that check does not count for this provider wallet. Do the check again from this app.'
-const LOAD_FAILED = 'The status of your identity check could not be loaded. This page tries again by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
+const LOAD_FAILED = 'The status of your identity check could not be loaded. This page tries again by itself. If this message stays, check your internet connection.'
 const ACCEPTED_WAIT =
   'Your identity check has passed. This page is waiting for the server to confirm that it counts for this provider wallet, and updates by itself. If this message stays for more than a minute, close this tab, open the app again and sign in.'
 

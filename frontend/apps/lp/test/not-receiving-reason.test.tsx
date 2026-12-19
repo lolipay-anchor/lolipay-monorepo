@@ -9,7 +9,7 @@ vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
 const mockRequest = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/client', () => ({ client: { request: mockRequest } }))
 
-const { NotReceivingReason } = await import('@/components/NotReceivingReason')
+const { NotReceivingReason, OnlineLabel } = await import('@/components/NotReceivingReason')
 
 const HEAD = 'Orders are not sent to you until your identity check passes.'
 const FINISH = 'Finish it in the list below.'
@@ -147,5 +147,90 @@ describe('the line under "Online, not receiving orders" names the real reason', 
     mount({ identityAccepted: true, lastHeartbeatAt: new Date().toISOString() })
     await new Promise((r) => setTimeout(r, 30))
     expect(reason() ?? '').not.toContain('checked in recently')
+  })
+})
+
+describe('status not confirmed', () => {
+  const OLD = 300_000
+  const UNCONFIRMED =
+    'This page could not check whether orders can be sent to you. New orders may still arrive, so look at the Assign tab. This page tries again by itself.'
+  const STAKE_UNREADABLE =
+    'Your stake could not be read, so this page cannot tell whether orders are sent to you. Reload this page to try again.'
+
+  function Both({ extra, eligibility, failed }: { extra: Parameters<typeof provider>[0]; eligibility: unknown; failed: boolean }) {
+    const me = provider({ paymentMethods: [BANK], online: true, matchable: false, ...extra })
+    return (
+      <TestProviders>
+        <div data-testid="heading">
+          <OnlineLabel me={me} matchable={false} eligibility={(eligibility ?? undefined) as never} eligibilityFailed={failed} />
+        </div>
+        <NotReceivingReason me={me} eligibility={(eligibility ?? undefined) as never} eligibilityFailed={failed} />
+      </TestProviders>
+    )
+  }
+  const heading = () => screen.getByTestId('heading').textContent
+  const now = () => new Date().toISOString()
+
+  beforeEach(() => {
+    queryClient.clear()
+    vi.clearAllMocks()
+    mockRequest.mockImplementation(async () => NOT_STARTED)
+  })
+
+  function seed(status: 'ok' | 'failed') {
+    queryClient.setQueryData(['lpMe'], provider({}), { updatedAt: Date.now() - OLD })
+    if (status === 'failed') {
+      const q = queryClient.getQueryCache().find({ queryKey: ['lpMe'] })!
+      q.setState({ ...q.state, status: 'error', error: new Error('down'), fetchStatus: 'idle' })
+    }
+  }
+
+  it('check-ins good, status old, last read failed: new heading and the sentence', async () => {
+    seed('failed')
+    render(<Both extra={{ lastHeartbeatAt: now(), identityAccepted: true }} eligibility={READY} failed={false} />)
+    await waitFor(() => expect(heading()).toBe('Online — status not confirmed'))
+    expect(reason()).toBe(UNCONFIRMED)
+  })
+
+  it('check-ins good, status old, last read did not fail: heading only', async () => {
+    seed('ok')
+    render(<Both extra={{ lastHeartbeatAt: now(), identityAccepted: true }} eligibility={READY} failed={false} />)
+    await waitFor(() => expect(heading()).toBe('Online — status not confirmed'))
+    expect(reason()).toBeNull()
+  })
+
+  it('a fresh status that says not matchable never shows the new heading', async () => {
+    queryClient.setQueryData(['lpMe'], provider({}))
+    render(<Both extra={{ lastHeartbeatAt: now(), identityAccepted: true }} eligibility={READY} failed={false} />)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(heading()).toBe('Online — not receiving orders')
+  })
+
+  it('own check-ins failing: old heading and the check-in sentence', async () => {
+    seed('failed')
+    render(<Both extra={{ lastHeartbeatAt: null, identityAccepted: true }} eligibility={READY} failed={false} />)
+    await waitFor(() => expect(reason()).toBe(STALE))
+    expect(heading()).toBe('Online — not receiving orders')
+  })
+
+  it('identity not passed: old heading even when the status is old', async () => {
+    seed('failed')
+    render(<Both extra={{ lastHeartbeatAt: now(), identityAccepted: false }} eligibility={READY} failed={false} />)
+    await waitFor(() => expect(reason()).toContain(HEAD))
+    expect(heading()).toBe('Online — not receiving orders')
+  })
+
+  it('stake known to be short: old heading', async () => {
+    seed('failed')
+    render(<Both extra={{ lastHeartbeatAt: now(), identityAccepted: true }} eligibility={LOW} failed={false} />)
+    await waitFor(() => expect(reason()).toContain('less than'))
+    expect(heading()).toBe('Online — not receiving orders')
+  })
+
+  it('stake unreadable: the new heading with the stake sentence', async () => {
+    queryClient.setQueryData(['lpMe'], provider({}))
+    render(<Both extra={{ lastHeartbeatAt: now(), identityAccepted: true }} eligibility={null} failed={true} />)
+    await waitFor(() => expect(heading()).toBe('Online — status not confirmed'))
+    expect(reason()).toBe(STAKE_UNREADABLE)
   })
 })

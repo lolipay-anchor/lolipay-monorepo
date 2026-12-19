@@ -75,4 +75,56 @@ describe('the dashboard stops saying "accepting orders" when it can no longer he
     await step(600_000)
     expect(state()).toBe('Online — not receiving orders')
   })
+
+  function routes(lpMe: () => unknown) {
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path === '/lp/me') return lpMe()
+      if (path === '/lp/eligibility') return READY
+      if (path === '/customer') return { status: 'ACCEPTED' }
+      if (path === '/lp/earnings') return { today_trades: 0, today_earned_usdc: 0, today_volume_usdc: 0, week_bars: [], all_time_trades: 0, all_time_earned_usdc: 0 }
+      if (path === '/lp/assignments') return []
+      return { items: [], unread: 0 }
+    })
+  }
+  const healthy = () =>
+    provider({ online: true, matchable: true, identityAccepted: true, paymentMethods: [bank], lastHeartbeatAt: new Date().toISOString() })
+  const mountDashboard = () =>
+    render(
+      <TestProviders kit={fakeKit}>
+        <DashboardPage />
+      </TestProviders>,
+    )
+
+  it('a healthy provider never sees "status not confirmed" over five minutes of successful reads', async () => {
+    routes(healthy)
+    mountDashboard()
+    await step(0)
+    for (let t = 0; t < 300_000; t += 5_000) {
+      await step(5_000)
+      expect(state()).toBe('Online — accepting orders')
+    }
+  })
+
+  it('/lp/me keeps failing while own check-ins land: "status not confirmed" with the sentence once the read is 2 minutes old', async () => {
+    let reads = 0
+    routes(() => {
+      reads += 1
+      if (reads > 1) throw new Error('network down')
+      return healthy()
+    })
+    mountDashboard()
+    await step(0)
+    for (let t = 0; t < 180_000; t += 10_000) {
+      queryClient.setQueryData(['lpLastBeat'], Date.now())
+      await step(10_000)
+    }
+    expect(state()).toBe('Online — status not confirmed')
+    expect(screen.getByTestId('not-receiving-reason').textContent).toBe(
+      'This page could not check whether orders can be sent to you. New orders may still arrive, so look at the Assign tab. This page tries again by itself.',
+    )
+    reads = -1000
+    routes(healthy)
+    await step(31_000)
+    expect(state()).toBe('Online — accepting orders')
+  })
 })
