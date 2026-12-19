@@ -43,6 +43,8 @@ export function evidenceKeyFor(orderId: string, role: 'user' | 'lp', closedAt: D
   return closedAt ? `${orderId}-${role}-${closedAt.getTime()}` : `${orderId}-${role}`;
 }
 
+export const EVIDENCE_OBJECT_CAP = 10;
+
 export function evidenceUploadKey(
   orderId: string,
   role: 'user' | 'lp',

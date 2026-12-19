@@ -8,6 +8,10 @@ import { OrderService } from './order.service';
 import { makeUserReputationStub, orderStatusFor, orderTxFor, orderProofFor } from './test-helpers';
 import { UploadedFileLike } from './upload.util';
 import { FakeObjectStorage } from '../storage/object-storage.fake';
+import { EVIDENCE_OBJECT_CAP } from './dispute.util';
+import { OrderController } from './order.controller';
+import { ServiceUnavailableException } from '@nestjs/common';
+import 'reflect-metadata';
 
 const JPG: Buffer = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16, 0)]);
 const PNG: Buffer = Buffer.concat([
@@ -500,6 +504,106 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       expect(lpResult.evidence_url).toMatch(/^evidence\/order-1-lp-/);
       expect(storage.has(userResult.evidence_url)).toBe(true);
       expect(storage.has(lpResult.evidence_url)).toBe(true);
+    });
+
+    describe('the cap on objects for one order, party and round', () => {
+      const fill = async (storage: any, n: number, prefix = 'evidence/order-1-user-') => {
+        for (let i = 0; i < n; i++) await storage.putObject(`${prefix}${i}.jpg`, JPG, 'image/jpeg');
+      };
+
+      it('the cap is ten', () => {
+        expect(EVIDENCE_OBJECT_CAP).toBe(10);
+      });
+
+      it('the tenth object is accepted', async () => {
+        const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+        await fill(storage, EVIDENCE_OBJECT_CAP - 1);
+        await expect(proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).resolves.toBeDefined();
+      });
+
+      it('the eleventh is refused with 409 and nothing is stored', async () => {
+        const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+        await fill(storage, EVIDENCE_OBJECT_CAP);
+        const before = storage.size();
+        await expect(proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).rejects.toThrow(
+          'You have already sent a file 10 times for this dispute, which is the limit, so nothing was sent now. Remove the file and submit your text without it.',
+        );
+        expect(storage.size()).toBe(before);
+      });
+
+      it('the other party and the next round have their own count', async () => {
+        const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+        await fill(storage, EVIDENCE_OBJECT_CAP);
+        await expect(proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile())).resolves.toBeDefined();
+        const closed = makeSvc({ status: 'FIAT_PAID', disputeClosedAt: new Date(1_700_000_000_000) });
+        await fill(closed.storage, EVIDENCE_OBJECT_CAP);
+        await expect(closed.proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).resolves.toBeDefined();
+      });
+
+      it('the count comes before the file is read: a full prefix refuses a bad file with 409', async () => {
+        const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+        await fill(storage, EVIDENCE_OBJECT_CAP);
+        await expect(
+          proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile({ buffer: Buffer.from('garbage') })),
+        ).rejects.toBeInstanceOf(ConflictException);
+      });
+
+      it('a stranger is refused before anything is counted, and a status that cannot be disputed likewise', async () => {
+        const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+        const list = jest.spyOn(storage, 'listKeys');
+        await expect(proofs.uploadDisputeEvidence('order-1', STRANGER_ADDR, jpgFile())).rejects.toBeInstanceOf(
+          ForbiddenException,
+        );
+        const funded = makeSvc({ status: 'FUNDED' });
+        const list2 = jest.spyOn(funded.storage, 'listKeys');
+        await expect(funded.proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).rejects.toBeInstanceOf(
+          ConflictException,
+        );
+        expect(list).not.toHaveBeenCalled();
+        expect(list2).not.toHaveBeenCalled();
+      });
+
+      it('a listing that fails answers 503 and stores nothing', async () => {
+        const { proofs, storage } = makeSvc({ status: 'FIAT_PAID' });
+        jest.spyOn(storage, 'listKeys').mockRejectedValue(new Error('down'));
+        await expect(proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).rejects.toBeInstanceOf(
+          ServiceUnavailableException,
+        );
+        expect(storage.size()).toBe(0);
+      });
+
+      it('the route has its own tight request limit, like POST /dispute', () => {
+        const handler = OrderController.prototype.uploadDisputeEvidence;
+        expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBe(10);
+        expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBe(60_000);
+      });
+
+      it('a payment proof re-upload still removes the file it replaces', async () => {
+        const { proofs, storage } = makeSvc({ status: 'FUNDED' });
+        const first = await proofs.uploadProof('order-1', LP_ADDR, jpgFile());
+        const key1 = first.proof_url as string;
+        await proofs.uploadProof('order-1', LP_ADDR, jpgFile());
+        expect(storage.has(key1)).toBe(false);
+      });
+    });
+
+    describe('the viewer each order read passes to the serializer', () => {
+      const DRAFT_BY_USER = { status: 'FIAT_PAID', disputeBy: 'user', disputeReason: 'WRONG_AMOUNT', disputeNote: 'unsigned words', disputeAt: new Date() };
+
+      it('GET /orders/:id: the other party gets no draft, the author does', async () => {
+        const { svc } = makeSvc({ ...DRAFT_BY_USER, lp: { id: 'lp1', stellarAddress: LP_ADDR, status: 'APPROVED', createdAt: new Date() } });
+        expect((await svc.getOrder('order-1', LP_ADDR)).dispute_note).toBeNull();
+        expect((await svc.getOrder('order-1', USER_ADDR)).dispute_note).toBe('unsigned words');
+      });
+
+      it('GET /orders: the user does not get a draft the provider filed', async () => {
+        const { svc, prisma } = makeSvc();
+        prisma.order.findMany.mockResolvedValueOnce([
+          makeOrder({ ...DRAFT_BY_USER, disputeBy: 'lp', disputeNote: 'provider draft' }),
+        ]);
+        const list = await svc.listOrders(USER_ADDR);
+        expect(list[0].dispute_note).toBeNull();
+      });
     });
 
     it('RELEASED within the post-settle window → allowed', async () => {

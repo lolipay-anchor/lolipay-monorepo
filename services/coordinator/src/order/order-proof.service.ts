@@ -19,8 +19,11 @@ import {
   UploadedFileLike,
 } from './upload.util';
 import { UploadProofDto } from './dto/upload-proof.dto';
-import { canDispute, canSeeFiling, evidenceUploadKey } from './dispute.util';
+import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidenceUploadKey } from './dispute.util';
 import { serializeOrderBase } from './order.serialize';
+
+const EVIDENCE_LIMIT_SENTENCE =
+  'You have already sent a file 10 times for this dispute, which is the limit, so nothing was sent now. Remove the file and submit your text without it.';
 
 @Injectable()
 export class OrderProofService {
@@ -196,8 +199,19 @@ export class OrderProofService {
     }
 
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
+    const closedAt = currentOrder.disputeClosedAt ?? null;
+    let existing: string[];
+    try {
+      existing = await this.storage.listKeys(`evidence/${evidenceKeyFor(orderId, role, closedAt)}-`);
+    } catch {
+      throw new ServiceUnavailableException('could not check the stored files, retry');
+    }
+    if (existing.length >= EVIDENCE_OBJECT_CAP) {
+      throw new ConflictException(EVIDENCE_LIMIT_SENTENCE);
+    }
+
     const sniffed = this.sniffOrThrow(file);
-    const relativePath = evidenceUploadKey(orderId, role, currentOrder.disputeClosedAt ?? null, sniffed.ext);
+    const relativePath = evidenceUploadKey(orderId, role, closedAt, sniffed.ext);
     try {
       await this.storage.putObject(relativePath, file!.buffer, sniffed.mime);
     } catch {

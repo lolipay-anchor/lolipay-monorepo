@@ -43,6 +43,10 @@ export class FakeObjectStorage {
     return this.store.get(key)?.contentType;
   }
 
+  async listKeys(prefix: string): Promise<string[]> {
+    return this.keysWithPrefix(prefix);
+  }
+
   keysWithPrefix(prefix: string): string[] {
     return Array.from(this.store.keys()).filter((k) => k.startsWith(prefix));
   }

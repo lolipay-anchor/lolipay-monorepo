@@ -199,6 +199,7 @@ export class OrderController {
   }
 
   @Post(':id/dispute-evidence')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @HttpCode(200)
   @Roles('user', 'lp', 'admin')
   @UseInterceptors(FileInterceptor('file', UPLOAD_OPTS))
