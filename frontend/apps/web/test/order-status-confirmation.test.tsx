@@ -95,8 +95,13 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
     const settled = { post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString() }
     const move = async (to: string) => {
       status = to
+      const before = mockGetOrder.mock.calls.length
       await act(async () => {
         await queryClient.invalidateQueries({ queryKey: ['order', 'ord-w'] })
+      })
+      await waitFor(() => expect(mockGetOrder.mock.calls.length).toBeGreaterThan(before))
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20))
       })
     }
     const typeAndSend = async (submit: boolean) => {
