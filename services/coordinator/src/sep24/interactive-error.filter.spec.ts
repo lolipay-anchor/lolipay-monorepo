@@ -108,6 +108,13 @@ describe('the interactive error page says one fixed thing per status and never r
     expect(html).not.toContain('ThrottlerException');
   });
 
+  it('titles a 429 that carries its own sentence by what it is, and never by the connection', () => {
+    const html = rendered(withInteractiveSentence(new HttpException('x', HttpStatus.TOO_MANY_REQUESTS), 'Five identity checks were started.'));
+    expect(html).toContain('Too many identity checks');
+    expect(html).toContain('Five identity checks were started.');
+    expect(html).not.toContain(THROTTLED_TITLE);
+  });
+
   it('gives 401 and 404 the one sentence about a link that no longer opens anything', () => {
     for (const status of [HttpStatus.UNAUTHORIZED, HttpStatus.NOT_FOUND]) {
       const html = rendered(new HttpException('this link belongs to a different transaction', status));
