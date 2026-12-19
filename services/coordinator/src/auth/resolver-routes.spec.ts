@@ -24,7 +24,10 @@ async function boot(resolverAddress: string | undefined) {
     slashState: jest.fn().mockResolvedValue({ tradeAmount: 1n, recovered: 0n, remaining: 1n, deadline: null, liabilityEstablished: true }),
   };
   const orders = { getOrder: jest.fn().mockResolvedValue({}), postDispute: jest.fn() };
-  const proofs = { getProofFile: jest.fn().mockRejectedValue(new Error('stop')) };
+  const proofs = {
+    getProofFile: jest.fn().mockRejectedValue(new Error('stop')),
+    getDisputeEvidenceFile: jest.fn().mockRejectedValue(new Error('stop')),
+  };
   const admin = {
     attestFiatPaid: jest.fn(),
     config: jest.fn().mockResolvedValue({ id: 1 }),
@@ -56,7 +59,7 @@ async function boot(resolverAddress: string | undefined) {
     .compile();
   const app: INestApplication = mod.createNestApplication();
   await app.init();
-  return { app, tx, orders, admin };
+  return { app, tx, orders, admin, proofs };
 }
 
 const as = (app: INestApplication, role: string) => ({
@@ -79,6 +82,18 @@ describe('through the real guard, with RESOLVER_ADDRESS set', () => {
     expect(me.body).toEqual({ role: 'resolver' });
     await as(h.app, 'resolver').get('/admin/orders').expect(200);
     expect(h.admin.listOrders.mock.calls[0][2]).toEqual({ address: 'GCALLER', role: 'resolver' });
+  });
+
+  it('hands the controller-level caller, role included, to every service that checks the chain', async () => {
+    const who = { address: 'GCALLER', role: 'resolver' };
+    await as(h.app, 'resolver').get(`/orders/${ID}/slash-state`);
+    expect(h.tx.orderForSlashState).toHaveBeenCalledWith(ID, who);
+    await as(h.app, 'resolver').get(`/orders/${ID}/proof`);
+    expect(h.proofs.getProofFile).toHaveBeenCalledWith(ID, 'GCALLER', 'resolver');
+    await as(h.app, 'resolver').get(`/orders/${ID}/dispute-evidence`);
+    expect(h.proofs.getDisputeEvidenceFile).toHaveBeenCalledWith(ID, 'GCALLER', 'resolver');
+    await as(h.app, 'resolver').get(`/admin/orders/${ID}/risk`);
+    expect(h.admin.getOrderRisk).toHaveBeenCalledWith(ID, who);
   });
 
   it('still lets the resolver raise a dispute', async () => {
