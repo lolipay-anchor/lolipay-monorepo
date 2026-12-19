@@ -131,6 +131,10 @@ model Order {
   disputeEvidenceUrl  String?
   disputeAt           DateTime?
   disputeClosedAt     DateTime?
+  disputeUserStatement     String?
+  disputeUserStatementFile String?
+  disputeLpStatement       String?
+  disputeLpStatementFile   String?
   resolution          String?
   disputeLossAccrued  Boolean     @default(false)
 
