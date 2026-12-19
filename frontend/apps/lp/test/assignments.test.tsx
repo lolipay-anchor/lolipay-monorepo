@@ -1069,8 +1069,6 @@ describe('AssignmentCard — proof upload (WITHDRAW FUNDED)', () => {
   })
 
   const tlv = (id: string, val: string) => id + String(val.length).padStart(2, '0') + val
-  const STATIC_QRIS_PAYLOAD =
-    tlv('00', '01') + tlv('01', '11') + tlv('53', '360') + tlv('59', 'WARUNG BU') + '6304AAAA'
   const DYNAMIC_QRIS_PAYLOAD =
     tlv('00', '01') + tlv('01', '12') + tlv('53', '360') + tlv('54', '25000') + tlv('59', 'KASIR') + '6304AAAA'
 

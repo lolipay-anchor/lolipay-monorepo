@@ -28,7 +28,7 @@ export function NotReceivingReason({
   eligibilityFailed: boolean
 }) {
   const { data: customer } = useCustomer()
-  const { heartbeat, meFresh } = useOwnHeartbeat(me)
+  const { heartbeat } = useOwnHeartbeat(me)
   const badge = identityBadge(me, customer)
 
   let text: string | null = null
@@ -36,7 +36,7 @@ export function NotReceivingReason({
     if (badge === 'Refused') text = REFUSED
     else if (acceptedAwaitingServer(me, customer)) text = WAITING
     else text = hasFinishableStep(badge, customer) ? `${IDENTITY} ${FINISH}` : IDENTITY
-  } else if (!heartbeat || !meFresh) {
+  } else if (!heartbeat) {
     text = STALE
   } else if (stakeIsReady(eligibility) === false && eligibility) {
     text = `Orders are not sent to you while less than ${formatUSDC(BigInt(eligibility.min_stake))} USDC is staked. Stake more on the Stake tab.`

@@ -64,6 +64,7 @@ export default function DashboardPage() {
     queryFn: () => getLpMe(client),
     staleTime: 30_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
   })
 
   const { data: assignments } = useQuery({

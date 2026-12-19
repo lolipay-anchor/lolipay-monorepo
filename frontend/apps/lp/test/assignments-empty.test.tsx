@@ -128,5 +128,32 @@ describe('the load-failure message does not blink while a retry is in flight', (
     await act(async () => { await vi.advanceTimersByTimeAsync(7_500) })
     expect(vi.mocked(apiClient.getAssignments)).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('alert').textContent).toBe(D)
+    expect(screen.queryByText(/Loading assignments/)).toBeNull()
+  })
+
+  it('an empty list that loads, then fails, then recovers: A, then D without the empty sentence, then A again', async () => {
+    const reads = vi.mocked(apiClient.getAssignments)
+    reads.mockReset()
+    reads.mockResolvedValueOnce([])
+    reads.mockRejectedValueOnce(new Error('down'))
+    reads.mockResolvedValue([])
+    mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(empty()).toBe(A)
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_500) })
+    expect(screen.getByRole('alert').textContent).toBe(D)
+    expect(screen.queryByTestId('assignments-empty')).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_000) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(empty()).toBe(A)
+  })
+
+  it('keeps polling the provider read while the tab is in the background', async () => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([])
+    mount()
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    const observers = queryClient.getQueryCache().find({ queryKey: ['lpMe'] })?.observers ?? []
+    expect(observers.length).toBeGreaterThan(0)
+    expect(observers.every((o) => o.options.refetchIntervalInBackground === true)).toBe(true)
   })
 })

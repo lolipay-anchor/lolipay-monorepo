@@ -55,6 +55,15 @@ describe('the dashboard puts the identity row in the list and the reason under t
     )
   })
 
+  it('keeps polling the provider read while the tab is in the background', async () => {
+    vi.mocked(apiClient.getLpMe).mockResolvedValue(provider({ online: true, identityAccepted: false }))
+    dashboard()
+    await waitFor(() => expect(screen.getByTestId('availability-state')).toBeTruthy())
+    const observers = queryClient.getQueryCache().find({ queryKey: ['lpMe'] })?.observers ?? []
+    expect(observers.length).toBeGreaterThan(0)
+    expect(observers.every((o) => o.options.refetchIntervalInBackground === true)).toBe(true)
+  })
+
   it('an offline provider sees no reason line', async () => {
     vi.mocked(apiClient.getLpMe).mockResolvedValue(provider({ online: false, identityAccepted: false }))
     render(

@@ -141,4 +141,11 @@ describe('the line under "Online, not receiving orders" names the real reason', 
     await new Promise((r) => setTimeout(r, 20))
     expect(reason()).toBeNull()
   })
+
+  it('does not say the app has not checked in when check-ins are landing and only the status read is old', async () => {
+    queryClient.setQueryData(['lpMe'], provider({ identityAccepted: true }), { updatedAt: Date.now() - 300_000 })
+    mount({ identityAccepted: true, lastHeartbeatAt: new Date().toISOString() })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(reason() ?? '').not.toContain('checked in recently')
+  })
 })

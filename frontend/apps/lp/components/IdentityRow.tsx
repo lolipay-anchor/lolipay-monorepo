@@ -1,10 +1,9 @@
 'use client'
 import * as React from 'react'
-import type { CustomerRecord, KycFieldDescriptor, LpMe } from '@lolipay/api-client'
+import type { KycFieldDescriptor, LpMe } from '@lolipay/api-client'
 import { splitProviderLink } from '@lolipay/api-client'
 import { StatusPill } from '@lolipay/ui'
 import { useCustomer, useSubmitCustomer } from '@/hooks/useCustomer'
-import { useStickyFailure } from '@/hooks/useStickyFailure'
 import { useQueryClient } from '@tanstack/react-query'
 import { acceptedAwaitingServer, explainIdentityRefusal, identityBadge } from '@/lib/identity'
 import { networkPassphrase } from '@/lib/trustline'
@@ -91,19 +90,20 @@ function IdentityForm({
 
 export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAccepted'>; as?: 'li' | 'div' }) {
   const qc = useQueryClient()
-  const { data: customer, isError } = useCustomer()
-  const loadFailed = useStickyFailure(isError, customer !== undefined)
+  const { data: customer, errorUpdateCount } = useCustomer()
+  const loadFailed = customer === undefined && errorUpdateCount > 0
   const badge = identityBadge(me, customer)
   const done = badge === 'Done'
   const waiting = acceptedAwaitingServer(me, customer)
   const message = done ? undefined : waiting ? ACCEPTED_WAIT : customer?.message
   const [submitted, setSubmitted] = React.useState(false)
+  const focusedFor = React.useRef(true)
   const messageRef = React.useRef<HTMLParagraphElement>(null)
 
   React.useEffect(() => {
-    if (submitted && message) {
+    if (submitted && message && !focusedFor.current) {
       messageRef.current?.focus()
-      setSubmitted(false)
+      focusedFor.current = true
     }
   }, [submitted, message])
 
@@ -151,7 +151,10 @@ export function IdentityRow({ me, as: Tag = 'li' }: { me: Pick<LpMe, 'identityAc
       </div>
 
       {showForm && customer?.fields && (
-        <IdentityForm fields={customer.fields} onSubmitted={() => setSubmitted(true)} />
+        <IdentityForm fields={customer.fields} onSubmitted={() => {
+            focusedFor.current = false
+            setSubmitted(true)
+          }} />
       )}
 
       {badge === 'To do' && (
