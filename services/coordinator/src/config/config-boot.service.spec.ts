@@ -260,6 +260,32 @@ describe('a production coordinator without its identity provider must not start,
   });
 });
 
+describe('a refused boot setting is named and its pasted value is never printed', () => {
+  const SEED = `S${'B'.repeat(55)}`;
+  const savedBudget = process.env.DIDIT_DAILY_SESSION_BUDGET;
+  afterEach(() => {
+    if (savedBudget === undefined) delete process.env.DIDIT_DAILY_SESSION_BUDGET;
+    else process.env.DIDIT_DAILY_SESSION_BUDGET = savedBudget;
+  });
+  const boot = (over: Record<string, unknown>) => {
+    const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });
+    return new ConfigBootService(prisma, makeCfg(over), makeStellar()).onModuleInit().catch((e: unknown) => (e as Error).message);
+  };
+
+  it('DIDIT_DAILY_SESSION_BUDGET', async () => {
+    process.env.DIDIT_DAILY_SESSION_BUDGET = SEED;
+    const message = await boot({});
+    expect(message).toContain('DIDIT_DAILY_SESSION_BUDGET');
+    expect(message).not.toContain(SEED);
+  });
+
+  it('ANCHOR_BASE_URL', async () => {
+    const message = await boot({ anchorBaseUrl: `https://${SEED}@lolipay.app` });
+    expect(message).toContain('ANCHOR_BASE_URL');
+    expect(message).not.toContain(SEED);
+  });
+});
+
 describe('an anchor that cannot name itself cannot serve SEP-24', () => {
   it('refuses to start without an absolute https base url', async () => {
     const { prisma } = makePrisma({ id: 1, spreadBps: 150, platformFeeBps: 30, platformWallet: WALLET });

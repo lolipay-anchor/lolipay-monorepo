@@ -24,7 +24,7 @@ export class ConfigBootService implements OnModuleInit {
     const budgetRaw = (process.env.DIDIT_DAILY_SESSION_BUDGET ?? '').trim();
     if (budgetRaw !== '' && !(Number.isFinite(Number(budgetRaw)) && Number(budgetRaw) >= 0)) {
       throw new Error(
-        `refusing to start: DIDIT_DAILY_SESSION_BUDGET is ${JSON.stringify(budgetRaw)}, which is not a number, and a spend ceiling that cannot be read would silently become the default`,
+        `refusing to start: DIDIT_DAILY_SESSION_BUDGET is not a number, and a spend ceiling that cannot be read would silently become the default`,
       );
     }
 
@@ -46,7 +46,7 @@ export class ConfigBootService implements OnModuleInit {
       base !== parsed.origin
     ) {
       throw new Error(
-        `refusing to start: ANCHOR_BASE_URL is ${JSON.stringify(base)}, and every URL this anchor hands a wallet is built from it — it must be a plain https origin with no path, trailing slash, credentials, query or fragment`,
+        `refusing to start: ANCHOR_BASE_URL is not usable, and every URL this anchor hands a wallet is built from it — it must be a plain https origin with no path, trailing slash, credentials, query or fragment`,
       );
     }
 
