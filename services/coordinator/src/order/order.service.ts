@@ -408,16 +408,25 @@ export class OrderService {
         );
       }
       if (onChain && this.status.tradeBindsToOrder(onChain, order) && isAhead(onChain.status, order.status)) {
-        const updated = await this.prisma.order.update({
-          where: { id },
+        const written = await this.prisma.order.updateMany({
+          where: { id, status: order.status },
           data: {
             status: onChain.status as any,
             ...(onChain.status === 'DISPUTED' && !order.disputeAt ? { disputeAt: new Date() } : {}),
             ...settlementFieldsFrom(onChain),
           },
-          include: { lp: true },
         });
-        currentStatus = updated.status;
+        const updated = await this.prisma.order.findUnique({ where: { id }, include: { lp: true } });
+        if (updated) currentStatus = updated.status;
+        if (written.count > 0 && updated) {
+          try {
+            await this.notifications.notifyOrderStatus(order as any, onChain.status);
+          } catch (err) {
+            this.log.warn(
+              `cancelOrder: notify failed for order ${id}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+        }
       }
     }
 

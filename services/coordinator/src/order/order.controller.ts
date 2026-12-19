@@ -15,6 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { Throttle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -210,6 +211,7 @@ export class OrderController {
   }
 
   @Post(':id/dispute')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @HttpCode(200)
   @Roles('user', 'lp', 'admin')
   async postDispute(@Req() req: any, @Param('id') id: string, @Body() dto: PostDisputeDto) {
