@@ -116,14 +116,23 @@ describe('providerDefaulted — who the bond can answer for', () => {
 })
 
 describe('SlashAction', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(apiClient.getSlashState).mockResolvedValue({
+      trade_amount: '1000000000',
+      recovered: '0',
+      remaining: '1000000000',
+      slash_deadline: Math.floor(Date.now() / 1000) + 7200,
+      liability_established: true,
+    } as never)
+  })
 
-  it('asks for the full trade value by default and sends exactly that', async () => {
+  it('sends exactly the amount typed, here the full trade value', async () => {
     vi.mocked(apiClient.getSlashTx).mockResolvedValue({
       xdr: 'XDR',
       networkPassphrase: 'NP',
     } as never)
-    const submitFn = vi.fn(async () => ({}))
+    const submitFn = vi.fn(async () => ({ status: 'SUCCESS' }))
     const onSlashed = vi.fn()
 
     render(
@@ -132,9 +141,12 @@ describe('SlashAction', () => {
       </TestProviders>,
     )
 
+    await screen.findByText(/already recovered/)
     const input = screen.getByTestId('slash-amount') as HTMLInputElement
-    expect(input.value).toBe('1000000000')
+    expect(input.value).toBe('')
+    fireEvent.change(input, { target: { value: '1000000000' } })
 
+    await screen.findByText(/already recovered/)
     fireEvent.click(screen.getByTestId('slash-submit'))
     await waitFor(() => expect(apiClient.getSlashTx).toHaveBeenCalled())
     expect(vi.mocked(apiClient.getSlashTx).mock.calls[0][2]).toBe('1000000000')
@@ -145,10 +157,12 @@ describe('SlashAction', () => {
     vi.mocked(apiClient.getSlashTx).mockResolvedValue({ xdr: 'X', networkPassphrase: 'NP' } as never)
     render(
       <TestProviders kit={fakeKit}>
-        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn(async () => ({}))} />
+        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn(async () => ({ status: 'SUCCESS' }))} />
       </TestProviders>,
     )
+    await screen.findByText(/already recovered/)
     fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '250000000' } })
+    await screen.findByText(/already recovered/)
     fireEvent.click(screen.getByTestId('slash-submit'))
     await waitFor(() => expect(apiClient.getSlashTx).toHaveBeenCalled())
     expect(vi.mocked(apiClient.getSlashTx).mock.calls[0][2]).toBe('250000000')
@@ -161,21 +175,68 @@ describe('SlashAction', () => {
       </TestProviders>,
     )
     const btn = screen.getByTestId('slash-submit') as HTMLButtonElement
+    await screen.findByText(/already recovered/)
     fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '' } })
     expect(btn.disabled).toBe(true)
+    await screen.findByText(/already recovered/)
     fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '0' } })
     expect(btn.disabled).toBe(true)
   })
 
-  it('strips anything that is not a digit, so no decimal ever reaches the contract', async () => {
+  it.each(['12.5e9-', '1.5', '00', '-1', ' 1', '1,5'])('keeps %s as typed, marks the field invalid and disables Recover', async (typed) => {
     render(
       <TestProviders kit={fakeKit}>
         <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
       </TestProviders>,
     )
+    await screen.findByText(/already recovered/)
     const input = screen.getByTestId('slash-amount') as HTMLInputElement
-    fireEvent.change(input, { target: { value: '12.5e9-' } })
-    expect(input.value).toBe('1259')
+    fireEvent.change(input, { target: { value: typed } })
+    expect(input.value).toBe(typed)
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('slash-submit').textContent).toBe('Recover')
+  })
+
+  it('typing 1.5 key by key never becomes 15', async () => {
+    render(
+      <TestProviders kit={fakeKit}>
+        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
+      </TestProviders>,
+    )
+    await screen.findByText(/already recovered/)
+    const input = screen.getByTestId('slash-amount') as HTMLInputElement
+    for (const v of ['1', '1.', '1.5']) fireEvent.change(input, { target: { value: v } })
+    expect(input.value).toBe('1.5')
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('disables Recover while the recovered figure could not be read, so nothing can be sent without it', async () => {
+    vi.mocked(apiClient.getSlashState).mockRejectedValue(new Error('rpc down'))
+    render(
+      <TestProviders kit={fakeKit}>
+        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
+      </TestProviders>,
+    )
+    await screen.findByTestId('slash-unreadable')
+    fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '1000' } })
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('accepts 0 and plain digits', async () => {
+    render(
+      <TestProviders kit={fakeKit}>
+        <SlashAction order={order('TOP_UP', 'REFUNDED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
+      </TestProviders>,
+    )
+    await screen.findByText(/already recovered/)
+    const input = screen.getByTestId('slash-amount') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '0' } })
+    expect(input.value).toBe('0')
+    expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('slash-submit').textContent).toBe('Recover')
+    fireEvent.change(input, { target: { value: '1250' } })
+    expect(input.value).toBe('1250')
   })
 
   it('surfaces the contract refusal to the operator instead of swallowing it', async () => {
@@ -188,6 +249,9 @@ describe('SlashAction', () => {
         <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={onSlashed} submitFn={vi.fn()} />
       </TestProviders>,
     )
+    await screen.findByText(/already recovered/)
+    fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '1000000000' } })
+    await screen.findByText(/already recovered/)
     fireEvent.click(screen.getByTestId('slash-submit'))
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain('resolve the dispute first')
@@ -202,13 +266,16 @@ describe('SlashAction', () => {
         <SlashAction
           order={order('WITHDRAW', 'RELEASED')}
           onSlashed={onSlashed}
-          submitFn={vi.fn(async () => { throw new Error('Submission failed (ERROR)') })}
+          submitFn={vi.fn(async () => { throw new Error('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.') })}
         />
       </TestProviders>,
     )
+    await screen.findByText(/already recovered/)
+    fireEvent.change(screen.getByTestId('slash-amount'), { target: { value: '1000000000' } })
+    await screen.findByText(/already recovered/)
     fireEvent.click(screen.getByTestId('slash-submit'))
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('Submission failed')
+    expect(alert.textContent).toBe('The network rejected this transaction, so it moved no USDC and changed nothing on this trade. Reload this page and check what has changed before you try once more. If it is rejected again, do not press again until you have checked two things: your wallet signs with the address you signed in with, and that address has enough XLM for the fee. If both are right, report this message.')
     expect(onSlashed).not.toHaveBeenCalled()
   })
 })
@@ -216,7 +283,7 @@ describe('SlashAction', () => {
 describe('SlashAction — what has already been recovered', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('defaults the amount to what is left, not to the full trade value', async () => {
+  it('puts what is left in the field only when the button is pressed, not the full trade value', async () => {
     vi.mocked(apiClient.getSlashState).mockResolvedValue({
       trade_amount: '1000000000',
       recovered: '600000000',
@@ -229,9 +296,11 @@ describe('SlashAction — what has already been recovered', () => {
         <SlashAction order={order('WITHDRAW', 'RELEASED')} onSlashed={vi.fn()} submitFn={vi.fn()} />
       </TestProviders>,
     )
-    await waitFor(() => {
-      expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('400000000')
-    })
+    await screen.findByTestId('slash-state')
+    await waitFor(() => expect((screen.getByTestId('slash-fill') as HTMLButtonElement).disabled).toBe(false))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('')
+    fireEvent.click(screen.getByTestId('slash-fill'))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('400000000')
   })
 
   it('tells the operator how much was already taken, so a repeat is visible', async () => {
@@ -250,7 +319,7 @@ describe('SlashAction — what has already been recovered', () => {
     const note = await screen.findByTestId('slash-state')
     await waitFor(() => expect(note.textContent).toContain('60.00 of 100.00'))
     expect(note.textContent).toContain('40.00 left')
-    expect(note.textContent).toContain('recovers twice')
+    expect(note.textContent).toContain('Each recovery is paid on top of the earlier ones, so check the figure above before you type an amount.')
   })
 
   it('re-reads the running total after a submission so the next click cannot repeat it', async () => {
@@ -264,18 +333,18 @@ describe('SlashAction — what has already been recovered', () => {
         <SlashAction
           order={order('WITHDRAW', 'RELEASED')}
           onSlashed={vi.fn()}
-          submitFn={vi.fn(async () => ({}))}
+          submitFn={vi.fn(async () => ({ status: 'SUCCESS' }))}
         />
       </TestProviders>,
     )
-    await waitFor(() =>
-      expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('1000000000'),
-    )
+    await waitFor(() => expect((screen.getByTestId('slash-fill') as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByTestId('slash-fill'))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('1000000000')
     fireEvent.click(screen.getByTestId('slash-submit'))
-    await waitFor(() =>
-      expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('0'),
-    )
+    await waitFor(() => expect(screen.getByTestId('slash-state').textContent).toContain('0.00 left'))
+    expect((screen.getByTestId('slash-amount') as HTMLInputElement).value).toBe('')
     expect((screen.getByTestId('slash-submit') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('slash-fill') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('falls back to the trade value when the running total cannot be read', async () => {

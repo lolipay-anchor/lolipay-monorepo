@@ -57,6 +57,8 @@ const apiClient = await import('@lolipay/api-client')
 const { queryClient } = await import('@/app/providers')
 
 const MOCK_ORDER = {
+  contract_id: null,
+  current_escrow_contract_id: 'CESCROW',
   id: 'order-1',
   trade_id: 'trade-abc',
   user_address: 'GUSER111AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',

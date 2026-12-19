@@ -28,6 +28,9 @@ import { UploadProofDto } from './dto/upload-proof.dto';
 import { UploadedFileLike } from './upload.util';
 import { ObjectStorageService } from '../storage/object-storage.service';
 
+export const STALE_RECOVER_PAGE_SENTENCE =
+  'This page is out of date, so nothing was sent. Reload it, then check how much has already been recovered before you press Recover. If you see this again after reloading, the console is still being updated. Try again in a few minutes.';
+
 export const UPLOAD_OPTS = {
   limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 4, fieldSize: 4096, parts: 6, ...NO_BRACKETED_FIELD_NAMES },
 };
@@ -144,11 +147,15 @@ export class OrderController {
     @Req() req: any,
     @Param('id') id: string,
     @Query('amount') amount: string,
+    @Query('expected_recovered') expectedRecovered: string,
   ) {
     if (!/^[0-9]+$/.test(amount ?? '')) {
       throw new BadRequestException('amount must be a whole number of USDC base units');
     }
-    return this.tx.buildSlashTx(id, req.user.address, BigInt(amount), req.user.role);
+    if (!/^[0-9]+$/.test(expectedRecovered ?? '')) {
+      throw new BadRequestException(STALE_RECOVER_PAGE_SENTENCE);
+    }
+    return this.tx.buildSlashTx(id, req.user.address, BigInt(amount), req.user.role, BigInt(expectedRecovered));
   }
 
   @Post(':id/proof')
@@ -202,6 +209,7 @@ export class OrderController {
   }
 
   @Post(':id/dispute-evidence')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @HttpCode(200)
   @Roles('user', 'lp', 'admin')
   @UseInterceptors(FileInterceptor('file', UPLOAD_OPTS))

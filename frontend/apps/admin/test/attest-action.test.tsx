@@ -50,6 +50,8 @@ const { client } = await import('@/lib/client')
 
 function makeOrder(overrides: Partial<import('@lolipay/api-client').Order> = {}) {
   return {
+    contract_id: null,
+    current_escrow_contract_id: 'CESCROW',
     id: 'order-attest-1',
     trade_id: 'a'.repeat(64),
     user_address: 'GUSERXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
