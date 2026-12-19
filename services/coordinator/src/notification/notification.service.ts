@@ -6,6 +6,8 @@ import { OutboxService } from '../outbox/outbox.service';
 import { PersonService } from '../person/person.service';
 import { EMAIL_OUTBOX_KIND } from '../email/email.service';
 import { signingCutoffSecs } from '../config/contract-limits';
+import { refundOpensAt } from '../order/dispute.util';
+import { formatDeadline } from '../sep24/interactive-page';
 
 const NOTIFICATIONS_PAGE_SIZE = 50;
 const NOTIFICATIONS_ORDER: Prisma.NotificationOrderByWithRelationInput[] = [
@@ -14,10 +16,36 @@ const NOTIFICATIONS_ORDER: Prisma.NotificationOrderByWithRelationInput[] = [
 ];
 
 type Role = 'user' | 'lp';
+interface Ref {
+  id: string;
+  payDeadline?: bigint | number | null;
+  confirmDeadline?: bigint | number | null;
+}
+
+function caseOf(id: string): string {
+  return `#${id.slice(-6).toUpperCase()}`;
+}
+
+function returnClause(flow: string, ref: Ref, word: 'cancelled' | 'closed' = 'cancelled'): string {
+  const at =
+    ref.payDeadline != null && ref.confirmDeadline != null
+      ? `after ${formatDeadline(refundOpensAt({ flow, payDeadline: BigInt(ref.payDeadline), confirmDeadline: BigInt(ref.confirmDeadline) }))}`
+      : 'once the escrow allows it';
+  return `If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays ${word}, it is in the escrow, and ${at} anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.`;
+}
+
+function providerClosedBody(isBuy: boolean, ref: Ref): string {
+  return isBuy
+    ? `Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. ${returnClause('TOP_UP', ref, 'closed')}`
+    : "Do not send rupiah for it. If the user's lock still reaches the network, the order opens again and you get a new notice.";
+}
 interface Msg {
   title: string;
   body: string;
 }
+
+const USER_DO_NOT_PAY =
+  'Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app. If the order opens again, you get a new notice. Then send rupiah only if the order page shows you an account to pay.';
 
 function messageFor(
   flow: string,
@@ -26,8 +54,10 @@ function messageFor(
   settledAt?: Date | null,
   payDeadline?: bigint | number | null,
   lpPenalized = false,
+  ref: Ref = { id: '' },
 ): Msg | null {
   const isBuy = flow === 'TOP_UP';
+  const caseNo = caseOf(ref.id);
   switch (status) {
     case 'MATCHED': {
       if (role !== 'lp') return null;
@@ -48,35 +78,50 @@ function messageFor(
     }
     case 'MATCHED_EXPIRED':
       if (role === 'user')
-        return { title: 'Order expired', body: 'Your order was not completed on-chain in time and was cancelled.' };
+        return isBuy
+          ? { title: 'Order expired', body: `Case ${caseNo}: this order was not completed in time and was closed. ${USER_DO_NOT_PAY}` }
+          : {
+              title: 'Order expired',
+              body: `Case ${caseNo}: this order was not completed in time and was closed before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then check this order and your wallet before you start a new one. If the lock still reaches the network, the order opens again and you get a new notice.`,
+            };
       return lpPenalized
         ? {
             title: 'Assignment expired — you have been set unavailable',
-            body: 'The order assigned to you was not completed on-chain in time, so this anchor has set you unavailable and you will not be assigned new orders. Set yourself available again on your dashboard, where the readiness list shows your stake and payment method. If your transaction reaches the network after this, the order will reopen and you will be told.',
+            body: `The order assigned to you was not completed on-chain in time, so this anchor has set you unavailable and you will not be assigned new orders. Set yourself available again on your dashboard, where the readiness list shows your stake and payment method. ${providerClosedBody(isBuy, ref)}`,
           }
         : {
             title: 'Assignment expired',
-            body: 'The order assigned to you was not completed on-chain in time and the assignment has been closed. If your transaction reaches the network after this, the order will reopen and you will be told.',
+            body: `The order assigned to you was not completed on-chain in time and the assignment has been closed. ${providerClosedBody(isBuy, ref)}`,
           };
     case 'CANCELLED':
       return role === 'user'
-        ? { title: 'Order cancelled', body: 'Your order was cancelled before it was funded on-chain.' }
-        : { title: 'Assignment cancelled', body: 'The order assigned to you was cancelled before anything was locked on chain, so nothing is needed from you. If your transaction reaches the network after this, the order will reopen and you will be told.' };
+        ? isBuy
+          ? { title: 'Order cancelled', body: `Case ${caseNo}: this order was cancelled. ${USER_DO_NOT_PAY}` }
+          : {
+              title: 'Order cancelled',
+              body: `Case ${caseNo}: this order was cancelled before lolipay saw your USDC locked. If you signed the lock, wait five minutes, then check this order and your wallet before you start a new one. If the lock still reaches the network, the order opens again and you get a new notice.`,
+            }
+        : {
+            title: 'Assignment cancelled',
+            body: isBuy
+              ? `Case ${caseNo}: this order was cancelled. Do not lock USDC for it. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. ${returnClause('TOP_UP', ref)}`
+              : `Case ${caseNo}: this order was cancelled. ${providerClosedBody(false, ref)}`,
+          };
     case 'FUNDED':
       if (isBuy)
         return role === 'user'
           ? { title: 'USDC locked', body: 'The merchant locked the USDC — pay now to receive it.' }
           : { title: 'You locked USDC', body: 'USDC is locked in escrow for your order.' };
       return role === 'user'
-        ? { title: 'USDC locked', body: 'Your USDC is locked — waiting for the merchant to pay.' }
-        : { title: 'Seller locked USDC', body: 'Pay the seller, then mark it paid to receive the USDC.' };
+        ? { title: 'USDC locked', body: `Case ${caseNo}: your USDC is locked. The provider has not marked the rupiah as sent yet. If that does not happen in time, your USDC can go back to your wallet. The order page shows until when.` }
+        : { title: 'Seller locked USDC', body: `Case ${caseNo}: the seller's USDC is locked. Open the provider app and find the order. Send rupiah only while the order card shows you the account to pay, then mark the order as paid there. If the card shows no account, do not send rupiah. If you cannot find the order, do not send any either, and write to support@lolipay.app.` };
     case 'FIAT_PAID':
       if (isBuy)
         return role === 'user'
           ? { title: 'Payment marked', body: 'Waiting for the merchant to release your USDC.' }
           : {
               title: 'Marked as paid on chain',
-              body: 'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it from Assignments. If it is not, open a dispute there.',
+              body: 'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it in the provider app. If it is not, open a dispute there.',
             };
       return role === 'user'
         ? { title: 'Merchant paid', body: 'Confirm you received it to release the USDC.' }
@@ -94,7 +139,7 @@ function messageFor(
         return role === 'user'
           ? {
               title: 'Order refunded',
-              body: 'The USDC was returned to the merchant. You were not charged, and you can still open a dispute on this order for a short time.',
+              body: `Case ${caseNo}: the USDC went back to the provider and did not come to you. If you sent no rupiah, there is nothing to do. If you sent rupiah for this order, open it at app.lolipay.app with the same wallet, and open a dispute while it shows a dispute deadline.`,
             }
           : {
               title: 'Order refunded',
@@ -107,7 +152,7 @@ function messageFor(
           }
         : {
             title: 'Order refunded',
-            body: 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute from your assignments now — the window to do it is short.',
+            body: 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.',
           };
     case 'DISPUTED':
       if (settledAt) {
@@ -141,14 +186,15 @@ export class NotificationService {
       flow: string;
       settledAt?: Date | null;
       payDeadline?: bigint | number | null;
+      confirmDeadline?: bigint | number | null;
     },
     status: string,
     lpPenalized = false,
   ): Promise<void> {
     const rows: any[] = [];
-    const u = messageFor(order.flow, status, 'user', order.settledAt, order.payDeadline, lpPenalized);
+    const u = messageFor(order.flow, status, 'user', order.settledAt, order.payDeadline, lpPenalized, order);
     if (u) rows.push({ address: order.userAddress, orderId: order.id, event: status, ...u });
-    const l = messageFor(order.flow, status, 'lp', order.settledAt, order.payDeadline, lpPenalized);
+    const l = messageFor(order.flow, status, 'lp', order.settledAt, order.payDeadline, lpPenalized, order);
     if (l && order.lpWallet && order.lpWallet !== order.userAddress) {
       rows.push({ address: order.lpWallet, orderId: order.id, event: status, ...l });
     }

@@ -11,6 +11,7 @@ const ADMIN_ADDR = 'GADMIN000000000000000000000000000000000000000000000000A';
 function makePrisma(lpRow: any) {
   const audits: any[] = [];
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     lp: {
       findUnique: jest.fn().mockResolvedValue(lpRow),
       update: jest.fn().mockImplementation(async ({ data }: any) => ({ ...lpRow, ...data })),
@@ -57,15 +58,16 @@ describe('LpService.apply — a provider must not be able to clear its own sanct
   });
 
   it('never clears the administrator note on any re-application', async () => {
-    const { service, prisma } = svc({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'APPROVED', approvalNote: 'approved after review' });
+    const { service, prisma } = svc({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'PENDING', approvalNote: 'approved after review' });
     await service.apply(LP_ADDR, 'x@y.z', 'proof');
     const data = prisma.lp.update.mock.calls[0][0].data;
     expect(data).not.toHaveProperty('approvalNote');
-    expect(data.status).toBe('PENDING');
+    expect(prisma.lp.update.mock.calls[0][0].where.status).toBe('PENDING');
+    expect(data).not.toHaveProperty('status');
   });
 
   it('never clears an already-recorded personId when the wallet link cannot be resolved (e.g. revoked)', async () => {
-    const { service, prisma } = svc({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'APPROVED', personId: 'person-1' });
+    const { service, prisma } = svc({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'PENDING', personId: 'person-1' });
     prisma.walletLink.findUnique.mockResolvedValue(null);
     await service.apply(LP_ADDR, 'x@y.z', 'proof');
     const data = prisma.lp.update.mock.calls[0][0].data;
@@ -73,7 +75,7 @@ describe('LpService.apply — a provider must not be able to clear its own sanct
   });
 
   it('fills in a personId on re-application that an admin-registered provider never had', async () => {
-    const { service, prisma } = svc({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'APPROVED', personId: null });
+    const { service, prisma } = svc({ id: 'lp-1', stellarAddress: LP_ADDR, status: 'PENDING', personId: null });
     prisma.walletLink.findUnique.mockResolvedValue({ stellarAddress: LP_ADDR, personId: 'person-1', status: 'ACTIVE' });
     await service.apply(LP_ADDR, 'x@y.z', 'proof');
     const data = prisma.lp.update.mock.calls[0][0].data;

@@ -343,7 +343,7 @@ export class Sep24Service {
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && !(row.order as any)?.settledAt && ['FUNDED', 'FIAT_PAID', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
+      return page('Verification refused', `<p>${escapeHtml((state.refusedAnywhere as any)?.rejectionReason ?? (kyc?.status === 'REJECTED' ? kyc.rejectionReason : undefined) ?? 'This identity was refused.')}</p>${withdrawing && !(row.order as any)?.settledAt && ['FUNDED', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
@@ -396,7 +396,7 @@ export class Sep24Service {
       return page(
         'Your USDC is in escrow',
         [
-          `<p>The provider says they are sending <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account. This page refreshes itself.</p>`,
+          `<p>The next step is for the provider to send <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)} to your bank account. They have not marked it as sent yet. This page refreshes itself.</p>`,
           '<p>When they mark it sent, a button appears here. <strong>That is their claim, not proof.</strong> Check your own bank account before you press it. It asks for your second signature, which releases your USDC to them.</p>',
           '<p>Keep this window open and your device awake. If it closes, the order carries on without it.</p>',
           until
@@ -485,7 +485,7 @@ export class Sep24Service {
             `<p>If you did send that money, keep your transfer receipt. Keep ${ref ? `the reference <strong>${ref}</strong> and ` : ''}this transaction id: <strong>${txId}</strong>.</p>`,
           ]
         : [
-            '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong> The rupiah account on this deposit belongs to the provider, not to this anchor.</p>',
+            '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong> If you sent no rupiah, there is nothing to do. If you were shown an account to pay, it belongs to the provider, not to this anchor.</p>',
             `<p>If you did send the rupiah, keep your transfer receipt${ref ? `, the reference <strong>${ref}</strong> and` : ' and'} this transaction id: <strong>${txId}</strong>.</p>`,
           ];
       return page(
@@ -532,9 +532,10 @@ export class Sep24Service {
       );
     }
     const status = sep24Status(row.order as any, row.flow);
+    const [closing] = status === 'expired' ? await this.dress([row]) : [];
     return page(
       withdrawing ? 'Withdrawal status' : 'Deposit status',
-      `<p>Status: <strong>${escapeHtml(status)}</strong></p>`,
+      `<p>Status: <strong>${escapeHtml(status)}</strong></p>${closing?.message ? `<p>${escapeHtml(closing.message)}</p>` : ''}`,
       settledRefreshSecs(status),
     );
   }
@@ -554,7 +555,7 @@ export class Sep24Service {
     state?: { screenedElsewhere?: unknown; refusedAnywhere?: unknown },
   ) {
     if (state?.refusedAnywhere) {
-      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: null });
+      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: (row.order?.status as any) ?? null, flow: row.flow });
     }
     const screened = Boolean(state?.screenedElsewhere);
     return interactiveScreen({
@@ -728,7 +729,7 @@ export class Sep24Service {
             orderId,
             event: 'USER_CLAIMED_PAID',
             title: subject,
-            body: `Check your ${RAIL_WORDS[claimed.rail]} for ${formatFiat(claimed.fiatAmount)} ${claimed.fiatCurrency}. That is their claim, not proof. If it is there, open Assignments and press Confirm receipt & release before ${refundAtIso}. If it is not, do not press it.`,
+            body: `Check your ${RAIL_WORDS[claimed.rail]} for ${formatFiat(claimed.fiatAmount)} ${claimed.fiatCurrency}. That is their claim, not proof. If it is there, open the order in the provider app and press Confirm receipt & release before ${refundAtIso}. If it is not, do not press it.`,
           },
         ],
         skipDuplicates: true,

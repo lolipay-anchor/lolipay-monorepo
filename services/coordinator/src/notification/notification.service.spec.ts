@@ -172,7 +172,7 @@ describe('NotificationService', () => {
     const userRow = arg.data.find((r: any) => r.address === 'GU');
     const lpRow = arg.data.find((r: any) => r.address === 'GL');
     expect(userRow.body).not.toEqual(lpRow.body);
-    expect(userRow.body.toLowerCase()).toContain('your order');
+    expect(userRow.body).toContain('Do not send rupiah');
     expect(lpRow.body.toLowerCase()).toContain('assigned');
   });
 
@@ -186,7 +186,7 @@ describe('NotificationService', () => {
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       const lp = rows.find((r: any) => r.address === 'GL');
       expect(lp.body).toBe(
-        'The order assigned to you was not completed on-chain in time and the assignment has been closed. If your transaction reaches the network after this, the order will reopen and you will be told.',
+        'The order assigned to you was not completed on-chain in time and the assignment has been closed. Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays closed, it is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.',
       );
     });
 
@@ -201,7 +201,7 @@ describe('NotificationService', () => {
       const lp = rows.find((r: any) => r.address === 'GL');
       expect(lp.title).toBe('Assignment expired — you have been set unavailable');
       expect(lp.body).toBe(
-        'The order assigned to you was not completed on-chain in time, so this anchor has set you unavailable and you will not be assigned new orders. Set yourself available again on your dashboard, where the readiness list shows your stake and payment method. If your transaction reaches the network after this, the order will reopen and you will be told.',
+        'The order assigned to you was not completed on-chain in time, so this anchor has set you unavailable and you will not be assigned new orders. Set yourself available again on your dashboard, where the readiness list shows your stake and payment method. Do not lock USDC for this order now. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays closed, it is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.',
       );
     });
   });
@@ -324,18 +324,73 @@ describe('NotificationService', () => {
     expect(lp.body).not.toMatch(/free to accept other orders/);
   });
 
-  it('CANCELLED: the provider is told the pinned sentence verbatim, for BOTH flows — no flow branch (product-strategist, 2026-09-22)', async () => {
-    const bodies = new Set<string>();
+  it('CANCELLED: the provider text differs by flow, and carries the case number', async () => {
+    const out: Record<string, string> = {};
     for (const flow of ['TOP_UP', 'WITHDRAW']) {
       const { svc, prisma } = make();
-      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow }, 'CANCELLED');
+      await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow }, 'CANCELLED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
-      bodies.add(rows.find((r: any) => r.address === 'GL').body);
+      out[flow] = rows.find((r: any) => r.address === 'GL').body;
     }
-    expect(bodies.size).toBe(1);
-    expect([...bodies][0]).toBe(
-      'The order assigned to you was cancelled before anything was locked on chain, so nothing is needed from you. If your transaction reaches the network after this, the order will reopen and you will be told.',
+    expect(out.TOP_UP).toBe(
+      'Case #ABC123: this order was cancelled. Do not lock USDC for it. If you already signed the lock, it can still go through. If the order then opens again, you get a new notice. If no USDC left your wallet for this order, there is nothing to get back. If it did leave, or still leaves, and the order stays cancelled, it is in the escrow, and once the escrow allows it anyone can send the transaction that returns it to your wallet in full. This does not always happen by itself. If it does not come back, write to support@lolipay.app.',
     );
+    expect(out.WITHDRAW).toBe(
+      "Case #ABC123: this order was cancelled. Do not send rupiah for it. If the user's lock still reaches the network, the order opens again and you get a new notice.",
+    );
+  });
+
+  it('CANCELLED, top-up, with both deadlines: the provider is told the instant the refund opens, in WIB', async () => {
+    const { svc, prisma } = make();
+    await svc.notifyOrderStatus(
+      { id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'TOP_UP', payDeadline: 1_800_000_000n, confirmDeadline: 1_800_086_400n },
+      'CANCELLED',
+    );
+    const rows = prisma.notification.createMany.mock.calls[0][0].data;
+    expect(rows.find((r: any) => r.address === 'GL').body).toContain('after 15 January 2027 at 16:00 WIB anyone can send');
+  });
+
+  it('CANCELLED, top-up: the depositor is told not to pay and what to do if they already did', async () => {
+    const { svc, prisma } = make();
+    await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'TOP_UP' }, 'CANCELLED');
+    const rows = prisma.notification.createMany.mock.calls[0][0].data;
+    expect(rows.find((r: any) => r.address === 'GU').body).toBe(
+      'Case #ABC123: this order was cancelled. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app. If the order opens again, you get a new notice. Then send rupiah only if the order page shows you an account to pay.',
+    );
+  });
+
+  it.each([
+    ['CANCELLED', 'Order cancelled', 'this order was cancelled before lolipay saw your USDC locked.'],
+    ['MATCHED_EXPIRED', 'Order expired', 'this order was not completed in time and was closed before lolipay saw your USDC locked.'],
+  ])('%s, withdrawal: the user who may have signed is told to wait five minutes and check', async (status, title, head) => {
+    const { svc, prisma } = make();
+    await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, status);
+    const user = prisma.notification.createMany.mock.calls[0][0].data.find((r: any) => r.address === 'GU');
+    expect(user.title).toBe(title);
+    expect(user.body).toBe(
+      `Case #ABC123: ${head} If you signed the lock, wait five minutes, then check this order and your wallet before you start a new one. If the lock still reaches the network, the order opens again and you get a new notice.`,
+    );
+  });
+
+  it('FUNDED withdrawal: the user is told the provider has not marked the rupiah as sent, and that the USDC can go back', async () => {
+    const { svc, prisma } = make();
+    await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'FUNDED');
+    const user = prisma.notification.createMany.mock.calls[0][0].data.find((r: any) => r.address === 'GU');
+    expect(user.body).toBe(
+      'Case #ABC123: your USDC is locked. The provider has not marked the rupiah as sent yet. If that does not happen in time, your USDC can go back to your wallet. The order page shows until when.',
+    );
+  });
+
+  it('FUNDED withdrawal: every provider gets the one text that promises no account', async () => {
+    const { svc, prisma } = make();
+    await svc.notifyOrderStatus({ id: 'order-abc123', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'FUNDED');
+    const rows = prisma.notification.createMany.mock.calls[0][0].data;
+    const lp = rows.find((r: any) => r.address === 'GL');
+    expect(lp.title).toBe('Seller locked USDC');
+    expect(lp.body).toBe(
+      "Case #ABC123: the seller's USDC is locked. Open the provider app and find the order. Send rupiah only while the order card shows you the account to pay, then mark the order as paid there. If the card shows no account, do not send rupiah. If you cannot find the order, do not send any either, and write to support@lolipay.app.",
+    );
+    expect(lp.body).not.toContain('Pay the seller');
   });
 
   it('CANCELLED: neither message names who cancelled — either party may cancel and messageFor is never told which', async () => {
@@ -419,7 +474,7 @@ describe('NotificationService', () => {
       await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'TOP_UP' }, 'REFUNDED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GU').body).toBe(
-        'The USDC was returned to the merchant. You were not charged, and you can still open a dispute on this order for a short time.',
+        'Case #O1: the USDC went back to the provider and did not come to you. If you sent no rupiah, there is nothing to do. If you sent rupiah for this order, open it at app.lolipay.app with the same wallet, and open a dispute while it shows a dispute deadline.',
       );
     });
 
@@ -446,7 +501,7 @@ describe('NotificationService', () => {
       await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'REFUNDED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GL').body).toBe(
-        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute from your assignments now — the window to do it is short.',
+        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.',
       );
     });
   });
@@ -609,7 +664,7 @@ describe('NotificationService', () => {
   describe('FIAT_PAID on a top-up — the provider is told the order is marked as paid on chain, a sentence that is true whoever marked it', () => {
     const TITLE = 'Marked as paid on chain';
     const BODY =
-      'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it from Assignments. If it is not, open a dispute there.';
+      'This order is now marked as paid on chain, so it can only be released or settled through a dispute. If the rupiah is in your account and you have not released yet, release it in the provider app. If it is not, open a dispute there.';
     const order = { id: 'o1', userAddress: 'GU', lpWallet: 'GL', lpId: 'lp1', flow: 'TOP_UP' };
 
     it('writes the provider the pinned title and body, in the in-app row addressed to the provider', async () => {

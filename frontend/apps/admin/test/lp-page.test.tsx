@@ -193,6 +193,37 @@ describe('LPs page', () => {
     })
   })
 
+  it('a failed background poll keeps the list and the typed note, and shows the error above them', async () => {
+    vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
+    render(
+      <TestProviders kit={fakeKit}>
+        <LPsPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByText('Approve')).toBeTruthy())
+    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.change(await screen.findByPlaceholderText(/Optional note/i), { target: { value: 'checked the proof' } })
+
+    vi.mocked(apiClient.getLps).mockRejectedValue(new Error('network down'))
+    await queryClient.invalidateQueries({ queryKey: ['lps', 'ALL'] })
+    await waitFor(() => expect(queryClient.getQueryState(['lps', 'ALL'])?.status).toBe('error'))
+
+    expect(screen.getByText('Failed to load LPs. Please try again.')).toBeTruthy()
+    expect((screen.getByPlaceholderText(/Optional note/i) as HTMLTextAreaElement).value).toBe('checked the proof')
+    expect(screen.getByText('Approve')).toBeTruthy()
+  })
+
+  it('shows the error and no list when the first read fails', async () => {
+    vi.mocked(apiClient.getLps).mockRejectedValue(new Error('network down'))
+    render(
+      <TestProviders kit={fakeKit}>
+        <LPsPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByText('Failed to load LPs. Please try again.')).toBeTruthy())
+    expect(screen.queryByText('Approve')).toBeNull()
+  })
+
   it('clicking Confirm Approve calls setLpStatus with correct args', async () => {
     vi.mocked(apiClient.getLps).mockResolvedValue([MOCK_LP])
     vi.mocked(apiClient.setLpStatus).mockResolvedValueOnce({

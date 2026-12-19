@@ -342,7 +342,7 @@ describe('OrderStatus component', () => {
     })
     expect(screen.getByText('Refund open')).toBeTruthy()
     expect(screen.getByText('The merchant did not confirm your payout in time.')).toBeTruthy()
-    expect(screen.queryByText(/Waiting for the merchant to pay/)).toBeNull()
+    expect(screen.queryByText(/Your USDC is locked\. The provider has not marked/)).toBeNull()
   })
 
   it(

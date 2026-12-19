@@ -24,6 +24,8 @@ function matches(r: Row, where: any): boolean {
   return true;
 }
 
+const LP_ADDRESS = 'GLPADDRESSFEED';
+
 function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; to: string }) {
   const rows: Row[] = [
     row('created', 'CREATED'),
@@ -34,17 +36,25 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
     row('released', 'RELEASED'),
     row('other-lp-matched', 'MATCHED', OTHER_LP_ID),
   ];
+  const order: string[] = [];
   const client: any = {
+    $executeRaw: jest.fn(async (_s: TemplateStringsArray, ...v: unknown[]) => {
+      order.push(`lock:${String(v[1])}`);
+      return 0;
+    }),
     lp: {
-      findUnique: jest.fn(async () => ({
+      findUnique: jest.fn(async () => {
+        order.push('lp.findUnique');
+        return ({
         id: LP_ID,
         status: lpStatus,
         approvalNote: null,
         approvedAt: null,
         liquidityProof: 'proof',
         contact: 'tg:@lp',
-      })),
-      update: jest.fn(async ({ data }: any) => ({ id: LP_ID, ...data })),
+      });
+      }),
+      update: jest.fn(async ({ data }: any) => ({ id: LP_ID, stellarAddress: LP_ADDRESS, ...data })),
     },
     order: {
       findMany: jest.fn(async ({ where }: any) => {
@@ -64,12 +74,15 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
     adminAudit: { create: jest.fn(async () => ({})) },
   };
   const atTransactionClose: Row[] = [];
+  const timeline: string[] = [];
   client.$transaction = jest.fn(async (cb: any) => {
     const out = await cb(client);
+    timeline.push('closed');
     atTransactionClose.push(...rows.map((r) => ({ ...r })));
     return out;
   });
-  const notifications = { notifyOrderStatus: jest.fn() } as any;
+  const notifications = { notifyOrderStatus: jest.fn(async () => { timeline.push('notice'); }) } as any;
+  const realtime = { dropLpAssignments: jest.fn(async (_a: string) => { timeline.push('feed'); }) } as any;
   const svc = new AdminService(
     client,
     {} as any,
@@ -79,8 +92,9 @@ function build(lpStatus = 'APPROVED', advanceBetweenStatements?: { id: string; t
     {} as any,
     notifications,
     unfundedSignerRead(),
+    realtime,
   );
-  return { svc, client, rows, atTransactionClose, notifications };
+  return { svc, client, rows, atTransactionClose, notifications, order, realtime, timeline };
 }
 
 const statusOf = (rows: Row[], id: string) => rows.find((r) => r.id === id)!.status;
@@ -207,5 +221,50 @@ describe('an order that moves on between the read and the write is never announc
     await svc.setStatus(LP_ID, 'REVOKED', 'stood down', 'GADMINTEST').catch(() => undefined);
 
     expect(statusOf(rows, 'awaiting')).toBe('FUNDED');
+  });
+});
+
+describe('standing a provider down takes the capacity lock first, so order creation cannot slip a match in', () => {
+  it.each([['SUSPENDED'], ['REVOKED']])('locks the provider before reading it when %s', async (status) => {
+    const { svc, order } = build();
+    await svc.setStatus(LP_ID, status as any, 'stood down', 'GADMINTEST');
+    expect(order.slice(0, 2)).toEqual([`lock:${LP_ID}`, 'lp.findUnique']);
+  });
+
+  it('takes no lock when the provider is being approved', async () => {
+    const { svc, client } = build('PENDING');
+    await svc.setStatus(LP_ID, 'APPROVED', 'welcome', 'GADMINTEST');
+    expect(client.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('standing a provider down also closes its live assignment feed', () => {
+  it.each([['SUSPENDED'], ['REVOKED']])('drops the wallet from lp:assignments after the commit when %s', async (status) => {
+    const { svc, realtime, atTransactionClose } = build();
+    await svc.setStatus(LP_ID, status as any, 'stood down', 'GADMINTEST');
+    expect(realtime.dropLpAssignments).toHaveBeenCalledTimes(1);
+    expect(realtime.dropLpAssignments).toHaveBeenCalledWith(LP_ADDRESS);
+    expect(atTransactionClose).not.toHaveLength(0);
+  });
+
+  it('closes the feed after the transaction has closed and before the first notice goes out', async () => {
+    const { svc, timeline } = build();
+    await svc.setStatus(LP_ID, 'REVOKED', 'stood down', 'GADMINTEST');
+    expect(timeline.indexOf('closed')).toBeGreaterThanOrEqual(0);
+    expect(timeline.indexOf('feed')).toBeGreaterThan(timeline.indexOf('closed'));
+    expect(timeline.indexOf('notice')).toBeGreaterThan(timeline.indexOf('feed'));
+  });
+
+  it('does not touch the feed when the provider is approved', async () => {
+    const { svc, realtime } = build('PENDING');
+    await svc.setStatus(LP_ID, 'APPROVED', 'welcome', 'GADMINTEST');
+    expect(realtime.dropLpAssignments).not.toHaveBeenCalled();
+  });
+
+  it('still returns the stood-down provider when the feed cannot be reached', async () => {
+    const { svc, realtime } = build();
+    realtime.dropLpAssignments.mockRejectedValue(new Error('socket server gone'));
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await expect(svc.setStatus(LP_ID, 'REVOKED', 'stood down', 'GADMINTEST')).resolves.toMatchObject({ status: 'REVOKED' });
   });
 });

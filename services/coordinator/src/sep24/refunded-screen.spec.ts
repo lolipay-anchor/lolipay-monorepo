@@ -101,11 +101,11 @@ describe('the refunded screen a depositor who said they had paid sees', () => {
 });
 
 describe('the refunded screen a depositor who never said they had paid sees', () => {
-  it('says the deposit was not completed, and that the rupiah account on it belongs to the provider', async () => {
+  it('says the deposit was not completed, and that there is nothing to do if no rupiah was sent', async () => {
     const html = await refundedDeposit();
     expect(html).toContain('<h1>This deposit was not completed</h1>');
     expect(html).toContain(
-      '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong> The rupiah account on this deposit belongs to the provider, not to this anchor.</p>',
+      '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong> If you sent no rupiah, there is nothing to do. If you were shown an account to pay, it belongs to the provider, not to this anchor.</p>',
     );
   });
 

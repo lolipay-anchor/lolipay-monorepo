@@ -362,8 +362,8 @@ export default async function AnchorPage() {
         <Points
           items={[
             'GET /customer returns what this anchor holds and what it still needs. It is where your wallet reads identity state; the SEP-24 transaction record also carries kyc_verified. On testnet, kyc_verified can be true after a test identity check, which does not confirm a real document.',
-            'PUT /customer accepts the fields it names and answers 202. The account and memo you send must match the ones your token speaks for, or it is refused.',
-            'DELETE /customer/:account removes the verification this anchor holds for that person and clears the contact detail stored with it. One thing it does not remove: a refusal. The anchor keeps the fact that an identity was refused and clears its details.',
+            'PUT /customer accepts the text fields that GET /customer names, as JSON, a URL-encoded form or multipart, and answers 202. It takes no files: a request that carries one is refused, because the person shows their document to the identity provider. You can leave out account and memo, because your token already names the customer. If you send account, send the G address, also when your token is for an M address. Send memo only when your token carries a separate memo, and send the same one. Anything else is refused. If you send an id, send the one this anchor returned for this customer. The id of another customer answers 404.',
+            'DELETE /customer/:account removes the verification this anchor holds for that person and clears the contact detail stored with it. It does not remove everything. The person\'s orders stay, with the payout account given for them. If an identity was refused, the anchor keeps that fact and clears its details. Records held by the identity provider are not deleted by this request. The request is refused with a 409, and nothing is removed, while the person has an order with USDC locked in escrow that is not yet marked as paid on chain and whose time limit has not passed. Once the order is marked as paid on chain, or is in dispute, it no longer stops the request. The message gives the time after which you can send the request again. Show it to the person as it is, and send the request again yourself, because the anchor does not do it later.',
           ]}
         />
         <P>
@@ -413,7 +413,7 @@ export default async function AnchorPage() {
             {
               term: 'expired',
               detail:
-                'This anchor gave up on the order: because the person cancelled it, because it went stale before a provider funded it, or because this anchor stood the provider down. It does not by itself tell you that no escrow was funded, and it is not terminal. Do not present it to the person as a closed transaction and do not stop polling on it: a transaction that reports expired can afterwards report any status this anchor reports for a live trade, up to completed or refunded.',
+                'This anchor gave up on the order: because the person cancelled it, because it went stale before a provider funded it, or because this anchor stood the provider down. It does not by itself tell you that no escrow was funded, and it is not terminal. Do not present it to the person as final, and do not stop polling on it: a transaction that reports expired can afterwards report any status this anchor reports for a live trade, up to completed or refunded.',
             },
           ]}
         />

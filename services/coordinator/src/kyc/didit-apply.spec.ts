@@ -680,7 +680,9 @@ describe('forgetting a customer reaches every refusal that person carries, and n
     const tx: any = {
       $executeRaw: jest.fn(async () => 0),
       person: { update: jest.fn(async () => ({})), updateMany: jest.fn(async () => ({ count: 0 })) },
+      order: { findFirst: jest.fn(async () => null) },
       kycVerification: {
+        deleteMany: jest.fn(async () => ({ count: own && own.status !== 'REJECTED' ? 1 : 0 })),
         findMany: jest.fn(async () => refusals),
         updateMany: jest.fn(async (args: any) => {
           updates.push(args);

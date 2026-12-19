@@ -22,6 +22,7 @@ import {
   getCreateTradeTx,
   getConfirmReleaseTx,
   cancelOrder,
+  ApiError,
 } from '@lolipay/api-client'
 import { DarkHeroCard, StatusPill, Stepper, Countdown, HoldToRelease, SkeletonList } from '@lolipay/ui'
 import { client } from '@/lib/client'
@@ -65,6 +66,10 @@ function formatDeadline(ms: number): string {
 
 function caseId(orderId: string): string {
   return '#' + orderId.slice(-6).toUpperCase()
+}
+
+function isPast(ms: number | null): boolean {
+  return ms !== null && ms <= Date.now()
 }
 
 function useElapsed(deadlineMs: number | null): boolean {
@@ -144,12 +149,14 @@ export function OrderStatus({ id, submitFn }: Props) {
     toast('Reference copied', 'success')
   }
 
-  const { data: order, isLoading, error } = useQuery({
+  const { data: order, isLoading, error, fetchStatus, dataUpdatedAt } = useQuery({
     queryKey: ['order', id],
     queryFn: () => getOrder(client, id),
     refetchInterval: (q) => {
       const status = q.state?.data?.status
-      if (!status || isTerminal(status)) return false
+      if (!status) return false
+      if (status === 'DISPUTED') return 30_000
+      if (isTerminal(status)) return false
       return 5000
     },
   })
@@ -162,6 +169,10 @@ export function OrderStatus({ id, submitFn }: Props) {
   useElapsed(cd && !cd.expired ? cd.deadline * 1000 : null)
   useElapsed(order?.post_settle_dispute_until ? Date.parse(order.post_settle_dispute_until) : null)
 
+  const oldAfterMs = order?.status === 'DISPUTED' ? 90_000 : order && !isTerminal(order.status) ? 20_000 : null
+  const oldAtMs = oldAfterMs === null ? null : dataUpdatedAt + oldAfterMs
+  const wentOld = useElapsed(oldAtMs)
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-lp-paper px-[18px] pt-4">
@@ -170,7 +181,9 @@ export function OrderStatus({ id, submitFn }: Props) {
     )
   }
 
-  if (error || !order) {
+  const accessLost = error instanceof ApiError && (error.status === 401 || error.status === 403)
+
+  if (!order || accessLost) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-lp-paper">
         <p className="text-sm text-lp-muted">
@@ -195,14 +208,25 @@ export function OrderStatus({ id, submitFn }: Props) {
     (order.flow === 'TOP_UP' && order.status === 'REFUNDED' && order.resolution === 'released') ||
     (order.flow === 'WITHDRAW' && order.status === 'RELEASED' && order.resolution === 'refunded')
   const canPostSettleDispute =
-    postSettleDeadlineMs != null && postSettleDeadlineMs > Date.now() && !decidedForUser
+    postSettleDeadlineMs != null && !isPast(postSettleDeadlineMs) && !decidedForUser
 
-  const paymentWindowClosed = pastDeadline || (payDeadlineMs !== null && payDeadlineMs <= Date.now())
-  const refundWindowOpen = refundElapsed || (refundOpensAtMs !== null && refundOpensAtMs <= Date.now())
+  const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
+  const cannotRefresh =
+    !!error || fetchStatus === 'paused' || wentOld || isPast(oldAtMs)
+  const closedStale = cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed
+  const dangerousStale =
+    cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
+  const refundWindowOpen = refundElapsed || isPast(refundOpensAtMs)
 
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
       <main className="flex flex-1 flex-col gap-3.5 px-[18px] pt-4 animate-lp-rise">
+        {cannotRefresh && !dangerousStale && (
+          <p role="status" className="text-[13px] text-lp-ink" data-testid="refresh-failed">
+            We could not refresh this order. What you see may be out of date.
+          </p>
+        )}
+
         {}
         <DarkHeroCard>
           <div className="flex items-start justify-between gap-2">
@@ -229,7 +253,7 @@ export function OrderStatus({ id, submitFn }: Props) {
         {!lpPaysFiat && !isTerminal(order.status) && <TrustlineNotice />}
 
         {}
-        {cd && (
+        {cd && !(cd.expired && cannotRefresh) && !closedStale && (
           <div className="flex items-center justify-between rounded-lp-card border border-lp-line bg-lp-surface px-4 py-[14px]">
             <span className="text-[13px] text-lp-muted">{cd.label}</span>
             {cd.expired ? (
@@ -245,18 +269,22 @@ export function OrderStatus({ id, submitFn }: Props) {
         )}
 
         {}
-        <EscrowLocked status={order.status} />
+        {!(cannotRefresh && !isTerminal(order.status)) && !(order.status === 'DISPUTED' && order.settled_at) && (
+          <EscrowLocked status={order.status} />
+        )}
 
         {}
-        <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
-          <Stepper
-            steps={steps.map((s, i) => ({
-              label: s.label,
-              state: s.state,
-              at: i === 0 ? new Date(order.created_at).toLocaleString('id-ID') : undefined,
-            }))}
-          />
-        </div>
+        {!(!lpPaysFiat && order.status === 'FUNDED' && (paymentWindowClosed || cannotRefresh)) && (
+          <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
+            <Stepper
+              steps={steps.map((s, i) => ({
+                label: s.label,
+                state: s.state,
+                at: i === 0 ? new Date(order.created_at).toLocaleString('id-ID') : undefined,
+              }))}
+            />
+          </div>
+        )}
 
         {}
         {}
@@ -271,7 +299,9 @@ export function OrderStatus({ id, submitFn }: Props) {
                   Do not start a transfer now.
                 </p>
                 <p className="text-[13px] text-lp-ink-soft">
-                  {refundWindowOpen ? (
+                  {closedStale
+                    ? 'When this page last refreshed, this order was not marked as paid. This page tries again by itself while it is open.'
+                    : refundWindowOpen ? (
                     <>
                       Your USDC has not moved, but lolipay can no longer confirm a transfer for
                       you. The escrow can now be returned to the provider.
@@ -302,9 +332,10 @@ export function OrderStatus({ id, submitFn }: Props) {
                   </>
                 )}
                 <p className="mt-3 text-[13px] text-lp-ink-soft">
-                  <span className="font-semibold text-lp-ink">Already transferred?</span> Keep
-                  your receipt and stay on this page — it updates on its own. If the escrow is
-                  returned to the provider and you did pay, open a dispute from this page.
+                  <span className="font-semibold text-lp-ink">Already transferred?</span>{' '}
+                  {closedStale
+                    ? 'Do not send it again, and keep your receipt. Once this page refreshes, it shows what happened to the order. If the USDC went back to the provider, you can open a dispute from this page, but only for a limited time. If the page still does not refresh, try another connection or write to support@lolipay.app.'
+                    : 'Keep your receipt and stay on this page — it updates on its own. If the escrow is returned to the provider and you did pay, open a dispute from this page.'}
                 </p>
               </div>
             ) : order.payment_instructions ? (
@@ -312,6 +343,14 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <p className="mb-1 font-geist-mono text-[11px] uppercase tracking-[.08em] text-lp-muted">
                   Transfer to
                 </p>
+                {dangerousStale && (
+                  <div role="alert" className="mb-2 flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]" data-testid="stale-do-not-send">
+                    <AlertTriangle size={17} strokeWidth={1.8} className="mt-0.5 flex-none text-lp-amber" aria-hidden="true" />
+                    <p className="text-xs leading-[1.45] text-lp-ink">
+                      <strong>Do not send the rupiah yet.</strong> We could not refresh this order, so it may have changed. This page tries again by itself while it is open. Send only after this message is gone. Already sent it? Do not send it again, and keep your receipt.
+                    </p>
+                  </div>
+                )}
                 <p
                   className="mb-1 text-[13.5px] font-semibold text-lp-ink"
                   dir={order.payment_institution ? 'ltr' : undefined}
@@ -441,7 +480,7 @@ export function OrderStatus({ id, submitFn }: Props) {
           )}
 
         {lpPaysFiat && order.status === 'FUNDED' && (
-          cd?.expired ? (
+          cd?.expired && !cannotRefresh ? (
             <div className="flex flex-col gap-1.5 rounded-lp-card border border-lp-line bg-lp-surface p-4">
               <p className="text-center text-[13.5px] font-semibold text-lp-ink">
                 The merchant did not confirm your payout in time.
@@ -457,8 +496,13 @@ export function OrderStatus({ id, submitFn }: Props) {
           ) : (
             <div className="flex flex-col gap-1.5 rounded-lp-card border border-lp-line bg-lp-surface p-4">
               <p className="text-center text-[13px] text-lp-muted">
-                USDC locked. Waiting for the merchant to pay {formatIDR(fiatAmount)}{' '}
-                to your bank…
+                {cd?.expired
+                  ? `When this page last refreshed, the provider had not marked ${formatIDR(fiatAmount)} as sent to your bank. They had until ${formatDeadline(refundOpensAtMs!)}. If they marked it in time, this page asks you to confirm once it refreshes. Do that only after the rupiah has arrived. If they did not, your USDC can go back to your wallet, or may already be there.`
+                  : `Your USDC is locked. The provider has not marked ${formatIDR(fiatAmount)} as sent to your bank yet. If that does not happen ${
+                  refundOpensAtMs !== null && Number.isFinite(refundOpensAtMs)
+                    ? `by ${formatDeadline(refundOpensAtMs)}`
+                    : 'in time'
+                }, your USDC can go back to your wallet.`}
               </p>
             </div>
           )

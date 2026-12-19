@@ -220,6 +220,8 @@ Both are limited to 30 requests per minute per IP.
 | GET | `/orders/:id/tx/resolve` | `admin` | unsigned `resolve` for the resolver |
 | GET | `/orders/:id/slash-state`, `/orders/:id/tx/slash` | `admin` | the slash view and the unsigned `slash` for the resolver or administrator |
 
+`GET /orders/:id/tx/slash` needs the query `expected_recovered`, exactly the `recovered` string that `/orders/:id/slash-state` returned, as whole base units. A missing or non-numeric value is 400. A 409 with the moved-figure sentence means the recovered figure on the chain no longer matches the one the page saw, so no envelope was built and nothing can be signed; read `slash-state` again and decide on the new figure.
+
 ### Liquidity providers (session)
 
 | Method | Path | Roles | What it is |

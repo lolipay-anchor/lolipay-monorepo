@@ -1,3 +1,4 @@
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { AccountSignersService } from '../sep10/account-signers.service';
 import { Test } from '@nestjs/testing';
@@ -326,6 +327,7 @@ async function boot() {
       { provide: UserReputationService, useValue: {} },
       { provide: AttestorService, useValue: attestor },
       { provide: NotificationService, useValue: notifications },
+      { provide: RealtimeGateway, useValue: { dropLpAssignments: jest.fn(async () => undefined) } },
       { provide: ConsumedChallengeService, useValue: consumed },
       { provide: AccountSignersService, useValue: unfundedSignerRead() },
     ],

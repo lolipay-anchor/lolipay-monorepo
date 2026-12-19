@@ -36,7 +36,9 @@ import { NotificationService } from '../notification/notification.service';
 import { mapRoles, newTradeId, Flow, getFiatPayer } from './order.params';
 import { serializeOrderBase } from './order.serialize';
 import { recordAudit } from '../admin/admin-audit';
-import { lpExposure, LP_CAPACITY_LOCK_NAMESPACE } from './lp-exposure';
+import { lpExposure } from './lp-exposure';
+import { lockProviderCapacity } from '../lp/lp-stand-down';
+import { providerStoodDown } from '../lp/lp-standing';
 import { PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
 import { ConfigCache } from '../config/config-cache';
 import {
@@ -140,6 +142,14 @@ export class OrderService {
     };
     this.repCache.set(lpId, { val, at: now });
     return { ...val, online: lp.online, here_now: isHereNow(lp.lastHeartbeatAt ?? null) };
+  }
+
+  private async providerRefused(lp: { personId?: string | null }): Promise<boolean> {
+    if (!lp.personId) return false;
+    const refused = await this.prisma.kycVerification.findFirst({
+      where: { personId: lp.personId, status: 'REJECTED' },
+    });
+    return !!refused;
   }
 
   private async identityVerified(
@@ -277,7 +287,7 @@ export class OrderService {
       try {
         order = await this.prisma.$transaction(async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${personId}))`;
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LP_CAPACITY_LOCK_NAMESPACE}, hashtext(${lp.id}))`;
+          await lockProviderCapacity(tx, lp.id);
 
           const committed = await lpExposure(tx, lp.id, Math.floor(Date.now() / 1000));
           if (committed + quote.usdcAmount > lpBond) {
@@ -346,7 +356,7 @@ export class OrderService {
     const userIsSigner = flow !== 'TOP_UP';
 
     return {
-      order: serializeOrderBase(order),
+      order: serializeOrderBase(order, undefined, 'user'),
       create_trade_params: userIsSigner ? createTradeParams : undefined,
     };
   }
@@ -368,20 +378,33 @@ export class OrderService {
     const fiatPayer = currentOrder.lp
       ? getFiatPayer(currentOrder.flow as Flow, currentOrder.userAddress, currentOrder.lp.stellarAddress)
       : undefined;
-    const providerStandsDown = isLp && currentOrder.lp!.status !== 'APPROVED';
+    const refusedProvider = isLp && (await this.providerRefused(currentOrder.lp!));
+    const providerStandsDown = isLp && (currentOrder.lp!.status !== 'APPROVED' || refusedProvider);
+    const refundedFromStoodDown =
+      !isLp &&
+      currentOrder.flow === 'TOP_UP' &&
+      currentOrder.status === 'REFUNDED' &&
+      !!currentOrder.lpId &&
+      (await providerStoodDown(this.prisma, currentOrder.lpId));
     const mayReveal =
-      isFundedOrLater && fiatPayer !== undefined && callerAddress === fiatPayer && !providerStandsDown;
+      isFundedOrLater &&
+      fiatPayer !== undefined &&
+      callerAddress === fiatPayer &&
+      !providerStandsDown &&
+      !refundedFromStoodDown;
     const shouldReveal =
       mayReveal &&
       (await this.identityVerified(currentOrder.personId, this.prisma));
 
     const config = await this.getConfig();
-    const serialized = serializeOrderBase(currentOrder, config);
+    const serialized = serializeOrderBase(currentOrder, config, isUser ? 'user' : 'lp');
     if (shouldReveal) {
       serialized.payment_instructions = getPaymentInstructions(currentOrder);
       serialized.payment_institution = getPaymentInstitution(currentOrder);
     } else if (mayReveal) {
       serialized.payment_instructions_withheld = 'kyc_required';
+    } else if (refusedProvider && isFundedOrLater && fiatPayer === callerAddress) {
+      serialized.payment_instructions_withheld = 'provider_refused';
     }
 
     if (currentOrder.lpId && currentOrder.lp) {
@@ -402,7 +425,7 @@ export class OrderService {
     });
     const config = await this.getConfig();
 
-    return orders.map((o) => serializeOrderBase(o, config));
+    return orders.map((o) => serializeOrderBase(o, config, 'user'));
   }
 
   async cancelOrder(id: string, callerAddress: string) {
@@ -427,7 +450,7 @@ export class OrderService {
           HttpStatus.CONFLICT,
         );
       }
-      if (onChain && this.status.tradeBindsToOrder(onChain, order) && isAhead(onChain.status, order.status)) {
+      if (onChain && (await this.status.tradeBindsToOrder(onChain, order)) && isAhead(onChain.status, order.status)) {
         const written = await this.prisma.order.updateMany({
           where: { id, status: order.status },
           data: {
@@ -470,7 +493,7 @@ export class OrderService {
         `cancelOrder: notify failed for order ${id}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    return serializeOrderBase(updated!);
+    return serializeOrderBase(updated!, undefined, isUser ? 'user' : 'lp');
   }
 
   async postDispute(
@@ -500,7 +523,7 @@ export class OrderService {
 
     if (role === 'lp' && currentOrder.disputeBy === 'user') {
       throw new ConflictException(
-        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on the Assignments page of the provider app.',
+        'The user has already written a reason for a dispute on this order, so yours was not saved. That alone does not open a dispute. To open one yourself, use "Open dispute" on this order in the provider app.',
       );
     }
 
@@ -578,7 +601,7 @@ export class OrderService {
 
     const updated = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
 
-    return { order: serializeOrderBase(updated, config), dispute_tx };
+    return { order: serializeOrderBase(updated, config, role), dispute_tx };
   }
 
   async listLpAssignments(lpAddress: string) {
@@ -599,25 +622,30 @@ export class OrderService {
       orderBy: { createdAt: 'asc' },
     });
 
+    let refusedOnce: Promise<boolean> | undefined;
+    const providerIsRefused = () => (refusedOnce ??= this.providerRefused(lp));
+
     const mapOne = async (order: any) => {
       const currentOrder = await this.status.refreshOrderStatus(order.id, order);
+      const standingProvider = currentOrder.lp ?? lp;
 
       const flow = currentOrder.flow as Flow;
       const roles = mapRoles(flow, currentOrder.userAddress, lpAddress);
       const createTradeParams = buildCreateTradeParams(currentOrder, roles);
       const lpIsSigner = flow === 'TOP_UP';
 
-      const serialized = serializeOrderBase(currentOrder, config);
+      const serialized = serializeOrderBase(currentOrder, config, 'lp');
       const fiatPayer = getFiatPayer(flow, currentOrder.userAddress, lpAddress);
-      const lpMayReveal =
-        fiatPayer === lpAddress &&
-        FUNDED_OR_LATER.includes(currentOrder.status) &&
-        (currentOrder.lp ?? lp).status === 'APPROVED';
+      const lpHoldsTheFiat = fiatPayer === lpAddress && FUNDED_OR_LATER.includes(currentOrder.status);
+      const refusedProvider = lpHoldsTheFiat && (await providerIsRefused());
+      const lpMayReveal = lpHoldsTheFiat && standingProvider.status === 'APPROVED' && !refusedProvider;
       if (lpMayReveal && (await this.identityVerified(currentOrder.personId, this.prisma))) {
         serialized.payment_instructions = getPaymentInstructions(currentOrder);
         serialized.payment_institution = getPaymentInstitution(currentOrder);
       } else if (lpMayReveal) {
         serialized.payment_instructions_withheld = 'kyc_required';
+      } else if (refusedProvider) {
+        serialized.payment_instructions_withheld = 'provider_refused';
       }
 
       return {

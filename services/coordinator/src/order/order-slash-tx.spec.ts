@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { orderTxFor } from './test-helpers';
 import { describeStakingError, describeContractError } from './contract-error';
+import { RECOVERED_FIGURE_MOVED_SENTENCE } from './order-tx.service';
+import { RecoveredFigureMovedError } from '../stellar/stellar-read.service';
 
 describe('OrderTxService — the slash caller', () => {
   const USER_ADDR = 'GUSER';
@@ -60,44 +62,71 @@ describe('OrderTxService — the slash caller', () => {
 
   it('builds a slash against the provider wallet, not the user', async () => {
     const { svc, stellar } = makeSvc();
-    const out = await svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'), 'admin');
+    const out = await svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'), 'admin', 0n);
     expect(out).toEqual({ xdr: 'XDR', networkPassphrase: 'NP' });
     expect(stellar.buildSlashTx).toHaveBeenCalledWith(
       'GADMIN',
       LP_ADDR,
       TRADE_ID,
       BigInt('400000000'),
+      0n,
     );
+  });
+
+  it('refuses early with the one moved-figure sentence and builds nothing when the figure differs', async () => {
+    const { svc, stellar } = makeSvc({}, { getSlashedSoFar: jest.fn().mockResolvedValue(5n) });
+    const err = await svc.buildSlashTx('order-1', 'GADMIN', 1n, 'admin', 4n).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.message).toBe(RECOVERED_FIGURE_MOVED_SENTENCE);
+    expect(stellar.buildSlashTx).not.toHaveBeenCalled();
+  });
+
+  it('refuses with the same sentence when only the joint read shows the new figure', async () => {
+    const { svc, stellar } = makeSvc({}, {
+      getSlashedSoFar: jest.fn().mockResolvedValue(4n),
+      buildSlashTx: jest.fn().mockRejectedValue(new RecoveredFigureMovedError(9n)),
+    });
+    const err = await svc.buildSlashTx('order-1', 'GADMIN', 1n, 'admin', 4n).catch((e) => e);
+    expect(stellar.buildSlashTx).toHaveBeenCalledTimes(1);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.message).toBe(RECOVERED_FIGURE_MOVED_SENTENCE);
+  });
+
+  it('keeps the other 409 reasons on their own sentences', async () => {
+    const { svc } = makeSvc({}, { getSlashedSoFar: jest.fn().mockResolvedValue(BigInt('1000000000')) });
+    const err = await svc.buildSlashTx('order-1', 'GADMIN', 1n, 'admin', BigInt('1000000000')).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.message).not.toBe(RECOVERED_FIGURE_MOVED_SENTENCE);
   });
 
   it('refuses a settlement where the user, not the provider, ended up holding the money', async () => {
     const topUpReleased = makeSvc({ flow: 'TOP_UP', status: 'RELEASED' });
     await expect(
-      topUpReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
+      topUpReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n),
     ).rejects.toBeInstanceOf(ConflictException);
 
     const withdrawRefunded = makeSvc({ flow: 'WITHDRAW', status: 'REFUNDED' });
     await expect(
-      withdrawRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
+      withdrawRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('accepts the two settlements where the provider is the one that defaulted', async () => {
     const topUpRefunded = makeSvc({ flow: 'TOP_UP', status: 'REFUNDED' });
     await expect(
-      topUpRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
+      topUpRefunded.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n),
     ).resolves.toBeDefined();
 
     const withdrawReleased = makeSvc({ flow: 'WITHDRAW', status: 'RELEASED' });
     await expect(
-      withdrawReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin'),
+      withdrawReleased.svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n),
     ).resolves.toBeDefined();
   });
 
   it('refuses a trade that has not settled, because the escrow still holds the principal', async () => {
     for (const status of ['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'CANCELLED', 'EXPIRED']) {
       const { svc } = makeSvc({ status });
-      await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+      await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
         ConflictException,
       );
     }
@@ -105,18 +134,18 @@ describe('OrderTxService — the slash caller', () => {
 
   it('lets a still-disputed order through so the contract, not a stale row, gives the answer', async () => {
     const { svc } = makeSvc({ status: 'DISPUTED' });
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).resolves.toBeDefined();
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).resolves.toBeDefined();
   });
 
   it('never lets a slash ask for more than the trade was worth', async () => {
     const { svc } = makeSvc();
     await expect(
-      svc.buildSlashTx('order-1', 'GADMIN', BigInt('1000000001'), 'admin'),
+      svc.buildSlashTx('order-1', 'GADMIN', BigInt('1000000001'), 'admin', 0n),
     ).rejects.toBeInstanceOf(BadRequestException);
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('0'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('0'), 'admin', 0n)).rejects.toBeInstanceOf(
       BadRequestException,
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('-1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('-1'), 'admin', 0n)).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });
@@ -133,7 +162,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -150,7 +179,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -167,7 +196,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).resolves.toBeDefined();
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).resolves.toBeDefined();
   });
 
   it('does not let a fast host clock refuse a window that is still open', async () => {
@@ -182,7 +211,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).resolves.toBeDefined();
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).resolves.toBeDefined();
   });
 
   it('refuses when an exonerating verdict zeroed the window', async () => {
@@ -197,7 +226,7 @@ describe('OrderTxService — the slash caller', () => {
         }),
       },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -207,7 +236,7 @@ describe('OrderTxService — the slash caller', () => {
       {},
       { getTradeStatusStrict: jest.fn().mockRejectedValue(new Error('rpc down')) },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
   });
@@ -217,7 +246,7 @@ describe('OrderTxService — the slash caller', () => {
       {},
       { buildSlashTx: jest.fn().mockRejectedValue(new Error('... Error(Contract, #20)')) },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -227,7 +256,7 @@ describe('OrderTxService — the slash caller', () => {
       {},
       { buildSlashTx: jest.fn().mockRejectedValue(new Error('socket hang up')) },
     );
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
   });
@@ -310,16 +339,17 @@ describe('OrderTxService — recovery already taken on chain', () => {
   afterEach(() => errSpy.mockRestore());
 
   it('measures the ceiling against what is left, not against the trade value', async () => {
-    const { svc } = makeSvc(BigInt('600000000'));
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'), 'admin')).resolves.toBeDefined();
+    const { svc, stellar } = makeSvc(BigInt('600000000'));
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000000'), 'admin', BigInt('600000000'))).resolves.toBeDefined();
+    expect((stellar.buildSlashTx as jest.Mock).mock.calls[0][4]).toBe(BigInt('600000000'));
     await expect(
-      svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000001'), 'admin'),
+      svc.buildSlashTx('order-1', 'GADMIN', BigInt('400000001'), 'admin', BigInt('600000000')),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('refuses outright once the trade has been recovered in full', async () => {
     const { svc } = makeSvc(BigInt('1000000000'));
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', BigInt('1000000000'))).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
@@ -328,7 +358,7 @@ describe('OrderTxService — recovery already taken on chain', () => {
     const { svc } = makeSvc(0n, {
       getSlashedSoFar: jest.fn().mockRejectedValue(new Error('rpc down')),
     });
-    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin')).rejects.toBeInstanceOf(
+    await expect(svc.buildSlashTx('order-1', 'GADMIN', BigInt('1'), 'admin', 0n)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
   });
@@ -344,5 +374,9 @@ describe('OrderTxService — recovery already taken on chain', () => {
     const { svc } = makeSvc(BigInt('1200000000'));
     const st = await svc.slashState({ tradeId: TRADE_ID, usdcAmount: BigInt('1000000000') });
     expect(st.remaining).toBe(0n);
+  });
+
+  it('words the refusal for a moved figure as the copy paper has it', () => {
+    expect(RECOVERED_FIGURE_MOVED_SENTENCE).toBe('Nothing was sent this time, because the recovered figure on the chain was not the one this page showed. This is usually because an earlier recovery went through. If the amount field is empty now, the figure below is the new one. Check it before you type again. If your amount is still there, this page has not read the new figure yet. Reload it before you try again.');
   });
 });
