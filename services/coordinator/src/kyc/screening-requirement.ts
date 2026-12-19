@@ -3,6 +3,7 @@ export const SCREENING_DID_NOT_RUN = 'the screening did not run';
 export const HIT_REFUSAL = 'sanctions or watchlist match';
 export const SCREENING_REQUIRED_FAILED = 'the required screening could not be carried out';
 export const UNREADABLE_DECLINE = 'the refusal carried no readable cause';
+export const FINAL_DECLINE = 'the refusal was decided by a person or named a finding of fraud';
 
 export function acceptedForFunds(requireAml: boolean) {
   return requireAml

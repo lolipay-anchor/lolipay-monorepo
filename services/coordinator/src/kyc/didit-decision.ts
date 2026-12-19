@@ -1,5 +1,6 @@
 import { KycStatus } from '../generated/prisma/client';
 import {
+  FINAL_DECLINE,
   HIT_REFUSAL,
   SCREENING_DID_NOT_RUN,
   SCREENING_REQUIRED_FAILED,
@@ -84,6 +85,30 @@ function foundHits(payload: any): boolean {
   return screenings(payload).some(hitsPresent);
 }
 
+const FRAUD_CODES = new Set(['LIVENESS_FACE_ATTACK', 'INJECTION_ATTACK_DETECTED', 'FACE_IN_BLOCKLIST', 'ID_DOCUMENT_IN_BLOCKLIST']);
+const FRAUD_CODE_WHEN_ERROR = 'PORTRAIT_MANIPULATION_DETECTED';
+
+function decidedByAPerson(payload: any): boolean {
+  const decision = payload?.decision;
+  if (decision?.status_override) return true;
+  if (decision?.decision_trace?.decided_by === 'manual') return true;
+  if (payload?.decided_by === 'human') return true;
+  const reviews = [decision?.reviews, payload?.reviews].filter(Array.isArray).flat();
+  return reviews.some((r: any) => r?.new_status === 'Declined');
+}
+
+function namedFraud(payload: any): boolean {
+  let found = false;
+  JSON.stringify(payload, function (this: any, _key: string, value: unknown) {
+    if (typeof value === 'string') {
+      if (FRAUD_CODES.has(value)) found = true;
+      if (value === FRAUD_CODE_WHEN_ERROR && this?.log_type === 'error') found = true;
+    }
+    return value;
+  });
+  return found;
+}
+
 function documentFailed(payload: any): boolean {
   const list = payload?.decision?.id_verifications;
   return Array.isArray(list) && list.some((d) => d?.status !== PASSED_DOCUMENT);
@@ -118,6 +143,9 @@ export function readDiditDecision(payload: any, requireAml = true): DiditConclus
   if (status === 'Declined') {
     if (foundHits(payload)) {
       return { ...base, status: 'REJECTED', rejectionReason: HIT_REFUSAL };
+    }
+    if (decidedByAPerson(payload) || namedFraud(payload)) {
+      return { ...base, status: 'REJECTED', rejectionReason: FINAL_DECLINE };
     }
     if (foundSomething(payload)) {
       return { ...base, status: 'NEEDS_INFO', rejectionReason: UNREADABLE_SCREENING };
