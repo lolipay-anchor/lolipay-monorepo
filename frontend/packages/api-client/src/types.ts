@@ -77,6 +77,7 @@ export interface LpReputation {
   completion_rate: number | null
   member_since: string
   online: boolean
+  here_now?: boolean
 }
 
 export type UserTier = 'BRONZE' | 'SILVER' | 'TRUSTED' | 'GOLD'
