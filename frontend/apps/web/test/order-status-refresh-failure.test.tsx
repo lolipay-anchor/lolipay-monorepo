@@ -253,17 +253,17 @@ describe('OrderStatus: a failed refresh', () => {
       payment_institution: 'BCA',
     } as Order
     const DANGER = /do not send the rupiah yet/i
-    const pollTopUp = () =>
-      lastSocket.__trigger('order:update', { id: 'ord-rf-1', status: 'FUNDED', flow: 'TOP_UP', updated_at: new Date().toISOString() })
     const hang = () => mockGetOrder.mockReturnValue(new Promise(() => {}))
     const seed = (o: Order, ageMs: number) =>
       queryClient.setQueryData(['order', 'ord-rf-1'], o, { updatedAt: Date.now() - ageMs })
 
-    it('keeps the escrow card on a finished order that is only old', async () => {
-      seed({ ...TOP, status: 'RELEASED' } as Order, 600_000)
-      hang()
+    it('keeps the escrow card on a finished order when one refresh fails', async () => {
+      mockGetOrder.mockResolvedValueOnce({ ...TOP, status: 'RELEASED' } as Order)
       mount()
-      await screen.findByTestId('terminal-panel')
+      await screen.findByText(/USDC released from escrow/)
+      mockGetOrder.mockRejectedValueOnce(new Error('network down'))
+      queryClient.invalidateQueries({ queryKey: ['order', 'ord-rf-1'] })
+      await screen.findByTestId('refresh-failed')
       expect(screen.getByText(/USDC released from escrow/)).toBeTruthy()
     })
 
