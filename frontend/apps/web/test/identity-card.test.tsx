@@ -64,9 +64,10 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
     for (const name of Object.keys(FIELDS)) {
-      expect(document.querySelector(`input[name="${name}"]`)).toBeTruthy()
+      expect(document.querySelector(`[name="${name}"]`)).toBeTruthy()
     }
-    expect(document.querySelectorAll('#identity-form-fields input').length).toBe(5)
+    expect(document.querySelectorAll('#identity-form-fields input').length).toBe(4)
+    expect(document.querySelectorAll('#identity-form-fields select').length).toBe(1)
   })
 
   it('sends exactly what was typed to PUT /customer', async () => {
@@ -74,11 +75,11 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
 
-    fireEvent.change(document.querySelector('input[name="first_name"]')!, { target: { value: 'Budi' } })
-    fireEvent.change(document.querySelector('input[name="last_name"]')!, { target: { value: 'Santoso' } })
-    fireEvent.change(document.querySelector('input[name="email_address"]')!, { target: { value: 'budi@example.com' } })
-    fireEvent.change(document.querySelector('input[name="id_type"]')!, { target: { value: 'id_card' } })
-    fireEvent.change(document.querySelector('input[name="id_country_code"]')!, { target: { value: 'IDN' } })
+    fireEvent.change(document.querySelector('[name="first_name"]')!, { target: { value: 'Budi' } })
+    fireEvent.change(document.querySelector('[name="last_name"]')!, { target: { value: 'Santoso' } })
+    fireEvent.change(document.querySelector('[name="email_address"]')!, { target: { value: 'budi@example.com' } })
+    fireEvent.change(document.querySelector('[name="id_type"]')!, { target: { value: 'id_card' } })
+    fireEvent.change(document.querySelector('[name="id_country_code"]')!, { target: { value: 'IDN' } })
 
     fireEvent.submit(screen.getByTestId('identity-form'))
 
@@ -107,7 +108,7 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
     for (const name of Object.keys(FIELDS)) {
-      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+      fireEvent.change(document.querySelector(`[name="${name}"]`)!, { target: { value: 'x' } })
     }
     fireEvent.submit(screen.getByTestId('identity-form'))
 
@@ -124,9 +125,9 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
     for (const name of Object.keys(FIELDS)) {
-      expect(document.querySelector(`input[name="${name}"]`)!.hasAttribute('required')).toBe(true)
+      expect(document.querySelector(`[name="${name}"]`)!.hasAttribute('required')).toBe(true)
     }
-    expect(document.querySelector('input[name="email_address"]')!.getAttribute('type')).toBe('email')
+    expect(document.querySelector('[name="email_address"]')!.getAttribute('type')).toBe('email')
   })
 
   it('opens the anchor’s own sentence, with the provider page reachable from it', async () => {
@@ -177,7 +178,7 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
     for (const name of Object.keys(FIELDS)) {
-      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+      fireEvent.change(document.querySelector(`[name="${name}"]`)!, { target: { value: 'x' } })
     }
     fireEvent.submit(screen.getByTestId('identity-form'))
 
@@ -202,7 +203,7 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
     for (const name of Object.keys(FIELDS)) {
-      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+      fireEvent.change(document.querySelector(`[name="${name}"]`)!, { target: { value: 'x' } })
     }
     fireEvent.submit(screen.getByTestId('identity-form'))
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe('Could not start the check. Try again.')
@@ -216,7 +217,7 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
     for (const name of Object.keys(FIELDS)) {
-      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+      fireEvent.change(document.querySelector(`[name="${name}"]`)!, { target: { value: 'x' } })
     }
     fireEvent.submit(screen.getByTestId('identity-form'))
     expect((await screen.findByTestId('identity-refusal')).textContent).toBe('identity checks are paused for now')
@@ -230,7 +231,7 @@ describe('the identity card is this app’s own door to verification', () => {
     mount()
     await screen.findByTestId('identity-form')
     for (const name of Object.keys(FIELDS)) {
-      fireEvent.change(document.querySelector(`input[name="${name}"]`)!, { target: { value: 'x' } })
+      fireEvent.change(document.querySelector(`[name="${name}"]`)!, { target: { value: 'x' } })
     }
     fireEvent.submit(screen.getByTestId('identity-form'))
     expect((await screen.findByRole('alert')).textContent).toBe('Too many attempts from your internet connection, which other people may share. Wait a minute, then try again.')
@@ -255,6 +256,91 @@ describe('explainIdentityRefusal keeps what our server wrote and drops raw reque
     expect(x(new ApiError(429,'ThrottlerException: Too Many Requests'))).toBe(want)
   })
 
+})
+
+describe('the identity form says what to type and sends what it shows', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    sessionStorage.setItem('lp_jwt', 'fake-jwt-token')
+    queryClient.clear()
+    mockRequest.mockReset()
+  })
+
+  const change = (name: string, value: string) =>
+    fireEvent.change(document.querySelector(`[name="${name}"]`)!, { target: { value } })
+
+  it('uses the shared labels, hints and limits', async () => {
+    answering({ status: 'NEEDS_INFO', fields: FIELDS })
+    mount()
+    await screen.findByTestId('identity-form')
+    expect(screen.getByLabelText('First name')).toBeTruthy()
+    expect(screen.getByLabelText('Last name')).toBeTruthy()
+    expect(screen.getByLabelText('Email address')).toBeTruthy()
+    expect(screen.getByLabelText('Identity document').tagName).toBe('SELECT')
+    const country = screen.getByLabelText('Country that issued it (3-letter code)') as HTMLInputElement
+    expect(country.value).toBe('IDN')
+    expect(country.getAttribute('pattern')).toBe('[A-Za-z]{3}')
+    expect(country.maxLength).toBe(3)
+    expect(country.getAttribute('title')).toBe('Use the 3-letter code, for example IDN for Indonesia.')
+    expect(screen.getByText('If your document shows only one name, write it in both boxes.')).toBeTruthy()
+    expect(screen.getByText('Keep IDN for Indonesia. For another country, use its 3-letter code, for example SGP for Singapore.')).toBeTruthy()
+    for (const label of ['First name', 'Last name']) {
+      const input = screen.getByLabelText(label) as HTMLInputElement
+      expect(input.getAttribute('pattern')).toBe('.*\\S.*')
+      expect(input.getAttribute('title')).toBe('Fill in this box. Spaces alone do not count.')
+      expect(input.maxLength).toBe(255)
+    }
+    expect((screen.getByLabelText('Email address') as HTMLInputElement).maxLength).toBe(255)
+  })
+
+  it('sends the document type and the country it shows when the person never touches them', async () => {
+    answering({ status: 'NEEDS_INFO', fields: FIELDS })
+    mount()
+    await screen.findByTestId('identity-form')
+    change('first_name', 'Budi')
+    change('last_name', 'Santoso')
+    change('email_address', 'b@example.com')
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    await waitFor(() =>
+      expect(mockRequest).toHaveBeenCalledWith('PUT', '/customer', {
+        first_name: 'Budi',
+        last_name: 'Santoso',
+        email_address: 'b@example.com',
+        id_type: 'id_card',
+        id_country_code: 'IDN',
+      }),
+    )
+  })
+
+  it('says the check has not started when the read after the send still asks for details', async () => {
+    answering({ status: 'NEEDS_INFO', fields: FIELDS })
+    mount()
+    await screen.findByTestId('identity-form')
+    change('first_name', 'Budi')
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Your details were received, but the check has not started yet. Make sure every box is filled in, then press Start verification again.',
+    )
+  })
+
+  it('says the page could not read the result when the read after the send fails', async () => {
+    let sent = false
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') {
+        sent = true
+        return { id: 'GDCP' }
+      }
+      if (sent) throw new Error('network down')
+      return { status: 'NEEDS_INFO', fields: FIELDS }
+    })
+    mount()
+    await screen.findByTestId('identity-form')
+    change('first_name', 'Budi')
+    fireEvent.submit(screen.getByTestId('identity-form'))
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Your details were sent, but this page could not read the result. Reload this page before you send them again.',
+    )
+  })
 })
 
 describe('the provider page is pulled out of the sentence the anchor wrote', () => {
