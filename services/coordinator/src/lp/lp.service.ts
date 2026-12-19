@@ -67,6 +67,20 @@ export interface LpEarnings {
   allTimeEarnedUsdc: number;
 }
 
+const LP_SELF_SELECT = {
+      id: true,
+      stellarAddress: true,
+      status: true,
+      contact: true,
+      liquidityProof: true,
+      online: true,
+      lastHeartbeatAt: true,
+      createdAt: true,
+      approvedAt: true,
+      paymentMethods: true,
+      alertEmail: true,
+} as const;
+
 export const APPROVED_PROVIDER_APPLIED_AGAIN =
   'This wallet is already an approved provider, so nothing was changed. Reload the provider app.';
 
@@ -107,10 +121,12 @@ export class LpService {
         return await this.prisma.lp.update({
           where: { stellarAddress: address, status: 'PENDING' },
           data: { contact, liquidityProof, personId: personId ?? undefined },
+          select: LP_SELF_SELECT,
         });
       }
       return await this.prisma.lp.create({
         data: { stellarAddress: address, contact, liquidityProof, personId },
+        select: LP_SELF_SELECT,
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2025' || e.code === 'P2002')) {
@@ -121,7 +137,7 @@ export class LpService {
   }
 
   private async currentApplication(address: string) {
-    const row = await this.prisma.lp.findUnique({ where: { stellarAddress: address } });
+    const row = await this.prisma.lp.findUnique({ where: { stellarAddress: address }, select: LP_SELF_SELECT });
     if (row?.status === 'PENDING') return row;
     if (row?.status === 'APPROVED') throw new ConflictException(APPROVED_PROVIDER_APPLIED_AGAIN);
     throw new ConflictException(LP_NOT_ELIGIBLE_TO_APPLY);
@@ -130,19 +146,7 @@ export class LpService {
   async me(address: string) {
     const lp = await this.prisma.lp.findUnique({
       where: { stellarAddress: address },
-      select: {
-        id: true,
-        stellarAddress: true,
-        status: true,
-        contact: true,
-        liquidityProof: true,
-        online: true,
-        lastHeartbeatAt: true,
-        createdAt: true,
-        approvedAt: true,
-        paymentMethods: true,
-        alertEmail: true,
-      },
+      select: LP_SELF_SELECT,
     });
     if (!lp) return null;
 

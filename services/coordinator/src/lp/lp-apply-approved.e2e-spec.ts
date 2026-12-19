@@ -6,6 +6,7 @@ import request from 'supertest';
 import { Keypair } from '@stellar/stellar-sdk';
 import { createHash } from 'crypto';
 import { seedVerifiedProvider } from '../../test/e2e-provider';
+import { APPROVED_PROVIDER_APPLIED_AGAIN, LP_NOT_ELIGIBLE_TO_APPLY } from '../lp/lp.service';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
@@ -27,7 +28,6 @@ async function mintJwt(app: INestApplication, kp: Keypair): Promise<string> {
   return res.body.jwt as string;
 }
 
-import { APPROVED_PROVIDER_APPLIED_AGAIN, LP_NOT_ELIGIBLE_TO_APPLY } from '../lp/lp.service';
 let trustline: (address?: string) => Promise<boolean> = async () => true;
 
 describe('POST /lp/apply through the real guards and a real row', () => {
@@ -100,6 +100,22 @@ describe('POST /lp/apply through the real guards and a real row', () => {
     const after = await prisma.lp.findUniqueOrThrow({ where: { stellarAddress: kp.publicKey() } });
     expect(after.status).toBe(decision);
     expect(after.contact).toBe('c@e2e.test');
+  });
+
+  it('a waiting applicant who applies again gets its own fields back and never the administrator note', async () => {
+    const kp = Keypair.random();
+    await prisma.lp.create({
+      data: { stellarAddress: kp.publicKey(), contact: 'c@e2e.test', liquidityProof: 'p', approvalNote: 'internal note' },
+    });
+    const jwt = await mintJwt(app, kp);
+    const res = await request(app.getHttpServer())
+      .post('/lp/apply')
+      .set('Authorization', `Bearer ${jwt}`)
+      .send({ contact: 'again@e2e.test', liquidityProof: 'p2' })
+      .expect(201);
+    expect(res.body.status).toBe('PENDING');
+    expect(res.body.contact).toBe('again@e2e.test');
+    expect(res.body).not.toHaveProperty('approvalNote');
   });
 
   it('two first applications at once give one row and no 500', async () => {

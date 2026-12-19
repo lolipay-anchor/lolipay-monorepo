@@ -287,18 +287,17 @@ describe('LP registry + admin actions (e2e)', () => {
       .expect(400);
   });
 
-  it('approved LP re-applies → status resets to PENDING, but the administrator note survives', async () => {
+  it('approved LP re-applies → 409, the row is untouched and the provider stays in the approved list', async () => {
     const freshLpJwt = await mintJwt(app, lpKp);
 
-    const res = await request(app.getHttpServer())
+    await request(app.getHttpServer())
       .post('/lp/apply')
       .set('Authorization', `Bearer ${freshLpJwt}`)
       .send({ contact: 'updated@test.com', liquidityProof: 'new-proof' })
-      .expect(201);
-    expect(res.body.status).toBe('PENDING');
-    expect(res.body.approvedAt).toBeNull();
+      .expect(409);
 
     const row = await prisma.lp.findUnique({ where: { id: lpId } });
+    expect(row?.status).toBe('APPROVED');
     expect(row?.approvalNote).toBeTruthy();
 
     const listRes = await request(app.getHttpServer())
@@ -306,7 +305,7 @@ describe('LP registry + admin actions (e2e)', () => {
       .set('Authorization', `Bearer ${adminJwt}`)
       .expect(200);
     const found = (listRes.body as any[]).find((l: any) => l.id === lpId);
-    expect(found).toBeUndefined();
+    expect(found).toBeDefined();
   });
 
   it('GET /admin/lps?status=BOGUS → 400', async () => {
