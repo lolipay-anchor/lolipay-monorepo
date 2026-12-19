@@ -47,14 +47,14 @@ grouped by where the refusal lives:
 |---|---|
 | `DATABASE_URL` | the container's start command, before migrations; on the host, `src/prisma/prisma.service.ts` |
 | `JWT_SECRET` (32 characters or more), `STELLAR_RPC_URL`, `STELLAR_NETWORK_PASSPHRASE`, `PLATFORM_WALLET` (a G-address), `ALERT_WEBHOOK_URL` when it is set and is not an https URL | `src/config/app-config.service.ts` |
-| `STELLAR_RPC_URL` (https, with a host and no userinfo), `ANCHOR_BASE_URL` (a plain https origin), `USDC_ASSET_CODE`, `USDC_ASSET_ISSUER`, `DIDIT_DAILY_SESSION_BUDGET` when it is set and is not a number of zero or more (unset, it is 200), `DIDIT_WEBHOOK_SECRET` when a verification provider is configured, `DIDIT_ENVIRONMENT` anything other than exactly `live` or `sandbox` when `DIDIT_API_KEY` and `DIDIT_WORKFLOW_ID` are set, and other than `live` on a public network, `DIDIT_API_KEY` or `DIDIT_WORKFLOW_ID` empty or only spaces when `NODE_ENV` is `production` or the network is public, `PRICE_DEVIATION_MAX_BPS` unless it is strictly below the stored `Config.spreadBps` and, added to the stored `Config.platformFeeBps`, still strictly below that spread | `src/config/config-boot.service.ts` |
+| `STELLAR_NETWORK_PASSPHRASE` anything other than exactly the testnet or the public passphrase, and `STELLAR_RPC_URL` when it answers for a different network (an unreadable answer refuses on the public network and only warns on testnet), `ESCROW_CONTRACT_ID`, `STAKING_CONTRACT_ID` and each `ESCROW_CONTRACT_IDS_EXTRA` entry when it is not a Stellar contract id, `STELLAR_RPC_URL` (https, with a host and no userinfo), `ANCHOR_BASE_URL` (a plain https origin), `USDC_ASSET_CODE`, `USDC_ASSET_ISSUER`, `DIDIT_DAILY_SESSION_BUDGET` when it is set and is not a number of zero or more (unset, it is 200), `DIDIT_WEBHOOK_SECRET` when a verification provider is configured, `DIDIT_ENVIRONMENT` anything other than exactly `live` or `sandbox` when `DIDIT_API_KEY` and `DIDIT_WORKFLOW_ID` are set, and other than `live` on a public network, `DIDIT_API_KEY` or `DIDIT_WORKFLOW_ID` empty or only spaces when `NODE_ENV` is `production` or the network is public, `PRICE_DEVIATION_MAX_BPS` unless it is strictly below the stored `Config.spreadBps` and, added to the stored `Config.platformFeeBps`, still strictly below that spread | `src/config/config-boot.service.ts` |
 | `JWT_ISSUER` unless it is an absolute http(s) URI with no credentials (unset, it is `https://lolipay.app`; set but empty, it is refused) | `src/auth/jwt-options.ts`, reached from the constructor in `src/auth/jwt.strategy.ts` |
 | `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | `src/config/app-config.service.ts`, reached from the constructor in `src/storage/object-storage.service.ts` |
 | `SEP10_SIGNING_KEY` when it is set and is not a Stellar secret seed, `ANCHOR_HOME_DOMAIN` and `SEP10_WEB_AUTH_DOMAIN` when set and not a bare host short enough that `<host> auth` fits in 64 characters | `src/sep10/sep10.service.ts` |
 
-`STAKING_CONTRACT_ID` and `ESCROW_CONTRACT_ID` are required too, but nothing reads
-them in a way that stops boot: the service starts without them, and whatever
-reads one later fails with `Missing env …` (`src/config/app-config.service.ts`).
+`STAKING_CONTRACT_ID` and `ESCROW_CONTRACT_ID` are required too: the service
+refuses to start when either is missing or is not a Stellar contract id
+(`src/config/config-boot.service.ts`).
 
 Names that change behaviour rather than gate boot, with their defaults where one
 exists — a name below that also appears in the table can still stop boot, under
