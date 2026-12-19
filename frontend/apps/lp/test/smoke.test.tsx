@@ -37,6 +37,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
     }),
 
     getLpMe: vi.fn(),
+    getAssignments: vi.fn().mockResolvedValue([]),
     applyLp: vi.fn(),
     heartbeat: vi.fn().mockResolvedValue({ ok: true }),
   }
@@ -170,7 +171,7 @@ describe('AppGate (LP)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Your provider account is suspended/)).toBeTruthy()
     })
-    expect(screen.getByText(/Orders are not assigned to you while it is\./)).toBeTruthy()
+    expect(screen.getByText(/so you get no new orders\./)).toBeTruthy()
 
     expect(screen.queryByText(/Insufficient stake/)).toBeNull()
     expect(screen.getByText(/Contact support/i)).toBeTruthy()
@@ -191,7 +192,7 @@ describe('AppGate (LP)', () => {
       </TestProviders>,
     )
     await waitFor(() => {
-      expect(screen.getByText(/Your provider account was revoked\. It cannot be reopened from this app\./)).toBeTruthy()
+      expect(screen.getByText(/Your provider account was revoked and cannot be reopened from this app, so you get no new orders\./)).toBeTruthy()
     })
     expect(screen.queryByText(/fraud/)).toBeNull()
     expect(screen.queryByTestId('lp-shell')).toBeNull()

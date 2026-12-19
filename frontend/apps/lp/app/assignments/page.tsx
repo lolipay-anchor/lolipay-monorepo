@@ -427,6 +427,12 @@ export function AssignmentCard({
     postSettleDeadlineMs > nowMs
   const windowOpen = Math.floor(nowMs / 1000) <= order.refund_opens_at
   const windowEnd = new Date(order.refund_opens_at * 1000).toLocaleString()
+  const accountWithheld =
+    lpIsFiatPayer &&
+    order.status === 'FUNDED' &&
+    !order.payment_instructions &&
+    order.payment_instructions_withheld !== 'kyc_required'
+  const canMarkPaid = !accountWithheld || windowOpen
 
   const DisputeLink = (
     <div>
@@ -574,14 +580,27 @@ export function AssignmentCard({
 
       {lpIsFiatPayer && order.status === 'FUNDED' && (
         <div className="space-y-3">
-          <div className="rounded-xl border border-lp-accent/30 bg-lp-accent-soft p-3">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-lp-ink-soft">
-              Pay {fiatDisplay} to
-            </p>
-            <p className="break-all text-sm font-bold text-lp-accent-ink">
-              {order.payment_instructions ?? (order.payment_instructions_withheld === 'kyc_required' ? 'Withheld until the customer finishes identity verification; the account appears here as soon as it is complete.' : '—')}
-            </p>
-          </div>
+          {accountWithheld ? (
+            <div className="rounded-xl border border-lp-danger/40 bg-lp-danger-soft p-3" data-testid="account-withheld">
+              <p className="mb-1 text-sm font-bold text-lp-danger">Do not pay this order</p>
+              <p className="text-sm text-lp-ink">
+                {windowOpen
+                  ? `The seller's bank account is not shown to you, so do not send rupiah for this order. If you already sent it, add your receipt and mark the order as paid below before ${windowEnd}. If it is not marked as paid by then, the USDC can go back to the seller.`
+                  : `The time to mark this order as paid ended at ${windowEnd}, and the USDC can go back to the seller. Do not send rupiah for it. If you already sent it, keep your receipt. When this card shows REFUNDED, open a dispute on it. You have only a short time for that.`}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-lp-accent/30 bg-lp-accent-soft p-3">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-lp-ink-soft">
+                Pay {fiatDisplay} to
+              </p>
+              <p className="break-all text-sm font-bold text-lp-accent-ink">
+                {order.payment_instructions ?? (order.payment_instructions_withheld === 'kyc_required' ? 'Withheld until the customer finishes identity verification; the account appears here as soon as it is complete.' : '—')}
+              </p>
+            </div>
+          )}
+          {canMarkPaid && (
+          <>
           {}
           <div className="rounded-xl bg-lp-danger-soft p-3 text-sm text-lp-danger">
             Only mark as paid AFTER you have actually sent {fiatDisplay} to the
@@ -596,7 +615,9 @@ export function AssignmentCard({
               className="mt-0.5 h-4 w-4 accent-lp-accent"
             />
             <span className="text-sm text-lp-ink">
-              I confirm I sent {fiatDisplay} to the account above.
+              {accountWithheld
+                ? `I confirm I sent ${fiatDisplay} to the seller's bank account before this notice appeared.`
+                : `I confirm I sent ${fiatDisplay} to the account above.`}
             </span>
           </label>
 
@@ -713,6 +734,8 @@ export function AssignmentCard({
             <p className="text-xs text-lp-muted" data-testid="proof-required-hint">
               Upload your transfer receipt first
             </p>
+          )}
+          </>
           )}
         </div>
       )}
