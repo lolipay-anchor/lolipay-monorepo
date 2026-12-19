@@ -1,6 +1,7 @@
 import { ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { IDENTITY_REFUSED_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
 import { HIT_REFUSAL } from './screening-requirement';
+import { providerPageOrNull } from './provider-page';
 import { awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS } from './screening-requirement';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonService } from '../person/person.service';
@@ -253,7 +254,7 @@ export class Sep12Service {
       };
     }
     if (row.status === 'PROCESSING') {
-      const providerPage = row.verificationUrl?.startsWith('https://') && popupMayOfferVendor(row) && stillInFlight(row) ? row.verificationUrl : null;
+      const providerPage = popupMayOfferVendor(row) && stillInFlight(row) ? providerPageOrNull(row.verificationUrl) : null;
       return {
         id: row.customerRef,
         status: row.status,

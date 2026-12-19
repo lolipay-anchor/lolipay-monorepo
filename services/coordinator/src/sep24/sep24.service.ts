@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { providerPageOrNull } from '../kyc/provider-page';
 import { acceptedForFunds, popupMayOfferVendor } from '../kyc/screening-requirement';
 import { KycStatus, Prisma, Rail } from '../generated/prisma/client';
 import { RESOLVER_WINDOW_SECS, signingCutoffSecs } from '../config/contract-limits';
@@ -359,7 +360,7 @@ export class Sep24Service {
       );
     }
     if (screen === 'waiting_on_identity') {
-      const vendor = kyc?.verificationUrl?.startsWith('https://') ? kyc.verificationUrl : null;
+      const vendor = providerPageOrNull(kyc?.verificationUrl);
       if (vendor && popupMayOfferVendor(kyc)) {
         return page(
           'Verify your identity with Didit',

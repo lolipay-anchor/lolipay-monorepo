@@ -77,7 +77,7 @@ describe('whether a customer may move funds depends on one predicate that reads 
       '...(row.deliveredAt !== null ? { message: IDENTITY_TRY_AGAIN_SENTENCE } : {}),',
       'if (needsNewSession(row, this.cfg.kycRequireAml)) {',
       'if (awaitingProvider(row, this.cfg.kycRequireAml)) {',
-      "const providerPage = row.verificationUrl?.startsWith('https://') && popupMayOfferVendor(row) && stillInFlight(row) ? row.verificationUrl : null;",
+      "const providerPage = popupMayOfferVendor(row) && stillInFlight(row) ? providerPageOrNull(row.verificationUrl) : null;",
       'data: { rejectionReason: null, screenedAt: null, verifiedAt: null, verificationUrl: null, providerRef: null, environment: null },',
       "if (inFlight?.status === 'ACCEPTED' && !staleAcceptance(inFlight, this.cfg.kycRequireAml)) {",
       'if (stillInFlight(inFlight)) {',
