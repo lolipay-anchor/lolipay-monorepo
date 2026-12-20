@@ -426,7 +426,9 @@ export function AssignmentCard({
 
   const [disputeBusy, setDisputeBusy] = React.useState(false)
   const latestOrder = React.useRef(order)
-  latestOrder.current = order
+  React.useEffect(() => {
+    latestOrder.current = order
+  })
   const [disputeError, setDisputeError] = React.useState<{
     status: Order['status']
     text: string
