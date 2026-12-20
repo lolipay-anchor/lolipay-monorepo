@@ -735,7 +735,6 @@ export function OrderStatus({ id, submitFn }: Props) {
           invalidate()
           if (currentKey.current !== formKey) return
           setDisputeGone(false)
-          latestForm.current = null
           setDisputeOpen(false)
         }}
         onUnconfirmed={invalidate}
