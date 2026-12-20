@@ -3,9 +3,9 @@
 import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
 import { isTooManyAttempts, TOO_MANY_ATTEMPTS, type DisputeReason, type Flow } from '@lolipay/api-client'
-import { submitErrorText } from '@/lib/submit-text'
+import { goneFormText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
 import { OutcomeUnknown } from '@/hooks/useSignOrderTx'
-import { useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
+import { DisputeFormGone, useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
 
 const NOTE_MAX_LEN = 500
 
@@ -35,17 +35,19 @@ interface Props {
   onClose: () => void
   onSubmitted: () => void
   onUnconfirmed?: () => void
+  phaseKey?: string
+  onGone?: (order: GoneOrder | null) => void
 
   submitFn?: SubmitFn
 }
 
-export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, submitFn }: Props) {
+export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, phaseKey, onGone, submitFn }: Props) {
   const [reason, setReason] = React.useState<DisputeReason | null>(null)
   const [note, setNote] = React.useState('')
   const [file, setFile] = React.useState<File | null>(null)
   const [fileError, setFileError] = React.useState<string | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
-  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn)
+  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn, phaseKey, onGone)
 
   const reasons = reasonsFor(flow)
   const trimmedNote = note.trim()
@@ -176,7 +178,7 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUncon
       )}
       {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : submitErrorText('dispute', error)}
+          {error instanceof DisputeFormGone ? goneFormText(error.order) : isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : submitErrorText('dispute', error)}
         </p>
       )}
 

@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { TestProviders } from './helpers'
+import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
 import { act } from '@testing-library/react'
 
@@ -42,6 +42,10 @@ function mount(submit: SubmitFn) {
     </TestProviders>,
   )
 }
+
+const PLAIN = 'Your last try did not open a dispute. Nothing from it was sent to the network, even if you signed. If an earlier try was not confirmed, it may have opened one, so reload this page first. If you still need a dispute and this page offers one, open it again.'
+const DECIDED = 'Your try to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute was opened on this order before, by an earlier try of yours or by someone else, and it has been decided. Check the order below first. If you open a dispute from here, it is a new one.'
+const OPEN = 'One of your tries to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute is open on this order now, and no other one can be opened while it is open.'
 
 describe('OrderStatus: a signature that is not confirmed yet', () => {
   beforeEach(() => {
@@ -122,7 +126,7 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       disputeAt = null
       queryClient.clear()
       mockGetOrder.mockImplementation(async () => ({ ...ORDER, status, ...(status === 'RELEASED' ? settled : {}), dispute_at: disputeAt }))
-      mockPostDispute.mockResolvedValue({ order: ORDER, dispute_tx: { xdr: 'X', networkPassphrase: 'np' } })
+      mockPostDispute.mockImplementation(async () => ({ order: { ...ORDER, status, dispute_at: disputeAt }, dispute_tx: { xdr: 'X', networkPassphrase: 'np' } }))
     })
 
     it('FIAT_PAID, not confirmed, DISPUTED, RELEASED: stays closed and opens empty by hand', async () => {
@@ -187,6 +191,204 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
       await move('RELEASED')
       expect(screen.queryByTestId('dispute-note')).toBeNull()
+    })
+
+    it('the order read hangs and the reply says settled: no signature, text in the form, line on the page', async () => {
+      mockGetOrder.mockImplementationOnce(async () => ({ ...ORDER, status: 'FIAT_PAID' }))
+      mockGetOrder.mockImplementation(() => new Promise(() => {}))
+      mockPostDispute.mockImplementation(async () => ({
+        order: { ...ORDER, status: 'RELEASED', dispute_at: '2026-12-20T00:00:00Z' },
+        dispute_tx: { xdr: 'X', networkPassphrase: 'np' },
+      }))
+      const submit = vi.fn()
+      fakeKit.signTransaction.mockClear()
+      mount(submit as unknown as SubmitFn)
+      await typeAndSend(true)
+      expect(await screen.findByText(/^This order has changed since the page last refreshed\./)).toBeTruthy()
+      expect(fakeKit.signTransaction).not.toHaveBeenCalled()
+      expect(submit).not.toHaveBeenCalled()
+      expect(screen.getByTestId('dispute-note')).toHaveValue('never arrived')
+      expect(screen.getByTestId('dispute-gone')).toHaveTextContent(DECIDED)
+    })
+
+    it('the signature arrives after the form closed: nothing is sent, the line is on the page, and opening the form again removes it', async () => {
+      let release: (v: { signedTxXdr: string }) => void = () => {}
+      fakeKit.signTransaction.mockImplementationOnce(() => new Promise((r) => (release = r)))
+      const submit = vi.fn()
+      mount(submit as unknown as SubmitFn)
+      await typeAndSend(true)
+      await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+      await move('DISPUTED')
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      await act(async () => {
+        release({ signedTxXdr: 'SIGNED_XDR' })
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(submit).not.toHaveBeenCalled()
+      expect(screen.getByTestId('dispute-gone')).toHaveTextContent(OPEN)
+      await move('RELEASED')
+      expect(screen.getByTestId('dispute-gone')).toBeTruthy()
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      await waitFor(() => expect(screen.queryByTestId('dispute-gone')).toBeNull())
+    })
+
+    it('first try not confirmed, decided against the customer while the page sleeps, second press stopped: the page names the earlier dispute', async () => {
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      mockGetOrder.mockImplementation(() => new Promise(() => {}))
+      mockPostDispute.mockImplementation(async () => ({
+        order: { ...ORDER, status: 'RELEASED', dispute_at: '2026-12-20T00:00:00Z' },
+        dispute_tx: { xdr: 'X', networkPassphrase: 'np' },
+      }))
+      fakeKit.signTransaction.mockClear()
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      expect(await screen.findByTestId('dispute-gone')).toHaveTextContent(DECIDED)
+      expect(fakeKit.signTransaction).not.toHaveBeenCalled()
+    })
+
+    it('stopped with no dispute on the order: the plain line', async () => {
+      mockGetOrder.mockImplementationOnce(async () => ({ ...ORDER, status: 'FIAT_PAID' }))
+      mockGetOrder.mockImplementation(() => new Promise(() => {}))
+      mockPostDispute.mockImplementation(async () => ({
+        order: { ...ORDER, status: 'RELEASED', dispute_at: null },
+        dispute_tx: { xdr: 'X', networkPassphrase: 'np' },
+      }))
+      mount(vi.fn() as unknown as SubmitFn)
+      await typeAndSend(true)
+      expect(await screen.findByTestId('dispute-gone')).toHaveTextContent(PLAIN)
+    })
+
+    it('an old prompt answered after a new dispute was sent never puts the line over it', async () => {
+      let release: (v: { signedTxXdr: string }) => void = () => {}
+      fakeKit.signTransaction.mockImplementationOnce(() => new Promise((r) => (release = r)))
+      const submit = vi.fn(async () => ({ status: 'SUCCESS' })) as unknown as SubmitFn
+      mount(submit)
+      await typeAndSend(true)
+      await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+      await move('RELEASED')
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.click(await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+      fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'second' } })
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      await act(async () => {
+        release({ signedTxXdr: 'SIGNED_XDR' })
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+    })
+
+    it('the form text is the second version when the reply is settled with a dispute_at', async () => {
+      mockGetOrder.mockImplementationOnce(async () => ({ ...ORDER, status: 'FIAT_PAID' }))
+      mockGetOrder.mockImplementation(() => new Promise(() => {}))
+      mockPostDispute.mockImplementation(async () => ({
+        order: { ...ORDER, status: 'RELEASED', dispute_at: '2026-12-20T00:00:00Z' },
+        dispute_tx: { xdr: 'X', networkPassphrase: 'np' },
+      }))
+      mount(vi.fn() as unknown as SubmitFn)
+      await typeAndSend(true)
+      expect(await screen.findByText(/^This order has changed since the page last refreshed\. A dispute was opened on it, by an earlier try of yours or by someone else, and it has been decided\./)).toBeTruthy()
+    })
+
+    it('settled with only a resolution on the page: the decided line', async () => {
+      status = 'RELEASED'
+      mockGetOrder.mockImplementation(async () => ({ ...ORDER, status: 'RELEASED', ...settled, dispute_at: null, resolution: 'RELEASE' }))
+      mockPostDispute.mockImplementation(async () => ({
+        order: { ...ORDER, status: 'FIAT_PAID', dispute_at: null },
+        dispute_tx: { xdr: 'X', networkPassphrase: 'np' },
+      }))
+      mount(vi.fn() as unknown as SubmitFn)
+      await typeAndSend(true)
+      expect(await screen.findByTestId('dispute-gone')).toHaveTextContent(DECIDED)
+    })
+
+    const twoPrompts = async (newFirst: boolean) => {
+      const releases: Array<(v: { signedTxXdr: string }) => void> = []
+      fakeKit.signTransaction.mockImplementationOnce(() => new Promise((r) => releases.push(r)))
+      fakeKit.signTransaction.mockImplementationOnce(() => new Promise((r) => releases.push(r)))
+      const submit = vi.fn(async () => ({ status: 'SUCCESS' })) as unknown as SubmitFn
+      mount(submit)
+      await typeAndSend(true)
+      await waitFor(() => expect(releases.length).toBe(1))
+      await move('RELEASED')
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.click(await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+      fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'second' } })
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(releases.length).toBe(2))
+      const answer = async (i: number) => {
+        await act(async () => {
+          releases[i]({ signedTxXdr: 'SIGNED_XDR' })
+          await new Promise((r) => setTimeout(r, 30))
+        })
+      }
+      if (newFirst) {
+        await answer(1)
+        await answer(0)
+      } else {
+        await answer(0)
+        expect(screen.queryByTestId('dispute-gone')).toBeNull()
+        expect(screen.getByTestId('dispute-note')).toHaveValue('second')
+        await answer(1)
+      }
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+      await move('DISPUTED')
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+    }
+
+    it('two wallet requests, the new one answered first: no line, at any time', async () => {
+      await twoPrompts(true)
+    })
+
+    it('two wallet requests, the old one answered first: no line over the new form', async () => {
+      await twoPrompts(false)
+    })
+
+    it('a late success from the old form reads the order again', async () => {
+      let finish: (v: unknown) => void = () => {}
+      const submit = vi.fn(() => new Promise((r) => (finish = r))) as unknown as SubmitFn
+      mount(submit)
+      await typeAndSend(true)
+      await waitFor(() => expect(submit).toHaveBeenCalled())
+      await move('RELEASED')
+      const before = mockGetOrder.mock.calls.length
+      await act(async () => {
+        finish({ status: 'SUCCESS' })
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      await waitFor(() => expect(mockGetOrder.mock.calls.length).toBeGreaterThan(before))
+    })
+
+    it('a normal dispute and a not confirmed one never show the line', async () => {
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+    })
+
+    it('a normal successful dispute never shows the line', async () => {
+      mount(vi.fn().mockResolvedValue({ status: 'SUCCESS' }))
+      await typeAndSend(true)
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+    })
+
+    it('a late success from the old form does not close the new one', async () => {
+      let finish: (v: unknown) => void = () => {}
+      const submit = vi.fn(() => new Promise((r) => (finish = r))) as unknown as SubmitFn
+      mount(submit)
+      await typeAndSend(true)
+      await waitFor(() => expect(submit).toHaveBeenCalled())
+      await move('RELEASED')
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.change(await screen.findByTestId('dispute-note'), { target: { value: 'second' } })
+      await act(async () => {
+        finish({ status: 'SUCCESS' })
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(screen.getByTestId('dispute-note')).toHaveValue('second')
     })
 
     it('a refresh that leaves the order in the same phase keeps the form and its text', async () => {

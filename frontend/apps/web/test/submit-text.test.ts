@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { submitErrorText } from '@/lib/submit-text'
+import { gonePageText, submitErrorText } from '@/lib/submit-text'
 import { NetworkRefused, OutcomeUnknown, TRY_AGAIN_LATER, retryAfter, retryAtMs } from '@/hooks/useSignOrderTx'
 
 describe('submitErrorText', () => {
@@ -35,5 +35,14 @@ describe('submitErrorText', () => {
     expect(retryAtMs(45)).toBe(60_000)
     expect(retryAtMs(46)).toBe(120_000)
     expect(retryAfter(46)).toBe(new Date(120_000).toLocaleString())
+  })
+})
+
+describe('gonePageText', () => {
+  it.each(['RELEASED', 'REFUNDED'])('%s with a dispute_at on the page says the order had a dispute', (status) => {
+    expect(gonePageText({ status, dispute_at: '2026-12-20T00:00:00Z' }, null)).toMatch(/has been decided\./)
+  })
+  it.each(['RELEASED', 'REFUNDED'])('%s with a dispute_at only in the reply says the same', (status) => {
+    expect(gonePageText({ status: 'FIAT_PAID' }, { status, dispute_at: '2026-12-20T00:00:00Z' })).toMatch(/has been decided\./)
   })
 })

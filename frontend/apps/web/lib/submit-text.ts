@@ -64,3 +64,33 @@ export function submitErrorText(place: SubmitPlace, error: Error): string {
   }
   return error.message
 }
+
+export const DISPUTE_GONE_FORM =
+  'This order has changed since the page last refreshed. Your wallet was not asked to sign, and this try did not open a dispute. This form closes when the page shows the new status. If that takes more than a minute, copy your text and reload the page.'
+
+export const DISPUTE_GONE_FORM_DECIDED =
+  'This order has changed since the page last refreshed. A dispute was opened on it, by an earlier try of yours or by someone else, and it has been decided. Your wallet was not asked to sign, and this try did not open a dispute. This form closes when the page shows the new status. If that takes more than a minute, copy your text and reload the page.'
+
+export const DISPUTE_GONE_PAGE =
+  'Your last try did not open a dispute. Nothing from it was sent to the network, even if you signed. If an earlier try was not confirmed, it may have opened one, so reload this page first. If you still need a dispute and this page offers one, open it again.'
+
+export const DISPUTE_GONE_PAGE_DECIDED =
+  'Your try to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute was opened on this order before, by an earlier try of yours or by someone else, and it has been decided. Check the order below first. If you open a dispute from here, it is a new one.'
+
+export const DISPUTE_GONE_PAGE_OPEN =
+  'One of your tries to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute is open on this order now, and no other one can be opened while it is open.'
+
+export type GoneOrder = { status: string; dispute_at?: string | null; resolution?: string | null }
+
+const isSettled = (o: GoneOrder) => o.status === 'RELEASED' || o.status === 'REFUNDED'
+const hadDispute = (o: GoneOrder) => !!o.dispute_at || !!o.resolution
+
+export function gonePageText(page: GoneOrder, reply: GoneOrder | null): string {
+  if (page.status === 'DISPUTED') return DISPUTE_GONE_PAGE_OPEN
+  if ((isSettled(page) && hadDispute(page)) || (reply && isSettled(reply) && hadDispute(reply))) return DISPUTE_GONE_PAGE_DECIDED
+  return DISPUTE_GONE_PAGE
+}
+
+export function goneFormText(reply: GoneOrder | null): string {
+  return reply && isSettled(reply) && reply.dispute_at ? DISPUTE_GONE_FORM_DECIDED : DISPUTE_GONE_FORM
+}

@@ -187,7 +187,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
   });
 
   it('a status nobody can dispute from is refused with the one reload sentence, on both routes', async () => {
-    const sentence = 'A dispute cannot be opened on this order now. Reload the page to see its status.';
+    const sentence = 'A dispute cannot be opened on this order now. One may already be open on it, or the time for it may be over. Reload the page to check. If you do not find the order there, write to support@lolipay.app and name case #RDER-1.';
     const { svc, tx } = makeSvc({ status: 'DISPUTED' });
     await expect(svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'late', undefined)).rejects.toMatchObject({
       message: sentence,

@@ -384,6 +384,7 @@ describe('DisputeForm', () => {
       fireEvent.click(screen.getByTestId('dispute-submit'))
       await waitFor(() => expect(submitFn).toHaveBeenCalledTimes(2))
       expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(1)
+      expect(mockPostDispute.mock.calls[1][2].evidenceUrl).toBe('evidence/one.png')
     })
 
     it('a 429 shows the too-many-attempts sentence, not the raw throttler text', async () => {

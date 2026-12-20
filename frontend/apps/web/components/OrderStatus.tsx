@@ -28,25 +28,21 @@ import { DarkHeroCard, StatusPill, Stepper, Countdown, HoldToRelease, SkeletonLi
 import { client } from '@/lib/client'
 import { formatIDR, formatUSDC, effectiveIdrPerUsdc } from '@/lib/money'
 import { stepsFor, isTerminal, activeCountdown } from '@/lib/steps'
-import type { Flow, Order, Rail } from '@lolipay/api-client'
+import type { Flow, Rail } from '@lolipay/api-client'
 import { pillFor } from '@/lib/format'
 import { IvePaidSheet } from '@/components/IvePaidSheet'
 import { EscrowLocked } from '@/components/EscrowLocked'
 import { LpReputationCard } from '@/components/LpReputationCard'
 import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
-import { submitErrorText } from '@/lib/submit-text'
+import { DISPUTE_GONE_PAGE_DECIDED, gonePageText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
+import { DISPUTE_DECIDED_LINE, DISPUTE_DECIDED_SENTENCE, disputeFormKey, disputePhase, settledWithDispute } from '@lolipay/api-client'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
 
-type DisputePhase = 'open' | 'disputed' | 'settled'
-
-export function disputePhase(status: Order['status']): DisputePhase {
-  if (status === 'DISPUTED') return 'disputed'
-  return status === 'RELEASED' || status === 'REFUNDED' ? 'settled' : 'open'
-}
+export { disputePhase }
 
 const RAIL_WORDS: Record<Rail, string> = {
   BANK: 'bank account',
@@ -140,6 +136,17 @@ export function OrderStatus({ id, submitFn }: Props) {
   const [sheetOpen, setSheetOpen] = React.useState(false)
   const [disputeOpen, setDisputeOpen] = React.useState(false)
   const [seenPhase, setSeenPhase] = React.useState<string | null>(null)
+  const [disputeGone, setDisputeGone] = React.useState<{ reply: GoneOrder | null } | false>(false)
+  const currentKey = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    currentKey.current = seenPhase
+  }, [seenPhase])
+  const latestForm = React.useRef<string | null>(null)
+  const openDispute = () => {
+    latestForm.current = formKey
+    setDisputeGone(false)
+    setDisputeOpen(true)
+  }
 
   const lockTx = useSignOrderTx(getCreateTradeTx, submitFn)
   const releaseTx = useSignOrderTx(getConfirmReleaseTx, submitFn)
@@ -211,7 +218,7 @@ export function OrderStatus({ id, submitFn }: Props) {
   const fiatAmount = parseInt(order.fiat_amount, 10)
   const effectiveRate = effectiveIdrPerUsdc(fiatAmount, order.usdc_amount)
 
-  const formKey = `${disputePhase(order.status)}:${order.dispute_at ?? ''}`
+  const formKey = disputeFormKey(order)
   if (seenPhase !== formKey) {
     setSeenPhase(formKey)
     setDisputeOpen(false)
@@ -229,6 +236,13 @@ export function OrderStatus({ id, submitFn }: Props) {
     (order.flow === 'WITHDRAW' && order.status === 'RELEASED' && order.resolution === 'refunded')
   const canPostSettleDispute =
     postSettleDeadlineMs != null && !isPast(postSettleDeadlineMs) && !decidedForUser
+  const sayingDecidedAlready = disputeGone && gonePageText(order, disputeGone.reply) === DISPUTE_GONE_PAGE_DECIDED
+  const decidedLine =
+    settledWithDispute(order) && !sayingDecidedAlready ? (
+      <p className="text-[12px] text-lp-ink-soft" data-testid="dispute-decided-line">
+        {canPostSettleDispute ? DISPUTE_DECIDED_LINE : DISPUTE_DECIDED_SENTENCE}
+      </p>
+    ) : null
 
   const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
   const cannotRefresh =
@@ -241,6 +255,15 @@ export function OrderStatus({ id, submitFn }: Props) {
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
       <main className="flex flex-1 flex-col gap-3.5 px-[18px] pt-4 animate-lp-rise">
+        {disputeGone && (
+          <p
+            className="text-center text-sm text-lp-ink-soft"
+            role="status"
+            data-testid="dispute-gone"
+          >
+            {gonePageText(order, disputeGone.reply)}
+          </p>
+        )}
         {cannotRefresh && !dangerousStale && (
           <p role="status" className="text-[13px] text-lp-ink" data-testid="refresh-failed">
             We could not refresh this order. What you see may be out of date.
@@ -466,7 +489,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={openDispute}
             >
               Open dispute
             </button>
@@ -567,7 +590,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={openDispute}
             >
               Didn&apos;t receive it? Open dispute
             </button>
@@ -606,12 +629,13 @@ export function OrderStatus({ id, submitFn }: Props) {
                   : 'The USDC went back to the provider.'}
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
+            {decidedLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={openDispute}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -654,12 +678,13 @@ export function OrderStatus({ id, submitFn }: Props) {
                 : 'Settled on-chain — this order is complete.'}
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
+            {decidedLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={openDispute}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -709,11 +734,17 @@ export function OrderStatus({ id, submitFn }: Props) {
         orderId={order.id}
         flow={order.flow}
         key={formKey}
+        phaseKey={formKey}
+        onGone={(reply) => {
+          if (latestForm.current === formKey) setDisputeGone({ reply })
+        }}
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
-          setDisputeOpen(false)
           invalidate()
+          if (currentKey.current !== formKey) return
+          setDisputeGone(false)
+          setDisputeOpen(false)
         }}
         onUnconfirmed={invalidate}
         submitFn={submitFn}

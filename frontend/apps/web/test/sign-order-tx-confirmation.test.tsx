@@ -22,6 +22,7 @@ describe('useSignOrderTx with the real submit', () => {
     await fastTiming()
     rpcState.send.mockReset()
     rpcState.poll.mockReset()
+    rpcState.plainSend = null
     rpcState.send.mockResolvedValue({ status: 'PENDING', hash: 'h1' })
   })
 
@@ -235,5 +236,26 @@ describe('useSignOrderTx with the real submit', () => {
     })
     expect(rpcState.send.mock.calls.length).toBe(sends)
     expect(rpcState.poll.mock.calls.length).toBe(polls)
+  })
+
+  it('a resend that rejects leaves no unhandled rejection behind', async () => {
+    const unhandled: unknown[] = []
+    const record = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', record)
+    let calls = 0
+    rpcState.plainSend = function (): Promise<unknown> {
+      calls += 1
+      return calls === 1 ? Promise.resolve({ status: 'PENDING', hash: 'h1' }) : Promise.reject(new Error('offline'))
+    }
+    rpcState.poll.mockResolvedValueOnce({ status: 'NOT_FOUND' }).mockResolvedValueOnce({ status: 'SUCCESS' })
+    const { result } = mount()
+    await act(async () => {
+      await result.current.submit('o1').catch(() => {})
+    })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    await new Promise((r) => setTimeout(r, 50))
+    process.off('unhandledRejection', record)
+    expect(calls).toBeGreaterThan(1)
+    expect(unhandled).toEqual([])
   })
 })
