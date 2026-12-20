@@ -81,6 +81,7 @@ describe('whether a customer may move funds depends on one predicate that reads 
       'if (needsNewSession(row, this.cfg.kycRequireAml)) {',
       'if (awaitingProvider(row, this.cfg.kycRequireAml)) {',
       "const providerPage = popupMayOfferVendor(row) && stillInFlight(row) ? providerPageOrNull(row.verificationUrl) : null;",
+      "if (popupMayOfferVendor(row) && !providerPageOrNull(row.verificationUrl)) {",
       'data: { rejectionReason: null, screenedAt: null, verifiedAt: null, verificationUrl: null, providerRef: null, environment: null },',
       "if (inFlight?.status === 'ACCEPTED' && !staleAcceptance(inFlight, this.cfg.kycRequireAml)) {",
       'if (stillInFlight(inFlight)) {',
@@ -156,6 +157,7 @@ describe('the popup reads the screening fields and the session-freshness fields 
       'const restarted = needsNewSession(kyc, this.cfg.kycRequireAml)',
       ": kyc?.status === 'NEEDS_INFO' && kyc.deliveredAt !== null",
       'if (vendor && popupMayOfferVendor(kyc)) {',
+      "if (kyc?.status === 'PROCESSING' && popupMayOfferVendor(kyc)) {",
       '| { status: KycStatus; providerRef: string | null; updatedAt: Date | null; screenedAt: Date | null; deliveredAt: Date | null; verifiedAt: Date | null }',
       "kycStatus: screened ? 'ACCEPTED' : needsNewSession(kyc, this.cfg.kycRequireAml) ? 'NEEDS_INFO' : (kyc?.status ?? null),",
     ]);

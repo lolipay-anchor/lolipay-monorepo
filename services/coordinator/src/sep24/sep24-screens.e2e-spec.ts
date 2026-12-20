@@ -747,7 +747,8 @@ describe('after the identity form, the popup lands on the screen that keeps chec
       data: { status: 'PROCESSING', verificationUrl: 'http://verify.didit.me/plain' },
     });
     const plain = await page().expect(200);
-    expect(plain.text).toContain('Checking your identity');
+    expect(plain.text).toContain('Your identity check cannot continue right now');
+    expect(plain.text).not.toContain('Checking your identity');
     expect(plain.text).not.toContain('class="btn"');
     expect(plain.text).not.toContain('href="http://');
   });

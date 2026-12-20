@@ -368,6 +368,13 @@ export class Sep24Service {
           10,
         );
       }
+      if (kyc?.status === 'PROCESSING' && popupMayOfferVendor(kyc)) {
+        return page(
+          'Your identity check cannot continue right now',
+          `<p>The problem is with us or our verification partner, not with the details you sent. Your identity was not refused.</p><p>There is nothing you need to do now. This page refreshes itself. When there is a next step, you see it here, for example a button to go on with the check, or the form to send your details again.</p><p>You can close this page and come back later from your wallet. If you need help, write to support@lolipay.app.</p>`,
+          10,
+        );
+      }
       return page(
         'Checking your identity',
         '<p>This can take a few minutes. This page refreshes itself.</p>',
