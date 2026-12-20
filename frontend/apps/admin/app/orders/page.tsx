@@ -620,6 +620,14 @@ function OrderCard({ order, onResolved }: { order: Order; onResolved: () => void
 
   return (
     <Card>
+      <p className="mb-2 select-text space-y-0.5 text-[11px] leading-snug text-lp-muted" data-testid="order-ids">
+        <span className="block">
+          Order <span className="font-geist-mono break-all" data-testid="order-id">{order.id}</span>
+        </span>
+        <span className="block">
+          Trade <span className="font-geist-mono break-all" data-testid="trade-id">{order.trade_id}</span>
+        </span>
+      </p>
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-geist text-sm font-semibold text-lp-ink">
