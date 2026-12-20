@@ -43,3 +43,4 @@ process.env.CORS_ORIGINS = process.env.CORS_ORIGINS ?? 'https://app.lolipay.app'
 process.env.USDC_ASSET_CODE = process.env.USDC_ASSET_CODE || 'USDC';
 process.env.USDC_ASSET_ISSUER =
   process.env.USDC_ASSET_ISSUER || 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+process.env.DIDIT_ENVIRONMENT = 'live';
