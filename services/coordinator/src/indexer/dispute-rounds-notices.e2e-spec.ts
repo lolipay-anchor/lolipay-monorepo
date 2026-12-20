@@ -168,7 +168,6 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     prisma.notification.findMany({ where: { orderId: id, event: { startsWith: prefix } }, orderBy: { id: 'asc' } });
   const A5_RELEASED = iso(55);
   const A5_D1 = iso(50);
-  const A5_V1 = iso(45);
   const A5_D2 = iso(30);
 
   it('a late verdict on a row the dispute event never reached emits the row\u2019s real status, not DISPUTED', async () => {
@@ -185,6 +184,24 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     emit.mockRestore();
     expect((await row(o.id)).status).toBe('RELEASED');
     expect(seen).toEqual(['RELEASED']);
+  });
+
+  it('a late verdict emits the status the row has when it is read inside the transaction, not the one the event started with', async () => {
+    const o = await seedOrder({
+      status: 'RELEASED',
+      settledStatus: 'RELEASED',
+      settledAt: new Date(A5_RELEASED),
+      postSettleDeadline: BigInt(sec(A5_RELEASED) + 3600),
+    });
+    stellar.getTradeStatusStrict.mockImplementation(async () => {
+      await prisma.order.update({ where: { id: o.id }, data: { status: 'DISPUTED', disputeAt: new Date(A5_D2) } });
+      return { ...disputedChain(A5_D2), settledAt: sec(A5_RELEASED), liabilityEstablished: false, slashDeadline: 0n, postSettleDeadline: BigInt(sec(A5_RELEASED) + 3600) };
+    });
+    const emit = jest.spyOn(app.get(NotificationService), 'emitOrderStatus');
+    expect(await indexer.applyEvent(verdictEv(o, true, true, 3, A5_D1))).toBe(1);
+    const seen = emit.mock.calls.filter((c: any[]) => c[0]?.id === o.id).map((c: any[]) => c[1]);
+    emit.mockRestore();
+    expect(seen).toEqual(['DISPUTED']);
   });
 
   it('a dispute raised after a missed verdict on a settled order is announced as Another dispute opened', async () => {
