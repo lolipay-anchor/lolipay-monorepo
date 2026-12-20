@@ -139,6 +139,18 @@ export class IndexerService {
   }
 
   private async applyEvent(ev: EscrowEvent): Promise<number> {
+    let orderId: string | undefined;
+    try {
+      return await this.applyEventFor(ev, (id) => {
+        orderId = id;
+      });
+    } catch (err) {
+      this.log.warn(`event ${ev.id ?? ''} for order ${orderId ?? 'unknown'} failed and will be retried: ${describeErr(err)}`);
+      throw err;
+    }
+  }
+
+  private async applyEventFor(ev: EscrowEvent, onOrder: (id: string) => void): Promise<number> {
     if (!ev.topic || ev.topic.length < 2) return 0;
     const toScVal = (t: any) =>
       typeof t === 'string' ? xdr.ScVal.fromXdr(t, 'base64') : t;
@@ -157,6 +169,7 @@ export class IndexerService {
 
     const order = await this.prisma.order.findUnique({ where: { tradeId } });
     if (!order) return 0;
+    onOrder(order.id);
 
     const evContractId = eventContractId(ev);
     if (!evContractId) {
@@ -342,9 +355,11 @@ export class IndexerService {
         data: { eventPos: pos },
       });
       if (moved.count === 0) return 0;
+      const before = await tx.order.findUnique({ where: { id: order.id }, select: { onChainDisputedBy: true } });
+      if (!before) return 0;
+      if (before.onChainDisputedBy) await this.closeDisputeRound(tx, order.id, contractId);
       const fresh = await tx.order.findUnique({ where: { id: order.id } });
       if (!fresh) return 0;
-      if (fresh.onChainDisputedBy) await this.closeDisputeRound(tx, order.id, contractId);
       const role = disputedBy ? attributeDisputer(disputedBy, fresh.userAddress, fresh.lpWallet) : null;
       await tx.order.updateMany({
         where: { id: order.id },
@@ -470,11 +485,13 @@ export class IndexerService {
     if (!settled) return 0;
     const verdict = val.released ? 'released' : 'refunded';
     if (settled.status === 'DISPUTED') {
+      let lateStatus: string = order.status;
       const late = await this.prisma.$transaction(async (tx) => {
         if (!(await this.claimEvent(tx, eventId))) return false;
         const written = await tx.order.updateMany({ where: { id: order.id }, data: { resolution: verdict } });
         if (written.count === 0) return false;
-        const fresh = await tx.order.findUnique({ where: { id: order.id }, select: { settledStatus: true } });
+        const fresh = await tx.order.findUnique({ where: { id: order.id }, select: { settledStatus: true, status: true } });
+        lateStatus = fresh?.status ?? order.status;
         const signer = await this.closeDisputeRound(tx, order.id, contractId);
         await this.notifications.writeDisputeDecided(
           tx,
@@ -489,7 +506,7 @@ export class IndexerService {
         return 0;
       }
       await this.accrueDisputeLossIfApplicable(order, verdict);
-      this.notifications.emitOrderStatus(order, 'DISPUTED');
+      this.notifications.emitOrderStatus(order, lateStatus);
       return 1;
     }
     if (!(POST_SETTLE_TERMINAL as readonly string[]).includes(settled.status)) {
