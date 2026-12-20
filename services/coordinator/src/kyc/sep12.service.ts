@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { IDENTITY_REFUSED_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
 import { FINAL_DECLINE, HIT_REFUSAL } from './screening-requirement';
+import { providerPageOrNull } from './provider-page';
 import { awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS } from './screening-requirement';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonService } from '../person/person.service';
@@ -53,7 +54,7 @@ export const IDENTITY_TRY_AGAIN_SENTENCE =
   'Your last identity check does not count at the moment. Send your details again to start a new one. ' +
   'Enter your name the way it is on the document. Do the face check in good light, with nothing covering your face.';
 
-const sessionLabel = (ref: unknown) => String(ref ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+const sessionLabel = (ref: unknown) => Buffer.from(String(ref ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)).toString();
 
 const PROVIDED = Object.fromEntries(
   REQUIRED_KYC_FIELDS.map((f) => [f, KYC_FIELD_DESCRIPTORS[f]]),
@@ -109,7 +110,7 @@ export class Sep12Service {
     if (conclusion.unrecognisedStatus !== undefined) {
       return this.refusals.record('a delivery reported a status this anchor does not recognise');
     }
-    if (conclusion.environment !== this.cfg.diditEnvironment) {
+    if (!this.cfg.diditEnvironment || conclusion.environment !== this.cfg.diditEnvironment) {
       return this.refusals.record('a delivery came from an environment this deployment is not configured for');
     }
 
@@ -274,7 +275,7 @@ export class Sep12Service {
       };
     }
     if (row.status === 'PROCESSING') {
-      const providerPage = row.verificationUrl?.startsWith('https://') && popupMayOfferVendor(row) && stillInFlight(row) ? row.verificationUrl : null;
+      const providerPage = popupMayOfferVendor(row) && stillInFlight(row) ? providerPageOrNull(row.verificationUrl) : null;
       return {
         id: row.customerRef,
         status: row.status,

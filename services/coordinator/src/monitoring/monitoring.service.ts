@@ -3,7 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { Alert, AlertsService, Urgency, familyOf } from './alerts.service';
-import { DiditRefusalsService } from './didit-refusals.service';
+import { DiditRefusalsService, OUT_OF_SESSION_CAP } from './didit-refusals.service';
 import { HIT_REFUSAL, acceptedUnscreenedSince, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun } from '../kyc/screening-requirement';
 import { OutboxService } from '../outbox/outbox.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
@@ -90,6 +90,7 @@ export const MONITORING_ALERT_SCOPE = [
   'didit_sanctions_match',
   'didit_unscreened_acceptances_last_day',
   'didit_provider_unreachable',
+  'didit_foreign_link',
   'didit_deliveries_unauthenticated',
   'didit_budget_exhausted',
   'attestation_failed',
@@ -570,16 +571,17 @@ export class MonitoringService {
 
     if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
       const n = refusals.outOfSession;
+      const atCap = (count: number) => (count >= OUT_OF_SESSION_CAP ? `${count} or more` : String(count));
       const refusalsNote =
         refusals.outOfSessionRefusals > 0
-          ? `, including ${refusals.outOfSessionRefusals} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (most recent sessions first: ${refusals.outOfSessionRefusalSessions.join(', ')})`
+          ? `, including ${atCap(refusals.outOfSessionRefusals)} ${refusals.outOfSessionRefusals === 1 ? 'refusal' : 'refusals'} (most recent sessions first: ${refusals.outOfSessionRefusalSessions.join(', ')})`
           : '';
       alerts.push({
         key: 'didit_out_of_session_deliveries',
         fingerprint: [`${10 ** Math.floor(Math.log10(n))}+`, ...refusals.outOfSessionRefusalSessions.slice(0, 1)].join('/'),
         urgency: 'routine',
         text:
-          `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
+          `${atCap(n)} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
           `${refusals.outOfSessionRefusals > 0 ? OUT_OF_SESSION_REFUSAL_ADVICE : 'None of them was a refusal, so no session has to be looked up.'} ` +
           `Most recent reason: ${refusals.outOfSessionReason}.`,
       });
@@ -636,6 +638,19 @@ export class MonitoringService {
         text:
           `${refusals.overBudget} customers were turned away because ${refusals.budgetReason}. ` +
           `This is the ceiling this anchor was configured with.`,
+      });
+    }
+
+    if (refusals.foreignLinks > 0) {
+      const n = refusals.foreignLinks;
+      alerts.push({
+        key: 'didit_foreign_link',
+        fingerprint: `${10 ** Math.floor(Math.log10(n))}+`,
+        urgency: 'urgent',
+        text:
+          `${n >= OUT_OF_SESSION_CAP ? `${n} or more` : n} ${n === 1 ? 'verification' : 'verifications'} opened in the last 24 hours ` +
+          `returned a link that is not on verify.didit.me. The sessions exist, but no customer is shown that link, so none of them can finish. ` +
+          `Check whether Didit has moved its verification pages before anyone else starts one.`,
       });
     }
 

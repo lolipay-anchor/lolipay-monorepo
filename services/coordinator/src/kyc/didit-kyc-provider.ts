@@ -1,3 +1,4 @@
+import { providerPageOrNull } from './provider-page';
 import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
@@ -211,6 +212,7 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     }
 
     this.refusals.providerAnswered();
+    if (!providerPageOrNull(String(session.url))) this.refusals.foreignProviderLink();
     return {
       status: 'PROCESSING',
       providerRef: String(session.session_id),
