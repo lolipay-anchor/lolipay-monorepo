@@ -79,7 +79,7 @@ beforeEach(() => {
 })
 afterEach(() => resetClock())
 
-describe('the server time is measured once per read and used only when it differs by a minute or more', () => {
+describe('the server time is measured once per read and kept until an answer proves it wrong', () => {
   it('a device 10 minutes fast gets a negative offset', () => {
     serverIs(-600_000)
     expect(Math.abs(clockOffsetMs() + 600_000)).toBeLessThan(1500)
@@ -285,7 +285,7 @@ describe('a page paused while a request was in flight does not move the clock', 
     noteServerTime('not a date', now - 11_000, now)
     expect(clockOffsetMs()).toBe(before)
   })
-  it('a round trip of ten seconds is still used', () => {
+  it('a first answer with a ten second trip lands within the trip and a second of the truth', () => {
     const now = Date.now()
     noteServerTime(new Date(now - 600_000 - 5_000).toUTCString(), now - 10_000, now)
     expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 10_000 + 1000)
@@ -522,8 +522,6 @@ describe('the measured offset is always applied, and the sentence alone waits fo
 
 describe('every comparison with a server time uses the corrected clock', () => {
   const dev = { fastBy10min: -600_000, slowBy20min: 1_200_000 }
-  type Note = (date: string | null, sent: number, received: number) => void
-  void ({} as Note)
 
   it('8a: the post-settle dispute window is counted with the server time', () => {
     serverIs(dev.fastBy10min)
