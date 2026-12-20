@@ -461,8 +461,8 @@ function DisputePanel({ order }: { order: Order }) {
         <p
           className={
             disputeFilerDiverges(order)
-              ? 'break-all text-xs font-semibold text-lp-danger'
-              : 'break-all text-xs text-lp-muted'
+              ? 'break-words text-xs font-semibold text-lp-danger'
+              : 'break-words text-xs text-lp-muted'
           }
           data-testid="dispute-onchain"
           role={disputeFilerDiverges(order) ? 'alert' : undefined}
@@ -618,12 +618,12 @@ function OrderTimeline({ order }: { order: Order }) {
 
 function OrderIds({ order, scope }: { order: Order; scope: string }) {
   return (
-    <p className="mb-2 select-all break-all text-[11px] leading-snug text-lp-ink-soft" data-testid={`${scope}-ids`}>
+    <p className="mb-2 break-all text-[11px] leading-snug text-lp-ink-soft" data-testid={`${scope}-ids`}>
       <span className="block">
-        Order <span className="font-geist-mono" data-testid={`${scope}-ids-order`}>{order.id}</span>
+        Order <span className="select-all font-geist-mono" data-testid={`${scope}-ids-order`}>{order.id}</span>
       </span>
       <span className="block">
-        Trade <span className="font-geist-mono" data-testid={`${scope}-ids-trade`}>{order.trade_id}</span>
+        Trade <span className="select-all font-geist-mono" data-testid={`${scope}-ids-trade`}>{order.trade_id}</span>
       </span>
     </p>
   )

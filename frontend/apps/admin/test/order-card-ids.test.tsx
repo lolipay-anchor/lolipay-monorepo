@@ -80,7 +80,9 @@ function expectLine(id: string) {
   expect(line.textContent).toContain(`Order ${ORDER_ID}`)
   expect(line.textContent).toContain(`Trade ${TRADE_ID}`)
   expect(screen.getByTestId(`${id}-trade`).textContent).toHaveLength(64)
-  expect(line.className).toContain('select-all')
+  expect(line.className).not.toContain('select-all')
+  expect(screen.getByTestId(`${id}-order`).className).toContain('select-all')
+  expect(screen.getByTestId(`${id}-trade`).className).toContain('select-all')
   expect(line.className).toContain('break-all')
 }
 
@@ -111,7 +113,9 @@ describe('Order card ids', () => {
     expect(ids.textContent).toContain(`Trade ${TRADE_ID}`)
     expect(screen.getByTestId('order-ids-order').textContent).toBe(ORDER_ID)
     expect(screen.getByTestId('order-ids-trade').textContent).toBe(TRADE_ID)
-    expect(ids.className).toContain('select-all')
+    expect(ids.className).not.toContain('select-all')
+    expect(screen.getByTestId('order-ids-order').className).toContain('select-all')
+    expect(screen.getByTestId('order-ids-trade').className).toContain('select-all')
     expect(ids.className).toContain('text-lp-ink-soft')
     expect(TRADE_ID).toHaveLength(64)
     expect(screen.getByTestId('order-ids-trade').textContent).toHaveLength(64)
@@ -183,7 +187,7 @@ describe('Order card ids', () => {
       dispute_at: '2024-01-15T11:00:00.000Z',
       on_chain_disputed_by: 'G' + 'A'.repeat(55),
     })
-    expect(screen.getByTestId('dispute-onchain').className).toContain('break-all')
+    expect(screen.getByTestId('dispute-onchain').className).toContain('break-words')
   })
 
   it('wraps the on-chain filer address when it matches the filing party too', async () => {
@@ -195,6 +199,6 @@ describe('Order card ids', () => {
       on_chain_disputed_by: BASE.user_address,
     })
     expect(screen.getByTestId('dispute-onchain').getAttribute('role')).toBeNull()
-    expect(screen.getByTestId('dispute-onchain').className).toContain('break-all')
+    expect(screen.getByTestId('dispute-onchain').className).toContain('break-words')
   })
 })
