@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { TestProviders } from './helpers'
+import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
 import { act } from '@testing-library/react'
 
@@ -187,6 +187,52 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
       await move('RELEASED')
       expect(screen.queryByTestId('dispute-note')).toBeNull()
+    })
+
+    it('the order read hangs and the reply says settled: no signature, text in the form, line on the page', async () => {
+      mockGetOrder.mockImplementationOnce(async () => ({ ...ORDER, status: 'FIAT_PAID' }))
+      mockGetOrder.mockImplementation(() => new Promise(() => {}))
+      mockPostDispute.mockImplementation(async () => ({
+        order: { ...ORDER, status: 'RELEASED', dispute_at: '2026-12-20T00:00:00Z' },
+        dispute_tx: { xdr: 'X', networkPassphrase: 'np' },
+      }))
+      const submit = vi.fn()
+      fakeKit.signTransaction.mockClear()
+      mount(submit as unknown as SubmitFn)
+      await typeAndSend(true)
+      expect(await screen.findByText(/^This order has changed since the page last refreshed\./)).toBeTruthy()
+      expect(fakeKit.signTransaction).not.toHaveBeenCalled()
+      expect(submit).not.toHaveBeenCalled()
+      expect(screen.getByTestId('dispute-note')).toHaveValue('never arrived')
+      expect(screen.getByTestId('dispute-gone')).toHaveTextContent(/^Your last try did not open a dispute\. Nothing was sent to the network, even if you signed\./)
+    })
+
+    it('the signature arrives after the form closed: nothing is sent, the line is on the page, and opening the form again removes it', async () => {
+      let release: (v: { signedTxXdr: string }) => void = () => {}
+      fakeKit.signTransaction.mockImplementationOnce(() => new Promise((r) => (release = r)))
+      const submit = vi.fn()
+      mount(submit as unknown as SubmitFn)
+      await typeAndSend(true)
+      await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+      await move('DISPUTED')
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      await act(async () => {
+        release({ signedTxXdr: 'SIGNED_XDR' })
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(submit).not.toHaveBeenCalled()
+      expect(screen.getByTestId('dispute-gone')).toBeTruthy()
+      await move('RELEASED')
+      expect(screen.getByTestId('dispute-gone')).toBeTruthy()
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      await waitFor(() => expect(screen.queryByTestId('dispute-gone')).toBeNull())
+    })
+
+    it('a normal dispute and a not confirmed one never show the line', async () => {
+      mount(unknown())
+      await typeAndSend(true)
+      await screen.findByTestId('dispute-unconfirmed')
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
     })
 
     it('a refresh that leaves the order in the same phase keeps the form and its text', async () => {

@@ -35,7 +35,7 @@ import { EscrowLocked } from '@/components/EscrowLocked'
 import { LpReputationCard } from '@/components/LpReputationCard'
 import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
-import { submitErrorText } from '@/lib/submit-text'
+import { DISPUTE_GONE_PAGE, submitErrorText } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
 import { disputeFormKey, disputePhase } from '@/lib/dispute-phase'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
@@ -136,6 +136,11 @@ export function OrderStatus({ id, submitFn }: Props) {
   const [sheetOpen, setSheetOpen] = React.useState(false)
   const [disputeOpen, setDisputeOpen] = React.useState(false)
   const [seenPhase, setSeenPhase] = React.useState<string | null>(null)
+  const [disputeGone, setDisputeGone] = React.useState(false)
+  const openDispute = () => {
+    setDisputeGone(false)
+    setDisputeOpen(true)
+  }
 
   const lockTx = useSignOrderTx(getCreateTradeTx, submitFn)
   const releaseTx = useSignOrderTx(getConfirmReleaseTx, submitFn)
@@ -237,6 +242,11 @@ export function OrderStatus({ id, submitFn }: Props) {
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
       <main className="flex flex-1 flex-col gap-3.5 px-[18px] pt-4 animate-lp-rise">
+        {disputeGone && (
+          <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="dispute-gone">
+            {DISPUTE_GONE_PAGE}
+          </p>
+        )}
         {cannotRefresh && !dangerousStale && (
           <p role="status" className="text-[13px] text-lp-ink" data-testid="refresh-failed">
             We could not refresh this order. What you see may be out of date.
@@ -462,7 +472,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={openDispute}
             >
               Open dispute
             </button>
@@ -563,7 +573,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={openDispute}
             >
               Didn&apos;t receive it? Open dispute
             </button>
@@ -607,7 +617,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={openDispute}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -655,7 +665,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={openDispute}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -706,6 +716,7 @@ export function OrderStatus({ id, submitFn }: Props) {
         flow={order.flow}
         key={formKey}
         phaseKey={formKey}
+        onGone={() => setDisputeGone(true)}
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {

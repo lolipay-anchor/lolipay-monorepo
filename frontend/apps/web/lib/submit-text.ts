@@ -64,3 +64,9 @@ export function submitErrorText(place: SubmitPlace, error: Error): string {
   }
   return error.message
 }
+
+export const DISPUTE_GONE_FORM =
+  'This order has changed since the page last refreshed. Your wallet was not asked to sign, and this try did not open a dispute. This form closes when the page shows the new status. If that takes more than a minute, copy your text and reload the page.'
+
+export const DISPUTE_GONE_PAGE =
+  "Your last try did not open a dispute. Nothing was sent to the network, even if you signed. Check the order's status below. If you still need a dispute and this page offers one, open it again."

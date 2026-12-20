@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
 import { isTooManyAttempts, TOO_MANY_ATTEMPTS, type DisputeReason, type Flow } from '@lolipay/api-client'
-import { submitErrorText } from '@/lib/submit-text'
+import { DISPUTE_GONE_FORM, submitErrorText } from '@/lib/submit-text'
 import { OutcomeUnknown } from '@/hooks/useSignOrderTx'
 import { DisputeFormGone, useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
 
@@ -36,17 +36,18 @@ interface Props {
   onSubmitted: () => void
   onUnconfirmed?: () => void
   phaseKey?: string
+  onGone?: () => void
 
   submitFn?: SubmitFn
 }
 
-export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, phaseKey, submitFn }: Props) {
+export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, phaseKey, onGone, submitFn }: Props) {
   const [reason, setReason] = React.useState<DisputeReason | null>(null)
   const [note, setNote] = React.useState('')
   const [file, setFile] = React.useState<File | null>(null)
   const [fileError, setFileError] = React.useState<string | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
-  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn, phaseKey)
+  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn, phaseKey, onGone)
 
   const reasons = reasonsFor(flow)
   const trimmedNote = note.trim()
@@ -175,9 +176,9 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUncon
           {submitErrorText('dispute', error)}
         </p>
       )}
-      {error && !isUnconfirmed && !(error instanceof DisputeFormGone) && (
+      {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : submitErrorText('dispute', error)}
+          {error instanceof DisputeFormGone ? DISPUTE_GONE_FORM : isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : submitErrorText('dispute', error)}
         </p>
       )}
 

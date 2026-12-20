@@ -21,7 +21,7 @@ export interface DisputeInput {
 
 export class DisputeFormGone extends Error {}
 
-export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: string) {
+export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: string, onGone?: () => void) {
   const wallet = useWallet()
   const queryClient = useQueryClient()
   const alive = React.useRef(true)
@@ -58,10 +58,14 @@ export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: 
       const { dispute_tx } = dispute
       if (phaseKey !== undefined && disputeFormKey(dispute.order) !== phaseKey) {
         queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+        onGone?.()
         throw new DisputeFormGone()
       }
       const signedXdr = await wallet.signTransaction(dispute_tx.xdr, dispute_tx.networkPassphrase)
-      if (!alive.current) throw new DisputeFormGone()
+      if (!alive.current) {
+        onGone?.()
+        throw new DisputeFormGone()
+      }
       return submitFn(signedXdr, dispute_tx.networkPassphrase)
     },
   })
