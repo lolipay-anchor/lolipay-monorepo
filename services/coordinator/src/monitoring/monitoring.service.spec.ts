@@ -1,7 +1,7 @@
 import { HEARTBEAT_STALE_MS, providerIdentity } from '../matching/matching.service';
 import { MonitoringService, MONITORING_ALERT_SCOPE } from './monitoring.service';
 import { DiditRefusalsService, OUT_OF_SESSION_CAP } from './didit-refusals.service';
-import { byUrgencyFirst } from './alerts.service';
+import { byUrgencyFirst, fitToBudget } from './alerts.service';
 import { ALERT_SAMPLE_LIMIT, ALERT_TEXT_BUDGET } from './monitoring.conditions';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -26,6 +26,7 @@ function make(opts: {
   matchableLps?: number | 'throws';
   verifiedLps?: number | 'throws';
   stuckCounts?: 'throws';
+  fiatRows?: any[];
   alertHistoryRow?: { fingerprint: string; firstSeenAt: Date; sendCount: number } | null | 'throws';
 }) {
   const prisma = {
@@ -45,7 +46,7 @@ function make(opts: {
         .fn()
         .mockResolvedValueOnce(rows('d', opts.disputes, opts.disputeAt))
         .mockResolvedValueOnce(rows('r', opts.releaseOverdue))
-        .mockResolvedValueOnce(rows('f', opts.fiatOverdue))
+        .mockResolvedValueOnce(opts.fiatRows ?? rows('f', opts.fiatOverdue))
         .mockResolvedValue([]),
     },
     config: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -1020,8 +1021,8 @@ describe('a check that cannot read its input says so out loud in the same tick',
 describe('a funded order past its deadline is described without claiming the fiat is unpaid, because the same alert fires for a depositor who paid and a provider who has not yet confirmed', () => {
   const quiet = { disputes: 0, releaseOverdue: 0, indexerAgeMs: 1000 };
 
-  it('says the order is still FUNDED and the fiat has not been marked as paid, exactly', async () => {
-    const { svc, raised } = make({ ...quiet, fiatOverdue: 1 });
+  it('says the order is still FUNDED and the fiat has not been marked as paid, exactly, for a withdrawal', async () => {
+    const { svc, raised } = make({ ...quiet, fiatOverdue: 1, fiatRows: [{ id: 'f0', tradeId: 'tf0', flow: 'WITHDRAW', payDeadline: 1n, confirmDeadline: 2n, disputeAt: null, createdAt: new Date() }] });
     await svc.checkAndAlert();
     const alert = raised[0].list.find((a: any) => a.key === 'fiat_payment_overdue:f0');
     expect(alert).toMatchObject({ fingerprint: 'f0', urgency: 'routine' });
@@ -1041,6 +1042,87 @@ describe('a funded order past its deadline is described without claiming the fia
     expect(notice.text).toBe(
       `at least ${ALERT_SAMPLE_LIMIT} orders still FUNDED past their deadline — the list is truncated and nothing in this family will be reported as cleared until it is not`,
     );
+  });
+});
+
+describe('a deposit past its pay deadline tells the operator until when it can still be marked', () => {
+  const quiet = { disputes: 0, releaseOverdue: 0, indexerAgeMs: 1000 };
+  const T0 = Date.UTC(2026, 11, 19, 12, 0, 0);
+  const deposit = (id: string, pay: number, confirm: number) => ({
+    id, tradeId: `t${id}`, flow: 'TOP_UP', payDeadline: BigInt(pay), confirmDeadline: BigInt(confirm), disputeAt: null, createdAt: new Date(),
+  });
+  const A = (id: string, until: string) =>
+    `order ${id} (trade t${id}) is a deposit past its pay deadline, and the rupiah is not marked as paid. It can be marked until ${until}. ` +
+    'Ask the customer for the transfer receipt. Press "Mark as paid on chain" on this order in the console only if the receipt shows the right amount and reference, never because nobody answered. ' +
+    'The provider can also confirm receipt until then. If nobody does, the USDC can go back to the provider; after that the customer can open a dispute, for a limited time.';
+  const B = (id: string, until: string) =>
+    `order ${id} (trade t${id}) is a deposit that was not marked as paid. The time for it ended on ${until}, so nobody can mark it now. ` +
+    'The USDC can go back to the provider, but this has not happened yet: check auto-refund. ' +
+    'If the customer says they paid, ask them to keep the receipt. They can open a dispute only after the refund, and only for a limited time.';
+  let spy: jest.SpyInstance;
+  afterEach(() => spy.mockRestore());
+  const textOf = async (rows: any[], nowMs: number, id: string) => {
+    spy = jest.spyOn(Date, 'now').mockReturnValue(nowMs);
+    const { svc, raised } = make({ ...quiet, fiatOverdue: rows.length, fiatRows: rows });
+    await svc.checkAndAlert();
+    return raised[0].list.find((a: any) => a.key === `fiat_payment_overdue:${id}`);
+  };
+  const sec = (ms: number) => Math.floor(ms / 1000);
+
+  it('names the hour after the pay deadline when that comes first, and says it can still be marked up to that second', async () => {
+    const pay = sec(T0) - 600;
+    const until = (pay + 3600) * 1000;
+    const alert = await textOf([deposit('d0', pay, pay + 7200)], until, 'd0');
+    expect(alert).toMatchObject({ fingerprint: 'd0', urgency: 'routine' });
+    expect(alert.text).toBe(A('d0', '19 Dec 2026, 12:50 UTC'));
+  });
+
+  it('switches to the time-is-past text one second later', async () => {
+    const pay = sec(T0) - 600;
+    const alert = await textOf([deposit('d0', pay, pay + 7200)], (pay + 3600) * 1000 + 1000, 'd0');
+    expect(alert.text).toBe(B('d0', '19 Dec 2026, 12:50 UTC'));
+  });
+
+  it('names the confirm deadline when that comes first', async () => {
+    const pay = sec(T0) - 600;
+    const confirm = pay + 1800;
+    const at = await textOf([deposit('d0', pay, confirm)], confirm * 1000, 'd0');
+    expect(at.text).toBe(A('d0', '19 Dec 2026, 12:20 UTC'));
+    spy.mockRestore();
+    const after = await textOf([deposit('d0', pay, confirm)], confirm * 1000 + 1000, 'd0');
+    expect(after.text).toBe(B('d0', '19 Dec 2026, 12:20 UTC'));
+  });
+
+  it('gives the full text to every order, so a later order is never sent without its advice', async () => {
+    const pay = sec(T0) - 600;
+    spy = jest.spyOn(Date, 'now').mockReturnValue((pay + 3600) * 1000);
+    const { svc, raised } = make({ ...quiet, fiatOverdue: 2, fiatRows: [deposit('d0', pay, pay + 7200), deposit('d1', pay, pay + 7200)] });
+    await svc.checkAndAlert();
+    const texts = raised[0].list.filter((a: any) => a.key.startsWith('fiat_payment_overdue:d')).map((a: any) => a.text);
+    expect(texts).toEqual([A('d0', '19 Dec 2026, 12:50 UTC'), A('d1', '19 Dec 2026, 12:50 UTC')]);
+  });
+
+  it('several orders over the message limit are cut by the budget whole, never shortened', async () => {
+    const pay = sec(T0) - 600;
+    const uuid = (n: number) => `${String(n).padStart(8, '0')}-aaaa-bbbb-cccc-dddddddddddd`;
+    const big = [0, 1, 2, 3, 4].map((n) => ({ ...deposit(uuid(n), pay, pay + 7200), tradeId: `${n}`.repeat(64) }));
+    spy = jest.spyOn(Date, 'now').mockReturnValue((pay + 3600) * 1000);
+    const { svc, raised } = make({ ...quiet, fiatOverdue: 5, fiatRows: big });
+    await svc.checkAndAlert();
+    const alerts = raised[0].list.filter((a: any) => a.key.startsWith('fiat_payment_overdue:0'));
+    expect(alerts).toHaveLength(5);
+    const { included, omitted } = fitToBudget(alerts);
+    expect(included.map((a: any) => a.text.length)).toEqual([595, 595, 595]);
+    expect(included.map((a: any) => a.text)).toEqual(big.slice(0, 3).map((o) => A(o.id, '19 Dec 2026, 12:50 UTC').replace(`(trade t${o.id})`, `(trade ${o.tradeId})`)));
+    expect(omitted).toBe(2);
+  });
+
+  it('treats the whole second of the last markable time as still markable, as the console does', async () => {
+    const pay = sec(T0) - 600;
+    const until = (pay + 3600) * 1000;
+    expect((await textOf([deposit('d0', pay, pay + 7200)], until + 999, 'd0')).text).toBe(A('d0', '19 Dec 2026, 12:50 UTC'));
+    spy.mockRestore();
+    expect((await textOf([deposit('d0', pay, pay + 7200)], until + 1000, 'd0')).text).toBe(B('d0', '19 Dec 2026, 12:50 UTC'));
   });
 });
 
