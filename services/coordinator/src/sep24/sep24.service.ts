@@ -44,6 +44,11 @@ import {
   TransactionQueryDto,
 } from './sep24-query.dto';
 
+const PAYMENT_HIDDEN_PARAGRAPHS = [
+  'Do not send rupiah for this deposit now. This page has no account to show you at the moment. Open it again later to see if that has changed.',
+  'If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in as described below.',
+] as const;
+
 const ORDER_FIELDS = {
   status: true,
   usdcAmount: true,
@@ -832,7 +837,8 @@ export class Sep24Service {
     const settled = tx.status === 'completed' || tx.status === 'refunded' ? (row.order?.settlementTxHash ?? null) : null;
     const noun = tx.kind === 'withdrawal' ? 'withdrawal' : 'deposit';
     const order = row.order && row.order.personId === row.personId ? row.order : null;
-    const payment = this.paymentLine({ flow: row.flow, order });
+    const offered = this.paymentLine({ flow: row.flow, order });
+    const payment = offered && !tx.kyc_verified ? `<p>${PAYMENT_HIDDEN_PARAGRAPHS[0]}</p><p>${PAYMENT_HIDDEN_PARAGRAPHS[1]}</p>` : offered;
     return page(
       `lolipay ${noun}`,
       [
