@@ -28,17 +28,25 @@ import { DarkHeroCard, StatusPill, Stepper, Countdown, HoldToRelease, SkeletonLi
 import { client } from '@/lib/client'
 import { formatIDR, formatUSDC, effectiveIdrPerUsdc } from '@/lib/money'
 import { stepsFor, isTerminal, activeCountdown } from '@/lib/steps'
-import type { Flow, Rail } from '@lolipay/api-client'
+import type { Flow, Order, Rail } from '@lolipay/api-client'
 import { pillFor } from '@/lib/format'
 import { IvePaidSheet } from '@/components/IvePaidSheet'
 import { EscrowLocked } from '@/components/EscrowLocked'
 import { LpReputationCard } from '@/components/LpReputationCard'
 import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
+import { submitErrorText } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
+
+type DisputePhase = 'open' | 'disputed' | 'settled'
+
+export function disputePhase(status: Order['status']): DisputePhase {
+  if (status === 'DISPUTED') return 'disputed'
+  return status === 'RELEASED' || status === 'REFUNDED' ? 'settled' : 'open'
+}
 
 const RAIL_WORDS: Record<Rail, string> = {
   BANK: 'bank account',
@@ -131,6 +139,7 @@ export function OrderStatus({ id, submitFn }: Props) {
   const toast = useToast()
   const [sheetOpen, setSheetOpen] = React.useState(false)
   const [disputeOpen, setDisputeOpen] = React.useState(false)
+  const [seenPhase, setSeenPhase] = React.useState<string | null>(null)
 
   const lockTx = useSignOrderTx(getCreateTradeTx, submitFn)
   const releaseTx = useSignOrderTx(getConfirmReleaseTx, submitFn)
@@ -201,6 +210,12 @@ export function OrderStatus({ id, submitFn }: Props) {
   const usdcAmount = formatUSDC(BigInt(order.usdc_amount))
   const fiatAmount = parseInt(order.fiat_amount, 10)
   const effectiveRate = effectiveIdrPerUsdc(fiatAmount, order.usdc_amount)
+
+  const formKey = `${disputePhase(order.status)}:${order.dispute_at ?? ''}`
+  if (seenPhase !== formKey) {
+    setSeenPhase(formKey)
+    setDisputeOpen(false)
+  }
 
   const lpPaysFiat = order.flow !== 'TOP_UP'
   const steps = stepsFor(order.status, order.flow)
@@ -465,17 +480,22 @@ export function OrderStatus({ id, submitFn }: Props) {
               <p className="text-center text-[13px] text-lp-muted">
                 Lock your USDC in escrow to start the sale.
               </p>
-              {lockTx.error && (
+              {lockTx.error && lockTx.isUnconfirmed && (
+                <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="lock-unconfirmed">
+                  {submitErrorText('lock', lockTx.error)}
+                </p>
+              )}
+              {lockTx.error && !lockTx.isUnconfirmed && (
                 <p className="text-center text-sm text-lp-danger" role="alert">
-                  {lockTx.error.message}
+                  {submitErrorText('lock', lockTx.error)}
                 </p>
               )}
               <button
                 type="button"
-                disabled={lockTx.isPending}
+                disabled={lockTx.isPending || lockTx.isUnconfirmed}
                 data-testid="lock-usdc"
                 onClick={() => {
-                  lockTx.submit(order.id).then(invalidate).catch(() => {})
+                  lockTx.submit(order.id).catch(() => {}).finally(invalidate)
                 }}
                 className="w-full rounded-lp-cta bg-lp-accent py-4 font-geist text-[15px] font-semibold text-white shadow-lp-cta transition disabled:cursor-not-allowed disabled:opacity-60"
               >
@@ -525,17 +545,22 @@ export function OrderStatus({ id, submitFn }: Props) {
             <p className="text-[13px] text-lp-ink">
               {`Release only after ${formatIDR(fiatAmount)} has actually arrived in your bank.`}
             </p>
-            {releaseTx.error && (
+            {releaseTx.error && releaseTx.isUnconfirmed && (
+              <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="release-unconfirmed">
+                {submitErrorText('release', releaseTx.error)}
+              </p>
+            )}
+            {releaseTx.error && !releaseTx.isUnconfirmed && (
               <p className="text-center text-sm text-lp-danger" role="alert">
-                {releaseTx.error.message}
+                {submitErrorText('release', releaseTx.error)}
               </p>
             )}
             {}
             <div data-testid="confirm-release">
               <HoldToRelease
                 label={releaseTx.isPending ? 'Releasing…' : 'Hold to release USDC'}
-                onComplete={() => releaseTx.submit(order.id).then(invalidate).catch(() => {})}
-                disabled={releaseTx.isPending || releaseTx.isSuccess}
+                onComplete={() => releaseTx.submit(order.id).catch(() => {}).finally(invalidate)}
+                disabled={releaseTx.isPending || releaseTx.isSuccess || releaseTx.isUnconfirmed}
               />
             </div>
             <button
@@ -683,12 +708,14 @@ export function OrderStatus({ id, submitFn }: Props) {
       <DisputeForm
         orderId={order.id}
         flow={order.flow}
+        key={formKey}
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
           setDisputeOpen(false)
           invalidate()
         }}
+        onUnconfirmed={invalidate}
         submitFn={submitFn}
       />
     </div>
