@@ -167,8 +167,13 @@ describe('DisputeForm: the chain decides, not the network taking the transaction
         <DisputeForm orderId="ord-d1" flow="WITHDRAW" open onClose={vi.fn()} onSubmitted={onSubmitted} />
       </TestProviders>,
     )
+    mockUpload.mockReset()
+    mockUpload.mockResolvedValue({ evidence_url: 'evidence/ord-d1-user-1.png' })
     fireEvent.click(screen.getByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
     fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: NOTE } })
+    fireEvent.change(screen.getByTestId('dispute-evidence'), {
+      target: { files: [new File(['x'], 'p.png', { type: 'image/png' })] },
+    })
     fireEvent.click(screen.getByTestId('dispute-submit'))
     await screen.findByRole('alert')
     const again = (open: boolean) => (
@@ -179,10 +184,12 @@ describe('DisputeForm: the chain decides, not the network taking the transaction
     view.rerender(again(false))
     view.rerender(again(true))
     expect(screen.getByTestId('dispute-note')).toHaveValue(NOTE)
+    expect(screen.getByText(/Attached: p.png/)).toBeTruthy()
     rpcState.send.mockResolvedValue({ status: 'PENDING', hash: 'h1' })
     rpcState.poll.mockResolvedValue({ status: 'SUCCESS' })
     fireEvent.click(screen.getByTestId('dispute-submit'))
     await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1))
     expect(screen.getByTestId('dispute-note')).toHaveValue('')
+    expect(screen.queryByText(/Attached:/)).toBeNull()
   })
 })

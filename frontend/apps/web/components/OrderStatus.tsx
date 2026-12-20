@@ -137,6 +137,10 @@ export function OrderStatus({ id, submitFn }: Props) {
   const [disputeOpen, setDisputeOpen] = React.useState(false)
   const [seenPhase, setSeenPhase] = React.useState<string | null>(null)
   const [disputeGone, setDisputeGone] = React.useState(false)
+  const currentKey = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    currentKey.current = seenPhase
+  }, [seenPhase])
   const openDispute = () => {
     setDisputeGone(false)
     setDisputeOpen(true)
@@ -720,6 +724,7 @@ export function OrderStatus({ id, submitFn }: Props) {
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
+          if (currentKey.current !== formKey) return
           setDisputeOpen(false)
           invalidate()
         }}

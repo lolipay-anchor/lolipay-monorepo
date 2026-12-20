@@ -3,11 +3,12 @@ import { vi } from 'vitest'
 export const rpcState = {
   send: vi.fn(),
   poll: vi.fn(),
+  plainSend: null as null | ((tx: unknown) => Promise<unknown>),
 }
 
 export function withFakeRpc<T extends { rpc: object; TransactionBuilder: object }>(actual: T): T {
   class FakeServer {
-    sendTransaction = (tx: unknown) => rpcState.send(tx)
+    sendTransaction = (tx: unknown) => (rpcState.plainSend ? rpcState.plainSend(tx) : rpcState.send(tx))
     pollTransaction = (hash: string, opts?: unknown) => rpcState.poll(hash, opts)
   }
   return {

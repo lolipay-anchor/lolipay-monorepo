@@ -235,6 +235,22 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       expect(screen.queryByTestId('dispute-gone')).toBeNull()
     })
 
+    it('a late success from the old form does not close the new one', async () => {
+      let finish: (v: unknown) => void = () => {}
+      const submit = vi.fn(() => new Promise((r) => (finish = r))) as unknown as SubmitFn
+      mount(submit)
+      await typeAndSend(true)
+      await waitFor(() => expect(submit).toHaveBeenCalled())
+      await move('RELEASED')
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.change(await screen.findByTestId('dispute-note'), { target: { value: 'second' } })
+      await act(async () => {
+        finish({ status: 'SUCCESS' })
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      expect(screen.getByTestId('dispute-note')).toHaveValue('second')
+    })
+
     it('a refresh that leaves the order in the same phase keeps the form and its text', async () => {
       mount(unknown())
       fireEvent.click(await screen.findByTestId('open-dispute'))
