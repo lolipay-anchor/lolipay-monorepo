@@ -186,6 +186,15 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('the escrow resolver raising a dispute on a FUNDED top-up is refused with 409 and no transaction is built', async () => {
+    const { tx, stellar } = makeSvc(
+      { flow: 'TOP_UP', status: 'FUNDED' },
+      { stellarOverrides: { readEscrowResolver: jest.fn().mockResolvedValue('GRESOLVER') } },
+    ) as any;
+    await expect(tx.buildRaiseDisputeTx('order-1', 'GRESOLVER')).rejects.toBeInstanceOf(ConflictException);
+    expect(stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
+  });
+
   it('a status nobody can dispute from is refused with the one reload sentence, on both routes', async () => {
     const sentence = 'A dispute cannot be opened on this order now. Reload the page to see its status.';
     const { svc, tx } = makeSvc({ status: 'DISPUTED' });
