@@ -173,7 +173,7 @@ describe('every path that settles an order records the direction it settled in (
     expect(after.settledStatus).toBe('RELEASED');
     expect(after.settledAt).toBeInstanceOf(Date);
     expect(after.postSettleDeadline).not.toBeNull();
-    expect(canDispute({ ...after, status: after.status as string }, { postSettleDisputeWindowSecs: 3600 })).toBe(true);
+    expect(canDispute({ ...after, status: after.status as string })).toBe(true);
     await noNewViolation();
   });
 

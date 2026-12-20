@@ -800,6 +800,14 @@ describe('endpoints', () => {
     expect('cache' in fetchMock.mock.calls[1][1]).toBe(false)
   })
 
+  it('a 204 answer returns undefined without reading a body', async () => {
+    const { client, fetchMock } = makeClient()
+    const json = vi.fn(async () => { throw new Error('no body') })
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 204, json })
+    await expect(client.request('DELETE', '/x')).resolves.toBeUndefined()
+    expect(json).not.toHaveBeenCalled()
+  })
+
   it('getAssignments does not call the callback when the read fails', async () => {
     const { client, fetchMock } = makeClient()
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })

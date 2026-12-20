@@ -1,8 +1,9 @@
 import * as React from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
+import { noteServerTime, resetClock } from '@/lib/clock'
 
 vi.mock('@/lib/wallet-kit', () => ({
   getDefaultKit: vi.fn(() => ({})),
@@ -141,5 +142,31 @@ describe('NotificationsPage (LP)', () => {
 
     expect(await screen.findByText('Failed to load notifications.')).toBeTruthy()
     expect(mockMarkNotificationsRead).not.toHaveBeenCalled()
+  })
+})
+
+const serverIs = (deltaMs: number) => {
+  const sent = Date.now()
+  noteServerTime(new Date(sent + deltaMs).toUTCString(), sent, sent)
+}
+
+describe('NotificationsPage (LP) ages', () => {
+  beforeEach(() => {
+    sessionStorage.clear()
+    queryClient.clear()
+    mockGetNotifications.mockReset()
+  })
+  afterEach(() => resetClock())
+
+  it('a device 10 minutes fast prints just now for a notice the server stamped 30 seconds ago', async () => {
+    serverIs(-600_000)
+    sessionStorage.setItem('lp_addr', ADDR)
+    mockGetNotifications.mockResolvedValue({ items: [makeNotif({ createdAt: new Date(Date.now() - 630_000).toISOString() })], unread: 0 })
+    render(
+      <TestProviders kit={fakeKit}>
+        <NotificationsPage />
+      </TestProviders>,
+    )
+    expect(await screen.findByText('just now')).toBeTruthy()
   })
 })

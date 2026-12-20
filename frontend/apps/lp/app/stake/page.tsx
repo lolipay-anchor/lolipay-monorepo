@@ -16,6 +16,7 @@ import { client } from '@/lib/client'
 import { formatUSDC } from '@/lib/money'
 import { usdcToBaseUnits } from '@/lib/usdc'
 import { stakeIsReady } from '@/components/PrereqCard'
+import { clock } from '@/lib/clock'
 
 export type SubmitFn = (signedXdr: string, networkPassphrase: string) => Promise<unknown>
 
@@ -60,7 +61,7 @@ async function defaultSubmit(signedXdr: string, networkPassphrase: string) {
 }
 
 function timeUntilLabel(unixSeconds: number): string {
-  const hoursRemaining = (unixSeconds - Date.now() / 1000) / 3600
+  const hoursRemaining = (unixSeconds - clock() / 1000) / 3600
   if (hoursRemaining < 24) {
     const hours = Math.max(1, Math.round(hoursRemaining))
     return `${hours} hour${hours === 1 ? '' : 's'}`
@@ -191,7 +192,7 @@ export function StakeForm({ submitFn = defaultSubmit }: { submitFn?: SubmitFn })
   const hasStaked = BigInt(eligibility.staked) > 0n
   const hasUnbonding = BigInt(eligibility.unbonding) > 0n
   const claimable =
-    hasUnbonding && Date.now() / 1000 >= eligibility.unbond_available_at
+    hasUnbonding && clock() / 1000 >= eligibility.unbond_available_at
   const eligible = stakeIsReady(eligibility) === true
 
   const stakedNum = Number(eligibility.staked) / 1e7

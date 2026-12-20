@@ -5,6 +5,7 @@ import { AuthGuard } from '@nestjs/passport';
 import request from 'supertest';
 
 import { AdminController } from './admin.controller';
+import { MAX_DISPUTE_WINDOW_SECS } from '../config/contract-limits';
 import { AdminService } from './admin.service';
 import { dailyLimitBelowMinOrderMessage, CONFIG_WRITE_CONFLICT_SENTENCE } from './config-sentence';
 
@@ -309,7 +310,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
       .expect(200);
 
     expect(res.body[0].post_settle_dispute_until).toBe(
-      new Date(settledAt.getTime() + 3600 * 1000).toISOString(),
+      new Date(settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000).toISOString(),
     );
   });
 

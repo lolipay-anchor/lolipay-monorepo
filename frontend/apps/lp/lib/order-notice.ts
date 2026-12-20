@@ -9,6 +9,8 @@ export const isFundedWithdrawal = (o: Order) => o.flow !== 'TOP_UP' && o.status 
 
 export const HIDE_BEFORE_END_S = 600
 
+const SENTENCE_FROM_MS = 60_000
+
 export const accountHideAt = (o: Order) => new Date((o.refund_opens_at - HIDE_BEFORE_END_S) * 1000).toLocaleString()
 
 export const accountKind = (o: Order, nowMs: number): AccountKind =>
@@ -29,7 +31,7 @@ export function announcement(list: Assignment[], stale: boolean, nowMs: number) 
 }
 
 export function clockSentence(o: Order, nowMs: number, offsetMs: number, what: string) {
-  if (offsetMs === 0 || !windowIsOpen(o, nowMs)) return ''
+  if (Math.abs(offsetMs) < SENTENCE_FROM_MS || !windowIsOpen(o, nowMs)) return ''
   const minutes = Math.round(Math.abs(offsetMs) / 60_000)
   const left = Math.floor((o.refund_opens_at * 1000 - nowMs) / 60_000)
   const remaining = left < 1 ? 'less than a minute' : `about ${left} min`
