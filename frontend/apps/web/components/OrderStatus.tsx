@@ -35,9 +35,9 @@ import { EscrowLocked } from '@/components/EscrowLocked'
 import { LpReputationCard } from '@/components/LpReputationCard'
 import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
-import { gonePageText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
+import { DISPUTE_GONE_PAGE_DECIDED, gonePageText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
-import { disputeFormKey, disputePhase } from '@lolipay/api-client'
+import { DISPUTE_DECIDED_LINE, DISPUTE_DECIDED_SENTENCE, disputeFormKey, disputePhase, settledWithDispute } from '@lolipay/api-client'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
@@ -236,6 +236,13 @@ export function OrderStatus({ id, submitFn }: Props) {
     (order.flow === 'WITHDRAW' && order.status === 'RELEASED' && order.resolution === 'refunded')
   const canPostSettleDispute =
     postSettleDeadlineMs != null && !isPast(postSettleDeadlineMs) && !decidedForUser
+  const sayingDecidedAlready = disputeGone && gonePageText(order, disputeGone.reply) === DISPUTE_GONE_PAGE_DECIDED
+  const decidedLine =
+    settledWithDispute(order) && !sayingDecidedAlready ? (
+      <p className="text-[12px] text-lp-ink-soft" data-testid="dispute-decided-line">
+        {canPostSettleDispute ? DISPUTE_DECIDED_LINE : DISPUTE_DECIDED_SENTENCE}
+      </p>
+    ) : null
 
   const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
   const cannotRefresh =
@@ -622,6 +629,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                   : 'The USDC went back to the provider.'}
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
+            {decidedLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button
@@ -670,6 +678,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 : 'Settled on-chain — this order is complete.'}
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
+            {decidedLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button

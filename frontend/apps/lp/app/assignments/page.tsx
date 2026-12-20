@@ -11,6 +11,7 @@ import {
   getRaiseDisputeTx,
   getOrder,
   disputeFormKey,
+  DISPUTE_DECIDED_LINE,
   getConfirmReceiptMessage,
   confirmReceipt,
 
@@ -23,7 +24,6 @@ import { meIsFresh } from '@/lib/identity'
 import { submissionFailure, useWallet } from '@lolipay/wallet'
 import { Card, Button, StatusPill, BottomSheet, type PillTone, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
 import {
-  FIXED_LINE,
   couldNotCheck,
   disputeNotConfirmed,
   orderLabel,
@@ -517,7 +517,7 @@ export function AssignmentCard({
     <div>
       {settledAndDecided(order) && (
         <p className="mb-1 text-xs text-lp-ink" data-testid="dispute-decided-line">
-          {FIXED_LINE}
+          {DISPUTE_DECIDED_LINE}
         </p>
       )}
       <button

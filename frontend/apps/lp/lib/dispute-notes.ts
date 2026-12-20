@@ -1,3 +1,4 @@
+import { settledWithDispute } from '@lolipay/api-client'
 import type { Order } from '@lolipay/api-client'
 
 export type DisputeNote = {
@@ -9,14 +10,7 @@ export type DisputeNote = {
 
 type Newest = Pick<Order, 'status' | 'dispute_at' | 'resolution'>
 
-const isSettled = (o: Newest) => o.status === 'RELEASED' || o.status === 'REFUNDED'
-
-export const hadDispute = (o: Pick<Order, 'dispute_at' | 'resolution'>) => !!o.dispute_at || !!o.resolution
-
-export const settledAndDecided = (o: Newest) => isSettled(o) && hadDispute(o)
-
-export const FIXED_LINE =
-  'A dispute was opened on this order before, by you or by someone else, and it has been decided. If you open a dispute now, it is a new one.'
+export const settledAndDecided = settledWithDispute
 
 export function orderLabel(order: Pick<Order, 'id'>, usdc: string, fiat: string) {
   return `Order #${order.id.slice(-6).toUpperCase()} (${usdc} USDC, ${fiat})`

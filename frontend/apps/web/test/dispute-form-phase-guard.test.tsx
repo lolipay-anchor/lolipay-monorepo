@@ -113,6 +113,30 @@ describe('DisputeForm: no signature for a dispute the order has moved past', () 
     expect(onGone).not.toHaveBeenCalled()
   })
 
+  it('settled page, no dispute_at in the form or the cache, the reply is settled with a new dispute_at: the wallet is not asked', async () => {
+    mockPostDispute.mockResolvedValue({ order: { id: 'ord-d1', status: 'RELEASED', dispute_at: '2026-12-20T00:10:00Z' }, dispute_tx: tx })
+    const submitFn = vi.fn()
+    fill('settled:', submitFn)
+    await waitFor(() => expect(onGone).toHaveBeenCalledTimes(1))
+    expect(fakeKit.signTransaction).not.toHaveBeenCalled()
+    expect(submitFn).not.toHaveBeenCalled()
+  })
+
+  it('a stop on the reply reads the order again', async () => {
+    const spy = vi.spyOn(queryClient, 'invalidateQueries')
+    mockPostDispute.mockResolvedValue({ order: { id: 'ord-d1', status: 'RELEASED', dispute_at: null }, dispute_tx: tx })
+    fill('open:', vi.fn())
+    await waitFor(() => expect(onGone).toHaveBeenCalledTimes(1))
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['order', 'ord-d1'] })
+  })
+
+  it('a REFUNDED reply with a dispute_at gets the decided form text', async () => {
+    mockPostDispute.mockResolvedValue({ order: { id: 'ord-d1', status: 'REFUNDED', dispute_at: '2026-12-20T00:00:00Z' }, dispute_tx: tx })
+    fill('open:', vi.fn())
+    await waitFor(() => expect(onGone).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('alert')).toHaveTextContent(/A dispute was opened on it, by an earlier try of yours or by someone else, and it has been decided\./)
+  })
+
   it('the order moved while the reply was coming: the wallet is not asked', async () => {
     let answer: (v: unknown) => void = () => {}
     mockPostDispute.mockImplementation(() => new Promise((r) => (answer = r)))
