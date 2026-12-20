@@ -51,8 +51,8 @@ function strongerThan(incoming: string | undefined, stored: string | null | unde
 }
 
 export const IDENTITY_CHECK_STUCK_SENTENCE =
-  'Your identity check cannot continue right now. The problem is with us or our verification partner, not with the details you sent, and your identity was not refused. ' +
-  'There is nothing you need to do now. Check again later. When there is a next step, you see it in place of this message, for example a link to go on with the check, or the form to send your details again. ' +
+  'Your identity check cannot continue right now. The problem is with us or our verification partner, not with the details you sent, and we have no refusal of your identity on record. ' +
+  'There is nothing you need to do for this identity check now. Check again later. When there is a next step, you see it in place of this message, for example a link to go on with the check, or the form to send your details again. ' +
   'If you need help, write to support@lolipay.app.';
 
 export const IDENTITY_TRY_AGAIN_SENTENCE =
