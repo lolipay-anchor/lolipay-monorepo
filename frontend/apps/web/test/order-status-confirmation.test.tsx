@@ -303,6 +303,64 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       expect(await screen.findByTestId('dispute-gone')).toHaveTextContent(DECIDED)
     })
 
+    const twoPrompts = async (newFirst: boolean) => {
+      const releases: Array<(v: { signedTxXdr: string }) => void> = []
+      fakeKit.signTransaction.mockImplementationOnce(() => new Promise((r) => releases.push(r)))
+      fakeKit.signTransaction.mockImplementationOnce(() => new Promise((r) => releases.push(r)))
+      const submit = vi.fn(async () => ({ status: 'SUCCESS' })) as unknown as SubmitFn
+      mount(submit)
+      await typeAndSend(true)
+      await waitFor(() => expect(releases.length).toBe(1))
+      await move('RELEASED')
+      fireEvent.click(await screen.findByTestId('open-dispute'))
+      fireEvent.click(await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
+      fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'second' } })
+      fireEvent.click(screen.getByTestId('dispute-submit'))
+      await waitFor(() => expect(releases.length).toBe(2))
+      const answer = async (i: number) => {
+        await act(async () => {
+          releases[i]({ signedTxXdr: 'SIGNED_XDR' })
+          await new Promise((r) => setTimeout(r, 30))
+        })
+      }
+      if (newFirst) {
+        await answer(1)
+        await answer(0)
+      } else {
+        await answer(0)
+        expect(screen.queryByTestId('dispute-gone')).toBeNull()
+        expect(screen.getByTestId('dispute-note')).toHaveValue('second')
+        await answer(1)
+      }
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+      await move('DISPUTED')
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+    }
+
+    it('two wallet requests, the new one answered first: no line, at any time', async () => {
+      await twoPrompts(true)
+    })
+
+    it('two wallet requests, the old one answered first: no line over the new form', async () => {
+      await twoPrompts(false)
+    })
+
+    it('a late success from the old form reads the order again', async () => {
+      let finish: (v: unknown) => void = () => {}
+      const submit = vi.fn(() => new Promise((r) => (finish = r))) as unknown as SubmitFn
+      mount(submit)
+      await typeAndSend(true)
+      await waitFor(() => expect(submit).toHaveBeenCalled())
+      await move('RELEASED')
+      const before = mockGetOrder.mock.calls.length
+      await act(async () => {
+        finish({ status: 'SUCCESS' })
+        await new Promise((r) => setTimeout(r, 30))
+      })
+      await waitFor(() => expect(mockGetOrder.mock.calls.length).toBeGreaterThan(before))
+    })
+
     it('a normal dispute and a not confirmed one never show the line', async () => {
       mount(unknown())
       await typeAndSend(true)

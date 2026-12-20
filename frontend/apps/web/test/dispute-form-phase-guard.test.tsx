@@ -2,6 +2,7 @@ import * as React from 'react'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
+import { queryClient } from '@/app/providers'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }))
@@ -17,10 +18,12 @@ const tx = { xdr: 'AAAA', networkPassphrase: 'Test SDF Network ; September 2015'
 
 const onGone = vi.fn()
 
-function fill(phaseKey: string, submitFn: () => Promise<unknown>, onSubmitted = vi.fn(), currentKey: { current: string | null } = { current: phaseKey }) {
+const at = (status: string, dispute_at: string | null) => queryClient.setQueryData(['order', 'ord-d1'], { id: 'ord-d1', status, dispute_at })
+
+function fill(phaseKey: string, submitFn: () => Promise<unknown>, onSubmitted = vi.fn()) {
   const view = render(
     <TestProviders>
-      <DisputeForm orderId="ord-d1" flow="WITHDRAW" open onClose={vi.fn()} onSubmitted={onSubmitted} phaseKey={phaseKey} currentKey={currentKey} onGone={onGone} submitFn={submitFn} />
+      <DisputeForm orderId="ord-d1" flow="WITHDRAW" open onClose={vi.fn()} onSubmitted={onSubmitted} phaseKey={phaseKey} onGone={onGone} submitFn={submitFn} />
     </TestProviders>,
   )
   fireEvent.click(screen.getByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
@@ -32,6 +35,7 @@ function fill(phaseKey: string, submitFn: () => Promise<unknown>, onSubmitted = 
 describe('DisputeForm: no signature for a dispute the order has moved past', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    queryClient.clear()
     fakeKit.signTransaction.mockImplementation(async () => ({ signedTxXdr: 'SIGNED_XDR' }))
   })
 
@@ -64,10 +68,10 @@ describe('DisputeForm: no signature for a dispute the order has moved past', () 
     fakeKit.signTransaction.mockImplementation(() => new Promise((r) => (release = r)))
     mockPostDispute.mockResolvedValue({ order: { id: 'ord-d1', status: 'FIAT_PAID', dispute_at: null }, dispute_tx: tx })
     const submitFn = vi.fn()
-    const currentKey = { current: 'open:' as string | null }
-    fill('open:', submitFn, vi.fn(), currentKey)
+    at('FIAT_PAID', null)
+    fill('open:', submitFn)
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
-    currentKey.current = 'settled:2026-12-20T00:00:00Z'
+    at('RELEASED', '2026-12-20T00:00:00Z')
     await act(async () => {
       release({ signedTxXdr: 'SIGNED_XDR' })
       await new Promise((r) => setTimeout(r, 50))
@@ -81,10 +85,10 @@ describe('DisputeForm: no signature for a dispute the order has moved past', () 
     fakeKit.signTransaction.mockImplementation(() => new Promise((r) => (release = r)))
     mockPostDispute.mockResolvedValue({ order: { id: 'ord-d1', status: 'RELEASED', dispute_at: null }, dispute_tx: tx })
     const submitFn = vi.fn()
-    const currentKey = { current: 'settled:' as string | null }
-    fill('settled:', submitFn, vi.fn(), currentKey)
+    at('RELEASED', null)
+    fill('settled:', submitFn)
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
-    currentKey.current = 'settled:2026-12-20T00:10:00Z'
+    at('RELEASED', '2026-12-20T00:10:00Z')
     await act(async () => {
       release({ signedTxXdr: 'SIGNED_XDR' })
       await new Promise((r) => setTimeout(r, 50))
@@ -107,6 +111,39 @@ describe('DisputeForm: no signature for a dispute the order has moved past', () 
     })
     expect(submitFn).toHaveBeenCalledTimes(1)
     expect(onGone).not.toHaveBeenCalled()
+  })
+
+  it('the order moved while the reply was coming: the wallet is not asked', async () => {
+    let answer: (v: unknown) => void = () => {}
+    mockPostDispute.mockImplementation(() => new Promise((r) => (answer = r)))
+    const submitFn = vi.fn()
+    at('FIAT_PAID', null)
+    fill('open:', submitFn)
+    await waitFor(() => expect(mockPostDispute).toHaveBeenCalled())
+    at('DISPUTED', null)
+    await act(async () => {
+      answer({ order: { id: 'ord-d1', status: 'FIAT_PAID', dispute_at: null }, dispute_tx: tx })
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(fakeKit.signTransaction).not.toHaveBeenCalled()
+    expect(submitFn).not.toHaveBeenCalled()
+    expect(onGone).toHaveBeenCalledTimes(1)
+  })
+
+  it('a stopped try reads the order again', async () => {
+    const spy = vi.spyOn(queryClient, 'invalidateQueries')
+    mockPostDispute.mockResolvedValue({ order: { id: 'ord-d1', status: 'FIAT_PAID', dispute_at: null }, dispute_tx: tx })
+    let release: (v: { signedTxXdr: string }) => void = () => {}
+    fakeKit.signTransaction.mockImplementation(() => new Promise((r) => (release = r)))
+    at('FIAT_PAID', null)
+    fill('open:', vi.fn())
+    await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+    at('RELEASED', null)
+    await act(async () => {
+      release({ signedTxXdr: 'SIGNED_XDR' })
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['order', 'ord-d1'] })
   })
 
   it('a normal dispute goes through, also when postDispute changed dispute_by', async () => {

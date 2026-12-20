@@ -28,7 +28,7 @@ import { DarkHeroCard, StatusPill, Stepper, Countdown, HoldToRelease, SkeletonLi
 import { client } from '@/lib/client'
 import { formatIDR, formatUSDC, effectiveIdrPerUsdc } from '@/lib/money'
 import { stepsFor, isTerminal, activeCountdown } from '@/lib/steps'
-import type { Flow, Order, Rail } from '@lolipay/api-client'
+import type { Flow, Rail } from '@lolipay/api-client'
 import { pillFor } from '@/lib/format'
 import { IvePaidSheet } from '@/components/IvePaidSheet'
 import { EscrowLocked } from '@/components/EscrowLocked'
@@ -141,9 +141,9 @@ export function OrderStatus({ id, submitFn }: Props) {
   React.useEffect(() => {
     currentKey.current = seenPhase
   }, [seenPhase])
-  const goneBlocked = React.useRef(false)
+  const latestForm = React.useRef<string | null>(null)
   const openDispute = () => {
-    goneBlocked.current = false
+    latestForm.current = formKey
     setDisputeGone(false)
     setDisputeOpen(true)
   }
@@ -726,18 +726,17 @@ export function OrderStatus({ id, submitFn }: Props) {
         flow={order.flow}
         key={formKey}
         phaseKey={formKey}
-        currentKey={currentKey}
         onGone={(reply) => {
-          if (!goneBlocked.current) setDisputeGone({ reply })
+          if (latestForm.current === formKey) setDisputeGone({ reply })
         }}
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
+          invalidate()
           if (currentKey.current !== formKey) return
           setDisputeGone(false)
-          goneBlocked.current = true
+          latestForm.current = null
           setDisputeOpen(false)
-          invalidate()
         }}
         onUnconfirmed={invalidate}
         submitFn={submitFn}

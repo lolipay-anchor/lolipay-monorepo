@@ -37,18 +37,17 @@ interface Props {
   onUnconfirmed?: () => void
   phaseKey?: string
   onGone?: (order: GoneOrder | null) => void
-  currentKey?: { current: string | null }
 
   submitFn?: SubmitFn
 }
 
-export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, phaseKey, onGone, currentKey, submitFn }: Props) {
+export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, phaseKey, onGone, submitFn }: Props) {
   const [reason, setReason] = React.useState<DisputeReason | null>(null)
   const [note, setNote] = React.useState('')
   const [file, setFile] = React.useState<File | null>(null)
   const [fileError, setFileError] = React.useState<string | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
-  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn, phaseKey, onGone, currentKey)
+  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn, phaseKey, onGone)
 
   const reasons = reasonsFor(flow)
   const trimmedNote = note.trim()
