@@ -80,26 +80,10 @@ describe('the permanent line on a settled order that had a dispute', () => {
     await screen.findByTestId('open-dispute')
     expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
   })
-
-  it('when the page already says the same in its stopped line, the permanent one is hidden', async () => {
-    mockGetOrder.mockResolvedValueOnce({ ...ORDER, status: 'FIAT_PAID' })
-    mockGetOrder.mockImplementation(() => new Promise(() => {}))
-    mockPostDispute.mockImplementation(async () => ({
-      order: { ...ORDER, status: 'RELEASED', dispute_at: AT },
-      dispute_tx: { xdr: 'X', networkPassphrase: 'np' },
-    }))
-    mount()
-    fireEvent.click(await screen.findByTestId('open-dispute'))
-    fireEvent.click(await screen.findByTestId('dispute-reason-PAYMENT_NOT_RECEIVED'))
-    fireEvent.change(screen.getByTestId('dispute-note'), { target: { value: 'never arrived' } })
-    fireEvent.click(screen.getByTestId('dispute-submit'))
-    expect(await screen.findByTestId('dispute-gone')).toBeTruthy()
-    expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
-  })
 })
 
-describe('settled, not confirmed, then the reply is settled with a new dispute_at', () => {
-  it('the wallet is not asked', async () => {
+describe('settled, then the reply is settled with a new dispute_at', () => {
+  it('the wallet is not asked, and the permanent line gives way to the stopped line', async () => {
     mockGetOrder.mockResolvedValue({ ...ORDER, dispute_at: AT, ...open() })
     mockPostDispute.mockImplementation(async () => ({
       order: { ...ORDER, dispute_at: AT2, ...open() },

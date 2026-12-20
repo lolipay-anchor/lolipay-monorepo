@@ -25,6 +25,7 @@ import { submissionFailure, useWallet } from '@lolipay/wallet'
 import { Card, Button, StatusPill, BottomSheet, type PillTone, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
 import {
   couldNotCheck,
+  readLimit,
   disputeNotConfirmed,
   orderLabel,
   settledAndDecided,
@@ -457,7 +458,10 @@ export function AssignmentCard({
       }
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       signed = true
-      const newest = await getOrder(client, order.id).catch(() => null)
+      const newest = await Promise.race([
+        getOrder(client, order.id).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), readLimit.ms)),
+      ])
       if (newest && disputeFormKey(newest) !== key) {
         onRefetch()
         say(stoppedAfterWallet(label, newest))
@@ -867,7 +871,7 @@ export function AssignmentCard({
       )}
 
       {}
-      {TERMINAL_STATUSES.includes(order.status) && (
+      {TERMINAL_STATUSES.includes(order.status) && order.status !== 'DISPUTED' && (
         <p className="text-xs text-lp-muted">Completed</p>
       )}
       {canPostSettleDispute && DisputeLink}
@@ -918,7 +922,8 @@ export default function AssignmentsPage() {
   const listStale = useListStale(assignments !== undefined, dataUpdatedAt, assignmentsFailed)
 
   const seen = note ? assignments?.find((a) => a.order.id === note.orderId) : undefined
-  const shownNote = note && !(note.unconfirmed && seen && (seen.order.dispute_at ?? null) !== note.disputeAt) ? note : null
+  if (note?.unconfirmed && seen && (seen.order.dispute_at ?? null) !== note.disputeAt) setNote(null)
+  const shownNote = note
 
   function refetch() {
     qc.invalidateQueries({ queryKey: ['assignments'] })

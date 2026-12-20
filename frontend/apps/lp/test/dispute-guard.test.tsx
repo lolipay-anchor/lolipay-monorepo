@@ -39,6 +39,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
 })
 
 const { AssignmentCard } = await import('@/app/assignments/page')
+const { readLimit } = await import('@/lib/dispute-notes')
 const AssignmentsPage = (await import('@/app/assignments/page')).default
 const apiClient = await import('@lolipay/api-client')
 const sdk = await import('@stellar/stellar-sdk')
@@ -147,6 +148,11 @@ describe('the fixed line above Open dispute on a settled card', () => {
   it('is not there when the settled order had no dispute', () => {
     render(card(makeOrder({ status: 'RELEASED', post_settle_dispute_until: settledOpen() })))
     expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
+  })
+
+  it('Completed is not shown under DISPUTED', () => {
+    render(card(makeOrder({ status: 'DISPUTED', dispute_at: AT })))
+    expect(screen.queryByText('Completed')).toBeNull()
   })
 
   it('is not there before settlement', () => {
@@ -297,6 +303,20 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   })
 
+  it('the order read after the signature hangs: it is sent when the limit passes', async () => {
+    const send = network(success)
+    const finish = slowWallet()
+    readLimit.ms = 30
+    vi.mocked(apiClient.getOrder).mockResolvedValueOnce(makeOrder())
+    mountPage([makeOrder()])
+    await press()
+    await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+    vi.mocked(apiClient.getOrder).mockImplementation(() => new Promise(() => {}))
+    await finish()
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    readLimit.ms = 5000
+  })
+
   it('the order cannot be read after the signature: it is sent', async () => {
     const send = network(success)
     const finish = slowWallet()
@@ -346,6 +366,25 @@ describe('not confirmed, and refused after the signature: at page level', () => 
       await queryClient.invalidateQueries({ queryKey: ['assignments'] })
     })
     await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+  })
+
+  it('once removed it does not come back when the card leaves the list', async () => {
+    network(notFound)
+    vi.mocked(apiClient.getOrder).mockResolvedValue(makeOrder())
+    mountPage([makeOrder()])
+    await press()
+    await waitFor(() => expect(note()).toBeTruthy())
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', dispute_at: AT, post_settle_dispute_until: settledOpen() }) }] as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([] as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await waitFor(() => expect(screen.queryByTestId('lp-open-dispute')).toBeNull())
+    expect(screen.queryByTestId('dispute-note')).toBeNull()
   })
 
   it('it stays when only the status changes and the dispute_at is the same', async () => {

@@ -39,3 +39,5 @@ export const couldNotCheck = (label: string) =>
 
 export const disputeNotConfirmed = (label: string, until: string | null) =>
   `The dispute on ${label} has not been confirmed yet. It may already be open, or may still open${until ? ` until ${until}` : ''}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through, and once it is decided, another press opens a new dispute. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
+
+export const readLimit = { ms: 5000 }
