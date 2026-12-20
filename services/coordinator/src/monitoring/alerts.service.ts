@@ -135,7 +135,8 @@ export class AlertsService implements OnModuleInit {
       .map((k) => k.key)
       .filter((key) => !incomplete.has(familyOf(key)));
 
-    const { included, omitted } = fitToBudget(sent);
+    const longestWaiting = (a: Alert) => byKey.get(a.key)?.lastSentAt.getTime() ?? -Infinity;
+    const { included, omitted } = fitToBudget([...sent].sort((a, b) => longestWaiting(a) - longestWaiting(b)));
     if (omitted > 0) {
       this.log.warn(
         `${omitted} alert(s) did not fit this message and are deliberately not recorded as sent, so the next tick raises them again`,

@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common';
 import { Sep12Service } from './sep12.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { customerTag } from './didit-signature';
+import { readDiditDecision } from './didit-decision';
+import { FINAL_DECLINE, HIT_REFUSAL } from './screening-requirement';
 
 const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
 const OTHER = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
@@ -880,5 +882,217 @@ describe('a Not Started delivery keeps the door to the vendor open', () => {
     const { s, store } = svc({ customerRef: REF, status: 'PROCESSING', providerRef: 'sess-1', deliveredAt: EARLIER, screenedAt: null });
     await s.applyDelivery(accepted({ status: 'PROCESSING', screened: false, notStarted: true }), AT);
     expect(store.row.deliveredAt).toEqual(EARLIER);
+  });
+});
+
+describe('a sanctions hit on somebody already refused', () => {
+  const MILD = 'the refusal carried no readable cause';
+  const HIT = 'sanctions or watchlist match';
+  const mild = (over: Record<string, unknown> = {}) => ({
+    customerRef: REF, status: 'REJECTED', providerRef: 'sess-1', deliveredAt: EARLIER, rejectionReason: MILD, ...over,
+  });
+
+  it('keeps the row refused and records the stronger reason', async () => {
+    const { s, store, refusals } = svc(mild());
+    await s.applyDelivery(refused(), AT);
+    expect(store.row.status).toBe('REJECTED');
+    expect(store.row.rejectionReason).toBe(HIT);
+    expect(store.row.deliveredAt).toBe(EARLIER);
+  });
+
+  it('does not clear the count of failed deliveries when it only strengthened a reason', async () => {
+    const { s, refusals } = svc(mild());
+    refusals.record('an earlier delivery failed');
+    await s.applyDelivery(refused(), AT);
+    expect(refusals.state().count).toBe(1);
+  });
+
+  it('says nothing the second time the same hit arrives, because the reason is already the match', async () => {
+    const { s, refusals, prisma } = svc(mild());
+    await s.applyDelivery(refused(), AT);
+    await s.applyDelivery(refused(), AT);
+    expect(prisma.kycVerification.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an erased reason erased, because the row was cleared and a later hit must not write it back', async () => {
+    const { s, store, prisma } = svc(mild({ rejectionReason: null }));
+    await s.applyDelivery(refused(), AT);
+    expect(store.row.status).toBe('REJECTED');
+    expect(store.row.rejectionReason).toBeNull();
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an approval', () => accepted()],
+    ['a refusal with a milder reason', () => refused({ rejectionReason: MILD })],
+    ['a refusal with no reason', () => refused({ rejectionReason: undefined })],
+  ])('changes nothing for %s', async (_n, make) => {
+    const { s, store, prisma, refusals } = svc(mild());
+    await s.applyDelivery(make(), AT);
+    expect(store.row.rejectionReason).toBe(MILD);
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing for a hit that is neither signed for this customer nor from the session the row follows', async () => {
+    const { s, store, refusals } = svc(mild());
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, rejectionReason: HIT, providerRef: 'sess-stranger' }), AT);
+    expect(store.row.rejectionReason).toBe(MILD);
+  });
+
+  it('strengthens from the session the row follows even when the delivery is unsigned', async () => {
+    const { s, store } = svc(mild());
+    await s.applyDelivery(unsigned({ status: 'REJECTED', screened: false, rejectionReason: HIT, providerRef: 'sess-1' }), AT);
+    expect(store.row.rejectionReason).toBe(HIT);
+  });
+
+  it('strengthens from another session when the delivery is signed for this customer', async () => {
+    const { s, store } = svc(mild());
+    await s.applyDelivery(refused({ providerRef: 'sess-2' }), AT);
+    expect(store.row.rejectionReason).toBe(HIT);
+    expect(store.row.providerRef).toBe('sess-1');
+  });
+
+  it('does not strengthen from a deployment in another environment', async () => {
+    const { s, store } = svc(mild(), 'live');
+    await s.applyDelivery(refused(), AT);
+    expect(store.row.rejectionReason).toBe(MILD);
+  });
+
+  const FINAL = 'the refusal was decided by a person or named a finding of fraud';
+  const finalRefusal = (over: Record<string, unknown> = {}) => refused({ rejectionReason: FINAL, ...over });
+
+  it('replaces a milder stored reason with the final one when a final decline arrives later', async () => {
+    const { s, store } = svc(mild());
+    await s.applyDelivery(finalRefusal(), AT);
+    expect(store.row.status).toBe('REJECTED');
+    expect(store.row.rejectionReason).toBe(FINAL);
+  });
+
+  it('keeps the final reason when a milder refusal arrives after it, so both orders end the same', async () => {
+    const { s, store } = svc(mild({ rejectionReason: FINAL }));
+    await s.applyDelivery(refused({ rejectionReason: MILD }), AT);
+    expect(store.row.rejectionReason).toBe(FINAL);
+  });
+
+  it('never lets a final decline replace a sanctions match, and a match replaces a final decline', async () => {
+    const { s, store } = svc(mild({ rejectionReason: HIT }));
+    await s.applyDelivery(finalRefusal(), AT);
+    expect(store.row.rejectionReason).toBe(HIT);
+    const other = svc(mild({ rejectionReason: FINAL }));
+    await other.s.applyDelivery(refused(), AT);
+    expect(other.store.row.rejectionReason).toBe(HIT);
+  });
+
+  it('does not write a final decline over an erased reason', async () => {
+    const { s, store, prisma } = svc(mild({ rejectionReason: null }));
+    await s.applyDelivery(finalRefusal(), AT);
+    expect(store.row.rejectionReason).toBeNull();
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
+  });
+
+  it('says nothing the second time the same final decline arrives', async () => {
+    const { s, prisma } = svc(mild());
+    await s.applyDelivery(finalRefusal(), AT);
+    await s.applyDelivery(finalRefusal(), AT);
+    expect(prisma.kycVerification.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a delivery that names something that is not a wallet', () => {
+  it.each(['MNOTAWALLET', 'M', `MBAD:12`])('counts %s as a customer this anchor cannot read and looks nobody up', async (ref) => {
+    const { s, people, refusals, prisma } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: ref, customerTag: undefined }), AT);
+    expect(people.lookupPerson).not.toHaveBeenCalled();
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
+    expect(refusals.state()).toMatchObject({ count: 0, outOfSession: 1, outOfSessionRefusals: 0, outOfSessionReason: 'a delivery named a customer this anchor cannot read' });
+  });
+
+  it('does not leave the alert that a delivery was refused standing until the next delivery is written', async () => {
+    const { s, refusals } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: 'MNOTAWALLET', customerTag: undefined }), AT);
+    expect(refusals.state().count).toBe(0);
+    expect(refusals.state().lastReason).toBeUndefined();
+  });
+
+  it('counts a refusal naming an unreadable customer as a refusal, so the alert does not say none of them was one', async () => {
+    const { s, refusals } = svc(open());
+    await s.applyDelivery(refused({ customerRef: 'MNOTAWALLET', customerTag: undefined, providerRef: 'sess-9' }), AT);
+    expect(refusals.state()).toMatchObject({ outOfSession: 1, outOfSessionRefusals: 1, outOfSessionRefusalSessions: ['sess-9'] });
+  });
+
+  it('counts an object in place of the reference as a delivery that named no customer', async () => {
+    const { s, people, refusals } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: { not: 'a string' } as any }), AT);
+    expect(people.lookupPerson).not.toHaveBeenCalled();
+    expect(refusals.state().lastReason).toBe('a delivery named no customer this anchor can read');
+  });
+
+  it('still looks up a muxed account that is valid', async () => {
+    const muxed = 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAABQHF6OU';
+    const { s, people } = svc(open());
+    await s.applyDelivery(accepted({ customerRef: muxed, customerTag: undefined }), AT);
+    expect(people.lookupPerson).toHaveBeenCalledTimes(1);
+    expect(people.lookupPerson).toHaveBeenCalledWith(muxed);
+  });
+});
+
+
+describe('a person who declined an older session by hand', () => {
+  it('ends the identity even though a newer session was accepted', async () => {
+    const { s, store } = svc({ customerRef: REF, status: 'ACCEPTED', providerRef: 'sess-2', deliveredAt: EARLIER, screenedAt: EARLIER });
+    const conclusion = readDiditDecision({
+      status: 'Declined',
+      session_id: 'sess-1',
+      environment: 'sandbox',
+      vendor_data: `${REF}.${customerTag(SECRET, REF)}`,
+      decision: {
+        aml_screenings: [{ status: 'Approved', total_hits: 0, hits: [], warnings: [] }],
+        id_verifications: [{ status: 'Declined' }],
+        reviews: [{ new_status: 'Declined', comment: 'decided by hand' }],
+      },
+    });
+    await s.applyDelivery(conclusion, AT);
+    expect(store.row).toMatchObject({ status: 'REJECTED', rejectionReason: FINAL_DECLINE });
+  });
+});
+
+describe('a stronger refusal for a session the row does not follow, signed with an old secret', () => {
+  const MILD = 'the refusal carried no readable cause';
+  const standing = () => ({ customerRef: REF, status: 'REJECTED', providerRef: 'sess-1', rejectionReason: MILD, deliveredAt: EARLIER });
+  const oldTag = customerTag('the-secret-before-the-change', REF);
+
+  it.each([
+    ['a hand decline', FINAL_DECLINE],
+    ['a sanctions match', HIT_REFUSAL],
+  ])('is counted as dropped, and the stored reason stays: %s', async (_n, reason) => {
+    const { s, store, prisma, refusals } = svc(standing());
+    await s.applyDelivery(refused({ providerRef: 'sess-older', customerTag: oldTag, rejectionReason: reason }), AT);
+    expect(store.row.rejectionReason).toBe(MILD);
+    expect(prisma.kycVerification.update).not.toHaveBeenCalled();
+    expect(refusals.state()).toMatchObject({ outOfSession: 1, outOfSessionRefusals: 1, outOfSessionRefusalSessions: ['sess-older'] });
+  });
+
+  it('writes one log line with the session label and no wallet address', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { s } = svc(standing());
+    await s.applyDelivery(refused({ providerRef: 'sess-older', customerTag: oldTag, rejectionReason: FINAL_DECLINE }), AT);
+    const lines = warn.mock.calls.map((c) => String(c[0]));
+    warn.mockRestore();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('sess-older');
+    expect(lines[0]).not.toContain(REF);
+  });
+
+  it('stays silent for a reason that is not stronger', async () => {
+    const { s, refusals } = svc(standing());
+    await s.applyDelivery(refused({ providerRef: 'sess-older', customerTag: oldTag, rejectionReason: MILD }), AT);
+    expect(refusals.state()).toMatchObject({ outOfSession: 0, outOfSessionRefusals: 0 });
+  });
+
+  it('stays silent when the tag is valid, as before', async () => {
+    const { s, store, refusals } = svc(standing());
+    await s.applyDelivery(refused({ providerRef: 'sess-older', rejectionReason: FINAL_DECLINE }), AT);
+    expect(store.row.rejectionReason).toBe(FINAL_DECLINE);
+    expect(refusals.state().outOfSession).toBe(0);
   });
 });

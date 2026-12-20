@@ -1,4 +1,4 @@
-import { HIT_REFUSAL, SCREENING_DID_NOT_RUN, SCREENING_REQUIRED_FAILED, UNREADABLE_DECLINE, UNREADABLE_SCREENING } from './screening-requirement';
+import { FINAL_DECLINE, HIT_REFUSAL, SCREENING_DID_NOT_RUN, SCREENING_REQUIRED_FAILED, UNREADABLE_DECLINE, UNREADABLE_SCREENING } from './screening-requirement';
 import { readDiditDecision } from './didit-decision';
 
 const clean = { status: 'Approved', total_hits: 0, hits: [], warnings: [] };
@@ -401,5 +401,101 @@ describe('a session the vendor has only created is not a vendor that has spoken'
 
   it.each(['In Progress', 'In Review'])('does not mark %s, which means the person is inside or past the session', (status) => {
     expect(readDiditDecision(payload({ status }))).not.toHaveProperty('notStarted');
+  });
+});
+
+describe('a decline for a failed face, liveness or name check is a refusal', () => {
+  it.each(['LOW_LIVENESS_SCORE', 'NO_FACE_DETECTED', 'LOW_FACE_MATCH_SIMILARITY', 'FULL_NAME_MISMATCH_WITH_PROVIDED'])(
+    'is refused for %s when the document was approved and nothing else is named',
+    (risk) => {
+      const res = readDiditDecision(
+        payload({
+          status: 'Declined',
+          decision: {
+            aml_screenings: [clean],
+            id_verifications: [{ status: 'Approved', warnings: [] }],
+            liveness_checks: [{ status: 'Declined', warnings: [{ risk, log_type: 'error' }] }],
+          },
+        }),
+      );
+      expect(res.status).toBe('REJECTED');
+      expect(res.rejectionReason).toBe(UNREADABLE_DECLINE);
+    },
+  );
+});
+
+describe('a declined document is final when a person decided it or a fraud finding is named', () => {
+  const declinedDocument = (decision: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+    payload({ status: 'Declined', decision: { aml_screenings: [clean], id_verifications: [{ status: 'Declined' }], ...decision }, ...over });
+
+  it.each(['LIVENESS_FACE_ATTACK', 'INJECTION_ATTACK_DETECTED', 'FACE_IN_BLOCKLIST', 'ID_DOCUMENT_IN_BLOCKLIST', 'FRONT_CAMERA_FACE_IN_BLOCKLIST'])(
+    'refuses a declined document that carries %s',
+    (code) => {
+      const res = readDiditDecision(
+        declinedDocument({ id_verifications: [{ status: 'Declined', warnings: [{ risk: code, log_type: 'warning' }] }] }),
+      );
+      expect(res.status).toBe('REJECTED');
+      expect(res.rejectionReason).toBe(FINAL_DECLINE);
+    },
+  );
+
+  it('refuses a code carried by a face check next to the document', () => {
+    const res = readDiditDecision(declinedDocument({ face_matches: [{ status: 'Declined', warnings: { risk: 'FACE_IN_BLOCKLIST' } }] }));
+    expect(res.rejectionReason).toBe(FINAL_DECLINE);
+  });
+
+  it('refuses a manipulated portrait only when it was reported as an error', () => {
+    const asError = readDiditDecision(
+      declinedDocument({ id_verifications: [{ status: 'Declined', warnings: [{ risk: 'PORTRAIT_MANIPULATION_DETECTED', log_type: 'error' }] }] }),
+    );
+    const asInformation = readDiditDecision(
+      declinedDocument({ id_verifications: [{ status: 'Declined', warnings: [{ risk: 'PORTRAIT_MANIPULATION_DETECTED', log_type: 'information' }] }] }),
+    );
+    expect(asError.rejectionReason).toBe(FINAL_DECLINE);
+    expect(asInformation.status).toBe('NEEDS_INFO');
+  });
+
+  it.each([
+    ['a status override', { status_override: { new_status: 'Declined' } }, {}],
+    ['a decision trace written by a person', { decision_trace: { decided_by: 'manual' } }, {}],
+    ['a review that declined it', { reviews: [{ new_status: 'Declined', comment: 'forged document' }] }, {}],
+    ['a decision of a human at the top', {}, { decided_by: 'human' }],
+  ])('refuses a declined document with %s, so a person who declined a session by hand ends the identity', (_n, decision, top) => {
+    const res = readDiditDecision(declinedDocument(decision as any, top));
+    expect(res.status).toBe('REJECTED');
+    expect(res.rejectionReason).toBe(FINAL_DECLINE);
+  });
+
+  it('refuses a session declined by hand even when a screening entry beside it is unreadable', () => {
+    const res = readDiditDecision(
+      declinedDocument({ aml_screenings: [{ status: 'Declined', total_hits: 0, hits: [], warnings: [] }], reviews: [{ new_status: 'Declined', comment: 'by hand' }] }),
+    );
+    expect(res.status).toBe('REJECTED');
+    expect(res.rejectionReason).toBe(FINAL_DECLINE);
+  });
+
+  it('keeps a person who declined session one by hand refused after session two was accepted', () => {
+    const accepted = readDiditDecision(payload({ session_id: 'sess-2' }));
+    const declined = readDiditDecision(declinedDocument({ reviews: [{ new_status: 'Declined' }] }, { session_id: 'sess-1' }));
+    expect(accepted.status).toBe('ACCEPTED');
+    expect(declined.status).toBe('REJECTED');
+  });
+
+  it.each(['Declined', 'Expired'])('still lets a customer try again when the document was %s and nothing names fraud or a person', (docStatus) => {
+    const res = readDiditDecision(
+      payload({ status: 'Declined', decision: { aml_screenings: [clean], id_verifications: [{ status: docStatus, warnings: [{ risk: 'DOCUMENT_BLURRY', log_type: 'warning' }] }] } }),
+    );
+    expect(res.status).toBe('NEEDS_INFO');
+    expect(res.rejectionReason).toBeUndefined();
+  });
+
+  it('does not refuse an approved session because a code appears in it', () => {
+    const res = readDiditDecision(payload({ decision: { aml_screenings: [clean], id_verifications: [{ status: 'Approved', warnings: [{ risk: 'FACE_IN_BLOCKLIST' }] }] } }));
+    expect(res.status).toBe('ACCEPTED');
+  });
+
+  it('puts a sanctions hit ahead of the final decline', () => {
+    const res = readDiditDecision(declinedDocument({ aml_screenings: [hit], reviews: [{ new_status: 'Declined' }] }));
+    expect(res.rejectionReason).toBe(HIT_REFUSAL);
   });
 });

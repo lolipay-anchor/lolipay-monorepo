@@ -4,12 +4,13 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
 import { Alert, AlertsService, Urgency, familyOf } from './alerts.service';
 import { DiditRefusalsService } from './didit-refusals.service';
-import { acceptedUnscreenedSince, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun } from '../kyc/screening-requirement';
+import { HIT_REFUSAL, acceptedUnscreenedSince, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun } from '../kyc/screening-requirement';
 import { OutboxService } from '../outbox/outbox.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { AttestorService } from '../stellar/attestor.service';
 import { AppConfigService } from '../config/app-config.service';
-import { cooldownFloorSecs } from '../config/contract-limits';
+import { baseUnitsToUsdcString } from '../money/money';
+import { cooldownFloorSecs, LONGEST_TAIL_PAST_SETTLEMENT_SECS, SLASH_CEILING_PAST_POST_SETTLE_SECS } from '../config/contract-limits';
 import { checkAnchorIdentity } from '../anchor/consistency';
 import { HEARTBEAT_STALE_MS, matchableLpWhere, withoutPresence } from '../matching/matching.service';
 import {
@@ -20,6 +21,7 @@ import {
   ATTESTOR_LOW_BALANCE_XLM,
   AlertHistory,
   DISPUTE_STALE_DAYS,
+  DISPUTE_URGENT_HOURS,
   SLASH_SCAN_LIMIT,
   alertAgeSentence,
   attestationDidNotSucceed,
@@ -34,6 +36,41 @@ import {
 } from './monitoring.conditions';
 
 const INDEXER_LAG_ALERT_SECONDS = 120;
+
+const DISPUTE_URGENT_ADVICE =
+  'Ask the resolver first: can they decide? Ask any side that was not asked. ' +
+  'Sign nothing against a side before it answers or its answer time ends. ' +
+  'Then the contract admin signs only if the resolver cannot decide, or the signing time in the e-mail thread has passed. ' +
+  'If the thread has none, add it now. ' +
+  'If a stake payment is still possible, sign it right after the verdict. Steps: ADR 0061, decision 2.';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function utcToTheMinute(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${two(d.getUTCHours())}:${two(d.getUTCMinutes())} UTC`;
+}
+
+function stakePaymentSentence(o: { settledAt?: Date | null; postSettleDeadline?: bigint | null }): string {
+  const ceiling = o.postSettleDeadline
+    ? Number(o.postSettleDeadline) * 1000 + SLASH_CEILING_PAST_POST_SETTLE_SECS * 1000
+    : o.settledAt
+      ? o.settledAt.getTime() + LONGEST_TAIL_PAST_SETTLEMENT_SECS * 1000
+      : null;
+  if (ceiling === null) return '';
+  if (Date.now() > ceiling) {
+    return ` It is settled, and no stake payment is possible any more: that ended on ${utcToTheMinute(ceiling)} at the latest. A verdict is still needed, but it moves no USDC.`;
+  }
+  return ` It is settled: if the provider has the USDC, a stake payment is possible until ${utcToTheMinute(ceiling)} at the latest.`;
+}
+
+const OUT_OF_SESSION_REFUSAL_ADVICE =
+  'None of these was saved, so someone approved before may still trade. ' +
+  'Was the Didit webhook secret replaced after these sessions opened? If not, do nothing. ' +
+  'If so, find each in Didit. Act only if its vendor data is a wallet address, sometimes a colon and a number, then a dot and 64 characters: suspend the provider if that person is one. ' +
+  'A user cannot be refused from the console. ' +
+  '"none" names no session.';
 
 export const MONITORING_ALERT_SCOPE = [
   'no_lp_matchable',
@@ -50,6 +87,7 @@ export const MONITORING_ALERT_SCOPE = [
   'didit_screening_unavailable',
   'didit_refused_last_day',
   'didit_out_of_session_deliveries',
+  'didit_sanctions_match',
   'didit_unscreened_acceptances_last_day',
   'didit_provider_unreachable',
   'didit_deliveries_unauthenticated',
@@ -78,7 +116,7 @@ export class MonitoringService {
   ): Promise<Alert[]> {
     const candidates = await this.prisma.order.findMany({
       where: slashCandidatesWhere(now),
-      select: { id: true, tradeId: true, contractId: true, usdcAmount: true },
+      select: { id: true, tradeId: true, contractId: true, usdcAmount: true, flow: true, settledStatus: true },
       orderBy: [{ settledAt: 'asc' }, { id: 'asc' }],
       take: SLASH_SCAN_LIMIT,
     });
@@ -96,6 +134,7 @@ export class MonitoringService {
       });
     }
     for (const o of candidates) {
+      if ((o.flow === 'TOP_UP' && o.settledStatus === 'RELEASED') || (o.flow === 'WITHDRAW' && o.settledStatus === 'REFUNDED')) continue;
       const contractId = o.contractId ?? this.cfg.escrowContractId;
       let chain;
       try {
@@ -122,7 +161,7 @@ export class MonitoringService {
         key: `slash_window_open:${o.id}`,
         fingerprint: bucketOf(minutesLeft),
         urgency: 'urgent',
-        text: `order ${o.id} (trade ${o.tradeId}) has a verdict against the provider and ${Math.floor(minutesLeft)} minute(s) left to recover ${o.usdcAmount - recovered} base units from its bond — nothing recovers this automatically`,
+        text: `order ${o.id} (trade ${o.tradeId}): a dispute was decided for the user, and the provider holds the USDC. Up to ${baseUnitsToUsdcString(o.usdcAmount - recovered)} USDC can still be paid to the user from the provider's stake. The resolver or the contract admin must sign it within ${Math.floor(minutesLeft)} minute(s). Nothing pays it automatically.`,
       });
     }
     return out;
@@ -242,19 +281,26 @@ export class MonitoringService {
     noteOverflow('release_overdue', releaseOverdue, 'orders past their confirm deadline');
     noteOverflow('fiat_payment_overdue', fiatOverdue, 'orders still FUNDED past their deadline');
 
+    let adviceGiven = false;
     const alerts: Alert[] = [
       ...overflow,
       ...disputes.map((o) => {
         const since = o.disputeAt ?? o.createdAt;
         const days = Math.floor((Date.now() - since.getTime()) / (24 * 60 * 60 * 1000));
         const stale = days >= DISPUTE_STALE_DAYS;
+        const hours = o.disputeAt ? Math.floor((Date.now() - o.disputeAt.getTime()) / (60 * 60 * 1000)) : 0;
+        const overdue = !stale && hours >= DISPUTE_URGENT_HOURS;
+        const text = stale
+          ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
+          : overdue
+            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${hours} hours and nobody has resolved it.${stakePaymentSentence(o)}${adviceGiven ? '' : ` ${DISPUTE_URGENT_ADVICE}`}`
+            : `order ${o.id} (trade ${o.tradeId}) is disputed. Ask both sides now, unless the e-mail thread shows it was done. Write the answer time there.${stakePaymentSentence(o)}`;
+        if (overdue) adviceGiven = true;
         return {
           key: `open_dispute:${o.id}`,
-          fingerprint: stale ? 'stale' : 'open',
-          urgency: (stale ? 'urgent' : 'routine') as Urgency,
-          text: stale
-            ? `order ${o.id} (trade ${o.tradeId}) has been disputed for ${days} days and nobody has resolved it — the escrow entry expires 45 days after its last write, after which the funds need a ledger restore`
-            : `order ${o.id} (trade ${o.tradeId}) is disputed and awaiting resolution`,
+          fingerprint: stale ? 'stale' : overdue ? 'day' : 'open',
+          urgency: (stale || overdue ? 'urgent' : 'routine') as Urgency,
+          text,
         };
       }),
       ...releaseOverdue.map((o) => ({
@@ -499,6 +545,29 @@ export class MonitoringService {
       this.log.warn(`could not count the refusals of the last day: ${e instanceof Error ? e.message : String(e)}`);
     }
 
+    try {
+      const sanctionsWhere = { status: 'REJECTED' as const, rejectionReason: HIT_REFUSAL, updatedAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } };
+      const matched = await this.prisma.kycVerification.count({ where: sanctionsWhere });
+      if (matched > 0) {
+        const newest = await this.prisma.kycVerification.findFirst({
+          where: sanctionsWhere,
+          orderBy: { updatedAt: 'desc' },
+          select: { updatedAt: true },
+        });
+        alerts.push({
+          key: 'didit_sanctions_match',
+          fingerprint: newest ? newest.updatedAt.toISOString() : String(matched),
+          urgency: 'routine',
+          text:
+            `A sanctions or watchlist match was recorded for ${matched} ${matched === 1 ? 'customer' : 'customers'} in the last 24 hours. ` +
+            `${matched === 1 ? 'That customer is' : 'Each of them is'} refused. Read the match in Didit before you do anything else about that person, and do not set the refusal back.`,
+        });
+      }
+    } catch (e) {
+      incomplete.add('didit_sanctions_match');
+      this.log.warn(`could not count the sanctions matches of the last day: ${e instanceof Error ? e.message : String(e)}`);
+    }
+
     if (refusals.outOfSession >= 3 || refusals.outOfSessionRefusals >= 1) {
       const n = refusals.outOfSession;
       const refusalsNote =
@@ -511,8 +580,7 @@ export class MonitoringService {
         urgency: 'routine',
         text:
           `${n} ${n === 1 ? 'delivery' : 'deliveries'} in the last 24 hours ${n === 1 ? 'was' : 'were'} dropped${refusalsNote}. ` +
-          `A refusal is dropped when neither a valid signature nor the row's own session shows this anchor opened it: ` +
-          `a stranger naming a customer or a replaced webhook secret needs action; a session from before signing began needs none. ` +
+          `${refusals.outOfSessionRefusals > 0 ? OUT_OF_SESSION_REFUSAL_ADVICE : 'None of them was a refusal, so no session has to be looked up.'} ` +
           `Most recent reason: ${refusals.outOfSessionReason}.`,
       });
     }
@@ -567,7 +635,7 @@ export class MonitoringService {
         urgency: 'urgent',
         text:
           `${refusals.overBudget} customers were turned away because ${refusals.budgetReason}. ` +
-          `This is the ceiling this anchor was configured with, not a provider failure.`,
+          `This is the ceiling this anchor was configured with.`,
       });
     }
 
@@ -628,10 +696,10 @@ export class MonitoringService {
 
   private async sample(
     where: Prisma.OrderWhereInput,
-  ): Promise<{ id: string; tradeId: string; disputeAt: Date | null; createdAt: Date }[]> {
+  ): Promise<{ id: string; tradeId: string; disputeAt: Date | null; createdAt: Date; settledAt: Date | null; postSettleDeadline: bigint | null }[]> {
     return this.prisma.order.findMany({
       where,
-      select: { id: true, tradeId: true, disputeAt: true, createdAt: true },
+      select: { id: true, tradeId: true, disputeAt: true, createdAt: true, settledAt: true, postSettleDeadline: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: ALERT_SAMPLE_LIMIT,
     });

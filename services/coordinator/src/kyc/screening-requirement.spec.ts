@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
-import { acceptedForFunds, acceptedUnscreenedSince, awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun, HIT_REFUSAL, SCREENING_DID_NOT_RUN, SCREENING_REQUIRED_FAILED, UNREADABLE_DECLINE, UNREADABLE_SCREENING } from './screening-requirement';
+import { acceptedForFunds, acceptedUnscreenedSince, awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS, deliveredButUnreadable, refusedAfterDelivery, screeningDidNotRun, HIT_REFUSAL, SCREENING_DID_NOT_RUN, SCREENING_REQUIRED_FAILED, UNREADABLE_DECLINE, UNREADABLE_SCREENING, FINAL_DECLINE } from './screening-requirement';
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -63,9 +63,12 @@ describe('whether a customer may move funds depends on one predicate that reads 
       'providerRef: null,',
       'verifiedAt: null,',
       'async applyDelivery(conclusion: DiditConclusion, deliveredAt: Date): Promise<void> {',
+      'sessionLabel(conclusion.providerRef),',
       'const followed = !!standing?.providerRef && standing.providerRef === conclusion.providerRef;',
+      '`dropped a stronger refusal for session ${JSON.stringify(sessionLabel(conclusion.providerRef))}: the row does not follow that session and the delivery carries no valid tag`,',
+      'sessionLabel(conclusion.providerRef),',
       "`dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: the row does not follow that session and the delivery is not a signed refusal`,",
-      "String(conclusion.providerRef ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),",
+      'sessionLabel(conclusion.providerRef),',
       'if (!refusing && standing?.deliveredAt && standing.deliveredAt > deliveredAt) return;',
       'await this.writeDelivery(tx, customerRef, person.id, conclusion, deliveredAt, standing);',
       'deliveredAt: Date,',
@@ -74,6 +77,7 @@ describe('whether a customer may move funds depends on one predicate that reads 
       'deliveredAt: conclusion.notStarted ? (standing?.deliveredAt ?? null) : deliveredAt,',
       'screenedAt: screened ? deliveredAt : null,',
       "verifiedAt: conclusion.status === 'ACCEPTED' ? deliveredAt : null,",
+      '...(row.deliveredAt !== null ? { message: IDENTITY_TRY_AGAIN_SENTENCE } : {}),',
       'if (needsNewSession(row, this.cfg.kycRequireAml)) {',
       'if (awaitingProvider(row, this.cfg.kycRequireAml)) {',
       "const providerPage = row.verificationUrl?.startsWith('https://') && popupMayOfferVendor(row) && stillInFlight(row) ? row.verificationUrl : null;",
@@ -112,7 +116,7 @@ describe('whether a customer may move funds depends on one predicate that reads 
 
   it('names a screening the vendor could not run by its own marker, apart from the unreadable one, so a vendor outage and a payload drift are never one number', () => {
     expect(screeningDidNotRun()).toEqual({ status: 'NEEDS_INFO', rejectionReason: SCREENING_DID_NOT_RUN });
-    expect(new Set([SCREENING_DID_NOT_RUN, UNREADABLE_SCREENING, HIT_REFUSAL, SCREENING_REQUIRED_FAILED, UNREADABLE_DECLINE]).size).toBe(5);
+    expect(new Set([SCREENING_DID_NOT_RUN, UNREADABLE_SCREENING, HIT_REFUSAL, SCREENING_REQUIRED_FAILED, UNREADABLE_DECLINE, FINAL_DECLINE]).size).toBe(6);
   });
 
   it('names a refusal written after a provider delivery inside a window by status and time alone, so a customer erasing their reason under SEP-12 DELETE does not erase it from the count', () => {
@@ -148,8 +152,9 @@ describe('the popup reads the screening fields and the session-freshness fields 
       .filter((l) => /\b(screenedAt|deliveredAt|verifiedAt|popupMayOfferVendor|awaitingProvider|staleAcceptance|stillInFlight|needsNewSession|providerRef|updatedAt)\b/.test(l));
     expect(lines).toEqual([
       "import { acceptedForFunds, popupMayOfferVendor } from '../kyc/screening-requirement';",
-      "import { Sep12Service, needsNewSession } from '../kyc/sep12.service';",
+      "import { IDENTITY_TRY_AGAIN_SENTENCE, Sep12Service, needsNewSession } from '../kyc/sep12.service';",
       'const restarted = needsNewSession(kyc, this.cfg.kycRequireAml)',
+      ": kyc?.status === 'NEEDS_INFO' && kyc.deliveredAt !== null",
       'if (vendor && popupMayOfferVendor(kyc)) {',
       '| { status: KycStatus; providerRef: string | null; updatedAt: Date | null; screenedAt: Date | null; deliveredAt: Date | null; verifiedAt: Date | null }',
       "kycStatus: screened ? 'ACCEPTED' : needsNewSession(kyc, this.cfg.kycRequireAml) ? 'NEEDS_INFO' : (kyc?.status ?? null),",

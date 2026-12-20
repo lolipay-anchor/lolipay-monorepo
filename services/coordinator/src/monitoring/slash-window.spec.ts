@@ -61,9 +61,37 @@ describe('a verdict with a clock running reaches a person', () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0].key).toBe('slash_window_open:ord-1');
     expect(alerts[0].urgency).toBe('urgent');
-    expect(alerts[0].text).toContain('60 minute');
-    expect(alerts[0].text).toContain('1000000000');
-    expect(alerts[0].text).toContain('nothing recovers this automatically');
+    expect(alerts[0].text).toBe(
+      `order ord-1 (trade ${'a'.repeat(64)}): a dispute was decided for the user, and the provider holds the USDC. ` +
+        "Up to 100.0000000 USDC can still be paid to the user from the provider's stake. " +
+        'The resolver or the contract admin must sign it within 60 minute(s). Nothing pays it automatically.',
+    );
+  });
+
+  it('asks for the flow and the settled status of each order', async () => {
+    const { svc, prisma } = make({ orders: [order()], chain: verdict() });
+    await svc.slashWindowAlerts(NOW);
+    const select = prisma.order.findMany.mock.calls[0][0].select;
+    expect(select.flow).toBe(true);
+    expect(select.settledStatus).toBe(true);
+  });
+
+  it.each([
+    ['a top-up settled as released', { flow: 'TOP_UP', settledStatus: 'RELEASED' }],
+    ['a withdrawal settled as refunded', { flow: 'WITHDRAW', settledStatus: 'REFUNDED' }],
+  ])('sends nothing for %s, because the user holds the USDC and nobody can recover it from the provider', async (_n, over) => {
+    const { svc, stellar } = make({ orders: [order(over)], chain: verdict() });
+    expect(await svc.slashWindowAlerts(NOW)).toEqual([]);
+    expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a top-up settled as refunded', { flow: 'TOP_UP', settledStatus: 'REFUNDED' }],
+    ['a withdrawal settled as released', { flow: 'WITHDRAW', settledStatus: 'RELEASED' }],
+    ['an order whose settled status is not known', { flow: 'TOP_UP', settledStatus: null }],
+  ])('still sends the alert for %s, because the provider holds the USDC or it cannot be told', async (_n, over) => {
+    const { svc } = make({ orders: [order(over)], chain: verdict() });
+    expect(await svc.slashWindowAlerts(NOW)).toHaveLength(1);
   });
 
   it('says nothing when no liability has been established', async () => {
@@ -104,7 +132,7 @@ describe('a verdict with a clock running reaches a person', () => {
     });
     const alerts = await svc.slashWindowAlerts(NOW);
     expect(alerts).toHaveLength(1);
-    expect(alerts[0].text).toContain('600000000');
+    expect(alerts[0].text).toContain('Up to 60.0000000 USDC can still be paid');
   });
 
   it('escalates its fingerprint as the window narrows, so the reminder re-fires', async () => {

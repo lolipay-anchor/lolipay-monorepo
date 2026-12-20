@@ -38,7 +38,7 @@ function IdentityForm({ fields }: { fields: Record<string, KycFieldDescriptor> }
   const { data: customer, isError, dataUpdatedAt } = useCustomer()
   const names = Object.keys(fields)
   const [values, setValues] = React.useState<Record<string, string>>(() => initialIdentityValues(names))
-  const readFailed = isError && dataUpdatedAt < (submit.submittedAt ?? 0)
+  const readFailed = isError && dataUpdatedAt < submit.submittedAt
   const after = submit.isSuccess ? afterSubmitSentence(readFailed, customer?.status) : null
 
   return (

@@ -1,6 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
+import { withInteractiveSentence } from '../sep24/interactive-sentence';
+import { accountOf } from '../sep10/account-signers.service';
 import { customerTag, customerTagKey } from './didit-signature';
 import { KycDecision, KycProvider } from './kyc-provider';
 
@@ -10,9 +12,20 @@ export const DIDIT_TIMEOUT_MS = 10_000;
 export const DIDIT_BOOT_PROBE_MS = 5_000;
 export const DIDIT_WORKFLOW_RETRY_MS = 60_000;
 
+export const SESSIONS_PER_ACCOUNT_PER_DAY = 5;
+export const TOO_MANY_SESSIONS_SENTENCE = 'Five identity checks were started for this wallet account in the last 24 hours, which is the limit. Wait 24 hours, then try again.';
+
+function accountKey(customerRef: string): string {
+  try {
+    return accountOf(customerRef);
+  } catch {
+    return customerRef;
+  }
+}
+
 type Fetcher = (url: string, init: any) => Promise<any>;
 
-const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+const NEVER_CONNECTED = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH']);
 
 class SlotHeld extends ServiceUnavailableException {}
 
@@ -28,12 +41,13 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
     private fetcher: Fetcher = fetch,
   ) {}
 
-  private started: number[] = [];
+  private started: { at: number; account: string }[] = [];
+  private accountStarts: { at: number; account: string }[] = [];
   private workflowRetry: ReturnType<typeof setInterval> | null = null;
 
   private overBudget(): boolean {
     const cutoff = Date.now() - 86_400_000;
-    this.started = this.started.filter((t) => t > cutoff);
+    this.started = this.started.filter((s) => s.at > cutoff);
     return this.started.length >= this.cfg.diditDailySessionBudget;
   }
 
@@ -124,19 +138,32 @@ export class DiditKycProvider implements KycProvider, OnModuleInit, OnModuleDest
       this.refuse('identity verification is not configured');
     }
 
+    const account = accountKey(customerRef);
+    const cutoff = Date.now() - 86_400_000;
+    this.accountStarts = this.accountStarts.filter((s) => s.at > cutoff);
+    if (this.accountStarts.filter((s) => s.account === account).length >= SESSIONS_PER_ACCOUNT_PER_DAY) {
+      throw withInteractiveSentence(
+        new HttpException(TOO_MANY_SESSIONS_SENTENCE, HttpStatus.TOO_MANY_REQUESTS),
+        TOO_MANY_SESSIONS_SENTENCE,
+      );
+    }
+
     if (!this.overBudget()) this.refusals.spendResumed();
     if (this.overBudget()) {
-      const reason = `this anchor has already opened ${this.started.length} verifications in the last day, which is its whole budget`;
+      const reason = `this anchor has used ${this.started.length} of its ${this.cfg.diditDailySessionBudget} starts in the last day, counting attempts whose result is unknown`;
       this.refusals.budgetExhausted(reason);
       throw new ServiceUnavailableException(this.cfg.diditDailySessionBudget > 0 ? BUDGET_REFUSAL : PARTNER_REFUSAL);
     }
 
-    const reserved = Date.now();
+    const reserved = { at: Date.now(), account };
     this.started.push(reserved);
+    this.accountStarts.push(reserved);
     try {
       return await this.open(customerRef, fields);
     } catch (e) {
-      const held = this.started.lastIndexOf(reserved);
+      const own = this.accountStarts.indexOf(reserved);
+      if (own >= 0) this.accountStarts.splice(own, 1);
+      const held = this.started.indexOf(reserved);
       if (held >= 0 && !(e instanceof SlotHeld)) this.started.splice(held, 1);
       throw e;
     }
