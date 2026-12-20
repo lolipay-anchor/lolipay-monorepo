@@ -204,8 +204,6 @@ export interface AdminConfig {
 
   requireProof: boolean
   autoRefund: boolean
-
-  postSettleDisputeWindowSecs: number
 }
 
 export interface OrderRisk {

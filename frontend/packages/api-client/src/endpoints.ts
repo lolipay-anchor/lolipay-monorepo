@@ -95,7 +95,6 @@ export const patchAdminConfig = (c: ApiClient, patch: Partial<{
   platformWallet: string; paused: boolean
 
   requireProof: boolean; autoRefund: boolean
-  postSettleDisputeWindowSecs: number
   payWindowSecs: number; confirmWindowSecs: number; disputeWindowSecs: number
   minOrder: string; maxOrder: string
   dailyLimitByTier: Record<UserTier, number>
