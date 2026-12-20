@@ -2,9 +2,8 @@ import { unfundedSignerRead } from '../sep10/horizon.fake';
 import { AccountSignersService } from '../sep10/account-signers.service';
 import { Test } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
-import request from 'supertest';
 import { Keypair, nativeToScVal } from '@stellar/stellar-sdk';
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
@@ -12,9 +11,6 @@ import { StellarReadService } from '../stellar/stellar-read.service';
 import { PRICE_ADAPTER } from '../rate/rate.module';
 import { IndexerService } from './indexer.service';
 import { eventAt } from './indexer-test-kit';
-import { OrderService } from '../order/order.service';
-import { OrderStatusService } from '../order/order-status.service';
-import { OutboxService } from '../outbox/outbox.service';
 import { NotificationService } from '../notification/notification.service';
 import { seedVerifiedProvider } from '../../test/e2e-provider';
 
@@ -25,14 +21,7 @@ const noopStorage = {
   increment: async () => ({ totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
 };
 
-const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 0)]);
 const PASSPHRASE = 'Test SDF Network ; September 2015';
-
-function signChallenge(kp: Keypair, message: string): string {
-  const payload = Buffer.concat([Buffer.from('Stellar Signed Message:\n', 'utf8'), Buffer.from(message, 'utf8')]);
-  const hash = createHash('sha256').update(payload).digest();
-  return Buffer.from(kp.sign(hash)).toString('base64');
-}
 
 const iso = (minutesAgo: number) => new Date(Math.floor(Date.now() / 1000) * 1000 - minutesAgo * 60_000).toISOString();
 const sec = (at: string) => Math.floor(Date.parse(at) / 1000);
@@ -44,14 +33,10 @@ describe('dispute rounds on the real database (notices and emits)', () => {
   let prisma: PrismaService;
   let indexer: any;
   let stellar: any;
-  let status: OrderStatusService;
-  let orders: OrderService;
-  let outbox: OutboxService;
   const escrow = process.env.ESCROW_CONTRACT_ID as string;
   const userKp = Keypair.random();
   const lpKp = Keypair.random();
   const resolverKp = Keypair.random();
-  const jwts = new Map<string, string>();
   let userPersonId: string;
   let lpId: string;
 
@@ -81,9 +66,6 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     prisma = mod.get(PrismaService);
     indexer = mod.get(IndexerService);
     stellar = mod.get(StellarReadService);
-    status = app.get(OrderStatusService);
-    orders = app.get(OrderService);
-    outbox = app.get(OutboxService);
     await (app.get(require('../storage/object-storage.service').ObjectStorageService) as any).ensureBucket();
     await prisma.config.upsert({
       where: { id: 1 },
@@ -115,7 +97,6 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     const lp = await seedVerifiedProvider(prisma, { stellarAddress: lpKp.publicKey(), contact: 'lp-notices@e2e.test' });
     await prisma.lp.update({ where: { id: lp.id }, data: { alertEmail: 'lp-notices@e2e.test' } });
     lpId = lp.id;
-    for (const kp of [userKp, lpKp, resolverKp]) await jwtOf(kp);
   });
 
   afterAll(async () => {
@@ -128,22 +109,6 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     stellar.buildRaiseDisputeTx.mockReset().mockResolvedValue({ xdr: 'raise-dispute-xdr', networkPassphrase: PASSPHRASE });
     stellar.readEscrowResolver.mockReset().mockResolvedValue(resolverKp.publicKey());
   });
-
-  async function jwtOf(kp: Keypair): Promise<string> {
-    const cached = jwts.get(kp.publicKey());
-    if (cached) return cached;
-    const ch = await request(app.getHttpServer()).post('/auth/challenge').send({ address: kp.publicKey() }).expect(201);
-    const nonce = ch.body.nonce as string;
-    const res = await request(app.getHttpServer())
-      .post('/auth/verify')
-      .send({ address: kp.publicKey(), nonce, signature: signChallenge(kp, nonce) })
-      .expect(201);
-    jwts.set(kp.publicKey(), res.body.jwt);
-    return res.body.jwt as string;
-  }
-
-  const as = (kp: Keypair) => ({ Authorization: `Bearer ${jwts.get(kp.publicKey())}` });
-  const get = (kp: Keypair, path: string) => request(app.getHttpServer()).get(path).set(as(kp));
 
   async function seedOrder(over: Record<string, any> = {}) {
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 7200);
@@ -173,17 +138,7 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     });
   }
 
-  const seedRefundedTopUp = (over: Record<string, any> = {}) =>
-    seedOrder({
-      status: 'REFUNDED',
-      settledStatus: 'REFUNDED',
-      settledAt: new Date(iso(5)),
-      postSettleDeadline: BigInt(sec(iso(5)) + 3600),
-      ...over,
-    });
-
   const row = (id: string) => prisma.order.findUniqueOrThrow({ where: { id } });
-  const rowWithLp = (id: string) => prisma.order.findUniqueOrThrow({ where: { id }, include: { lp: true } });
 
   const sym = (n: string) => nativeToScVal(n, { type: 'symbol' });
   const tidOf = (o: { tradeId: string }) => nativeToScVal(Buffer.from(o.tradeId, 'hex'));
@@ -196,17 +151,9 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     contractId: escrow,
   });
   const disputedEv = (o: any, by: string, off: number, when: string) => evt(o, 'disputed', off, when, nativeToScVal({ by }));
-  const settledEv = (o: any, name: 'released' | 'refunded', off: number, when: string) => evt(o, name, off, when, nativeToScVal(null));
   const verdictEv = (o: any, released: boolean, postSettle: boolean, off: number, when: string) =>
     evt(o, 'resolved', off, when, nativeToScVal({ released, post_settle: postSettle }));
 
-  const settledChain = (state: 'RELEASED' | 'REFUNDED', settledAtIso: string) => ({
-    status: state,
-    settledAt: sec(settledAtIso),
-    liabilityEstablished: false,
-    slashDeadline: 0n,
-    postSettleDeadline: BigInt(sec(settledAtIso) + 3600),
-  });
   const disputedChain = (raisedAtIso: string) => ({
     status: 'DISPUTED',
     settledAt: 0,
@@ -217,58 +164,12 @@ describe('dispute rounds on the real database (notices and emits)', () => {
     stellar.getTradeStatusStrict.mockResolvedValue(trade);
   };
 
-  async function uploadEvidence(kp: Keypair, id: string): Promise<string> {
-    const res = await request(app.getHttpServer())
-      .post(`/orders/${id}/dispute-evidence`)
-      .set(as(kp))
-      .attach('file', JPG, { filename: 'e.jpg', contentType: 'image/jpeg' })
-      .expect(200);
-    return res.body.evidence_url as string;
-  }
-
-  async function draft(kp: Keypair, id: string, note: string, withFile: boolean): Promise<string | undefined> {
-    const evidenceUrl = withFile ? await uploadEvidence(kp, id) : undefined;
-    await request(app.getHttpServer())
-      .post(`/orders/${id}/dispute`)
-      .set(as(kp))
-      .send({ reason: 'OTHER', note, ...(evidenceUrl ? { evidenceUrl } : {}) })
-      .expect(200);
-    return evidenceUrl;
-  }
-
-  async function resolverRow(id: string) {
-    const res = await get(resolverKp, '/admin/orders?limit=200').expect(200);
-    return (res.body as any[]).find((o) => o.id === id);
-  }
-
   const noticesOf = (id: string, prefix: string) =>
     prisma.notification.findMany({ where: { orderId: id, event: { startsWith: prefix } }, orderBy: { id: 'asc' } });
-  const emailsOf = (id: string, prefix: string) =>
-    prisma.outboxMessage.findMany({ where: { dedupeKey: { startsWith: `email:${id}:${prefix}` } } });
-  const audits = (id: string, action = 'order.disputeRoundClosed') =>
-    prisma.adminAudit.findMany({ where: { targetId: id, action } });
-
   const A5_RELEASED = iso(55);
   const A5_D1 = iso(50);
   const A5_V1 = iso(45);
   const A5_D2 = iso(30);
-
-  async function lateVerdictUntilBeforeDispute2(
-    verdictAt = A5_V1,
-    d2At = A5_D2,
-    settled: 'released' | 'refunded' = 'released',
-    slashDeadline = 0n,
-  ) {
-    const o = await seedOrder();
-    stellar.getTradeStatus.mockResolvedValue(disputedChain(d2At));
-    await status.refreshOrderStatus(o.id, await rowWithLp(o.id));
-    expect((await row(o.id)).status).toBe('DISPUTED');
-    stellar.getTradeStatusStrict.mockResolvedValue({ ...disputedChain(d2At), liabilityEstablished: false, slashDeadline, postSettleDeadline: BigInt(sec(A5_RELEASED) + 3600) });
-    expect(await indexer.applyEvent(settledEv(o, settled, 1, A5_RELEASED))).toBe(1);
-    expect(await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 2, A5_D1))).toBe(1);
-    expect(await indexer.applyEvent(verdictEv(o, true, true, 3, verdictAt))).toBe(1);
-    return o;
-  }
 
   it('a late verdict on a row the dispute event never reached emits the row\u2019s real status, not DISPUTED', async () => {
     const o = await seedOrder({
