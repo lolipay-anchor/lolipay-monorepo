@@ -65,7 +65,6 @@ const MOCK_CONFIG = {
   updatedAt: '2024-01-15T10:00:00.000Z',
   requireProof: false,
   autoRefund: false,
-  postSettleDisputeWindowSecs: 3600,
 }
 
 describe('the config-write sentences are pinned byte-for-byte, so a reword is deliberate and reviewed', () => {
@@ -274,7 +273,20 @@ describe('Config page', () => {
     })
     expect((screen.getByTestId('require-proof-toggle') as HTMLInputElement).checked).toBe(true)
     expect((screen.getByTestId('auto-refund-toggle') as HTMLInputElement).checked).toBe(false)
-    expect(screen.getByDisplayValue('3600')).toBeTruthy()
+  })
+
+  it('no longer offers the post-settlement dispute window, which decides nothing', async () => {
+    vi.mocked(apiClient.getAdminConfig).mockResolvedValueOnce(MOCK_CONFIG)
+    render(
+      <TestProviders>
+        <ConfigPage />
+      </TestProviders>,
+    )
+    await waitFor(() => {
+      expect(screen.getByTestId('require-proof-toggle')).toBeTruthy()
+    })
+    expect(screen.queryByText(/Post-settlement dispute window/)).toBeNull()
+    expect(screen.queryByText(/either party may still open a dispute/)).toBeNull()
   })
 
   it('toggling requireProof marks the form dirty and includes it in the patch', async () => {
