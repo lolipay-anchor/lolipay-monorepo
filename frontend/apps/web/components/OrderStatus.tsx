@@ -37,16 +37,12 @@ import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
 import { submitErrorText } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
+import { disputeFormKey, disputePhase } from '@/lib/dispute-phase'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
 
-type DisputePhase = 'open' | 'disputed' | 'settled'
-
-export function disputePhase(status: Order['status']): DisputePhase {
-  if (status === 'DISPUTED') return 'disputed'
-  return status === 'RELEASED' || status === 'REFUNDED' ? 'settled' : 'open'
-}
+export { disputePhase }
 
 const RAIL_WORDS: Record<Rail, string> = {
   BANK: 'bank account',
@@ -211,7 +207,7 @@ export function OrderStatus({ id, submitFn }: Props) {
   const fiatAmount = parseInt(order.fiat_amount, 10)
   const effectiveRate = effectiveIdrPerUsdc(fiatAmount, order.usdc_amount)
 
-  const formKey = `${disputePhase(order.status)}:${order.dispute_at ?? ''}`
+  const formKey = disputeFormKey(order)
   if (seenPhase !== formKey) {
     setSeenPhase(formKey)
     setDisputeOpen(false)
@@ -709,6 +705,7 @@ export function OrderStatus({ id, submitFn }: Props) {
         orderId={order.id}
         flow={order.flow}
         key={formKey}
+        phaseKey={formKey}
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {

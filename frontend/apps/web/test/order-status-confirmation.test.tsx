@@ -122,7 +122,7 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       disputeAt = null
       queryClient.clear()
       mockGetOrder.mockImplementation(async () => ({ ...ORDER, status, ...(status === 'RELEASED' ? settled : {}), dispute_at: disputeAt }))
-      mockPostDispute.mockResolvedValue({ order: ORDER, dispute_tx: { xdr: 'X', networkPassphrase: 'np' } })
+      mockPostDispute.mockImplementation(async () => ({ order: { ...ORDER, status, dispute_at: disputeAt }, dispute_tx: { xdr: 'X', networkPassphrase: 'np' } }))
     })
 
     it('FIAT_PAID, not confirmed, DISPUTED, RELEASED: stays closed and opens empty by hand', async () => {

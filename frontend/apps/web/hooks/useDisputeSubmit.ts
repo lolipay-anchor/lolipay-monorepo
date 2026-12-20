@@ -1,11 +1,12 @@
 'use client'
 
 import * as React from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, postDispute, uploadDisputeEvidence } from '@lolipay/api-client'
 import type { DisputeReason } from '@lolipay/api-client'
 import { useWallet } from '@lolipay/wallet'
 import { client } from '@/lib/client'
+import { disputeFormKey } from '@/lib/dispute-phase'
 import { defaultSubmit, OutcomeUnknown, type SubmitFn } from '@/hooks/useSignOrderTx'
 
 export type { SubmitFn }
@@ -18,8 +19,18 @@ export interface DisputeInput {
   file?: File | null
 }
 
-export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
+export class DisputeFormGone extends Error {}
+
+export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: string) {
   const wallet = useWallet()
+  const queryClient = useQueryClient()
+  const alive = React.useRef(true)
+  React.useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const uploaded = React.useRef<{ file: File; evidenceUrl: string } | null>(null)
 
@@ -45,7 +56,12 @@ export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
         throw e
       }
       const { dispute_tx } = dispute
+      if (phaseKey !== undefined && disputeFormKey(dispute.order) !== phaseKey) {
+        queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+        throw new DisputeFormGone()
+      }
       const signedXdr = await wallet.signTransaction(dispute_tx.xdr, dispute_tx.networkPassphrase)
+      if (!alive.current) throw new DisputeFormGone()
       return submitFn(signedXdr, dispute_tx.networkPassphrase)
     },
   })
