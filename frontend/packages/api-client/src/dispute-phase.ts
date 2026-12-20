@@ -1,4 +1,4 @@
-import type { Order } from '@lolipay/api-client'
+import type { Order } from './types'
 
 export type DisputePhase = 'open' | 'disputed' | 'settled'
 

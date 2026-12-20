@@ -6,7 +6,8 @@ import { ApiError, postDispute, uploadDisputeEvidence } from '@lolipay/api-clien
 import type { DisputeReason } from '@lolipay/api-client'
 import { useWallet } from '@lolipay/wallet'
 import { client } from '@/lib/client'
-import { disputeFormKey } from '@/lib/dispute-phase'
+import { disputeFormKey } from '@lolipay/api-client'
+import type { GoneOrder } from '@/lib/submit-text'
 import { defaultSubmit, OutcomeUnknown, type SubmitFn } from '@/hooks/useSignOrderTx'
 
 export type { SubmitFn }
@@ -19,19 +20,15 @@ export interface DisputeInput {
   file?: File | null
 }
 
-export class DisputeFormGone extends Error {}
+export class DisputeFormGone extends Error {
+  constructor(readonly order: GoneOrder | null = null) {
+    super('DisputeFormGone')
+  }
+}
 
-export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: string, onGone?: () => void) {
+export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: string, onGone?: (order: GoneOrder | null) => void, currentKey?: { current: string | null }) {
   const wallet = useWallet()
   const queryClient = useQueryClient()
-  const alive = React.useRef(true)
-  React.useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-
   const uploaded = React.useRef<{ file: File; evidenceUrl: string } | null>(null)
 
   const { mutateAsync, isPending, error, reset: resetMutation } = useMutation({
@@ -58,12 +55,12 @@ export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: 
       const { dispute_tx } = dispute
       if (phaseKey !== undefined && disputeFormKey(dispute.order) !== phaseKey) {
         queryClient.invalidateQueries({ queryKey: ['order', orderId] })
-        onGone?.()
-        throw new DisputeFormGone()
+        onGone?.(dispute.order)
+        throw new DisputeFormGone(dispute.order)
       }
       const signedXdr = await wallet.signTransaction(dispute_tx.xdr, dispute_tx.networkPassphrase)
-      if (!alive.current) {
-        onGone?.()
+      if (phaseKey !== undefined && currentKey && currentKey.current !== null && currentKey.current !== phaseKey) {
+        onGone?.(null)
         throw new DisputeFormGone()
       }
       return submitFn(signedXdr, dispute_tx.networkPassphrase)

@@ -35,9 +35,9 @@ import { EscrowLocked } from '@/components/EscrowLocked'
 import { LpReputationCard } from '@/components/LpReputationCard'
 import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
-import { DISPUTE_GONE_PAGE, submitErrorText } from '@/lib/submit-text'
+import { gonePageText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
-import { disputeFormKey, disputePhase } from '@/lib/dispute-phase'
+import { disputeFormKey, disputePhase } from '@lolipay/api-client'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
@@ -136,12 +136,14 @@ export function OrderStatus({ id, submitFn }: Props) {
   const [sheetOpen, setSheetOpen] = React.useState(false)
   const [disputeOpen, setDisputeOpen] = React.useState(false)
   const [seenPhase, setSeenPhase] = React.useState<string | null>(null)
-  const [disputeGone, setDisputeGone] = React.useState(false)
+  const [disputeGone, setDisputeGone] = React.useState<{ reply: GoneOrder | null } | false>(false)
   const currentKey = React.useRef<string | null>(null)
   React.useEffect(() => {
     currentKey.current = seenPhase
   }, [seenPhase])
+  const goneBlocked = React.useRef(false)
   const openDispute = () => {
+    goneBlocked.current = false
     setDisputeGone(false)
     setDisputeOpen(true)
   }
@@ -247,8 +249,12 @@ export function OrderStatus({ id, submitFn }: Props) {
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
       <main className="flex flex-1 flex-col gap-3.5 px-[18px] pt-4 animate-lp-rise">
         {disputeGone && (
-          <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="dispute-gone">
-            {DISPUTE_GONE_PAGE}
+          <p
+            className="text-center text-sm text-lp-ink-soft"
+            role="status"
+            data-testid="dispute-gone"
+          >
+            {gonePageText(order, disputeGone.reply)}
           </p>
         )}
         {cannotRefresh && !dangerousStale && (
@@ -720,11 +726,16 @@ export function OrderStatus({ id, submitFn }: Props) {
         flow={order.flow}
         key={formKey}
         phaseKey={formKey}
-        onGone={() => setDisputeGone(true)}
+        currentKey={currentKey}
+        onGone={(reply) => {
+          if (!goneBlocked.current) setDisputeGone({ reply })
+        }}
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
           if (currentKey.current !== formKey) return
+          setDisputeGone(false)
+          goneBlocked.current = true
           setDisputeOpen(false)
           invalidate()
         }}
