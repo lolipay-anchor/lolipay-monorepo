@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
 import { clock, clockOffsetMs, noteServerTime, resetClock } from '@/lib/clock'
+import { clockSentence } from '@/lib/order-notice'
 import { formatIDR } from '@/lib/money'
 import type { Order } from '@lolipay/api-client'
 
@@ -87,19 +88,38 @@ describe('the server time is measured once per read and used only when it differ
     serverIs(600_000)
     expect(Math.abs(clockOffsetMs() - 600_000)).toBeLessThan(1500)
   })
-  it.each([30_000, -30_000, 59_000, -59_000])('a difference of %i ms counts as none', (d) => {
+  it.each([30_000, -30_000, 59_000, -59_000])('a difference of %i ms is applied as measured; only the sentence waits for a minute', (d) => {
     serverIs(d)
-    expect(clockOffsetMs()).toBe(0)
+    expect(Math.abs(clockOffsetMs() - d)).toBeLessThan(1500)
   })
-  it('a slow answer is compared at the middle of the round trip', () => {
+  it('a slow answer stamped inside its round trip leaves a correct phone at exactly 0', () => {
     serverIs(0, 4000)
     expect(clockOffsetMs()).toBe(0)
   })
-  it.each([null, '', 'not a date'])('a Date header of %j leaves the device clock and no offset', (h) => {
+  it.each([null, '', 'not a date'])('a Date header of %j changes nothing', (h) => {
     serverIs(-600_000)
+    const before = clockOffsetMs()
     const sent = Date.now()
     noteServerTime(h, sent, sent)
-    expect(clockOffsetMs()).toBe(0)
+    expect(clockOffsetMs()).toBe(before)
+  })
+  it('a correct phone stays at exactly 0 through answers stamped anywhere inside their round trip', () => {
+    const t = Date.now()
+    ;[0, 0.1, 0.5, 0.99, 1].forEach((f, i) => {
+      const sent = t + i * 7000
+      const trip = 3000
+      noteServerTime(new Date(sent + f * trip).toUTCString(), sent, sent + trip)
+      expect(clockOffsetMs()).toBe(0)
+    })
+  })
+  it('a first answer with a long trip is off by at most the trip plus a second, and the next quick answer corrects it', () => {
+    const t = Date.now()
+    noteServerTime(new Date(t - 600_000 + 3000).toUTCString(), t, t + 6000)
+    expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 6000 + 1000)
+    expect(clockOffsetMs()).toBeGreaterThanOrEqual(-600_000 - 1000)
+    const u = t + 20_000
+    noteServerTime(new Date(u - 600_000 + 100).toUTCString(), u, u + 200)
+    expect(Math.abs(clockOffsetMs() + 600_000)).toBeLessThan(1500)
   })
   it('clock() is the device time plus the offset', () => {
     serverIs(600_000)
@@ -252,11 +272,11 @@ describe('a page paused while a request was in flight does not move the clock', 
     expect(clockOffsetMs()).toBeGreaterThanOrEqual(-600_000 - 1000)
     expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 11_000 + 1000)
   })
-  it('a clamp that ends under a minute counts as none, like a fast answer', () => {
+  it('a clamp that ends under a minute is applied as measured', () => {
     serverIs(-1_800_000)
     const now = Date.now()
     noteServerTime(new Date(now).toUTCString(), now - 11_000, now)
-    expect(clockOffsetMs()).toBe(0)
+    expect(Math.abs(clockOffsetMs())).toBeLessThan(1500)
   })
   it('a slow answer with an unparseable Date changes nothing', () => {
     serverIs(-600_000)
@@ -268,7 +288,8 @@ describe('a page paused while a request was in flight does not move the clock', 
   it('a round trip of ten seconds is still used', () => {
     const now = Date.now()
     noteServerTime(new Date(now - 600_000 - 5_000).toUTCString(), now - 10_000, now)
-    expect(Math.abs(clockOffsetMs() + 600_000)).toBeLessThan(1500)
+    expect(clockOffsetMs()).toBeLessThanOrEqual(-600_000 + 10_000 + 1000)
+    expect(clockOffsetMs()).toBeGreaterThanOrEqual(-600_000 - 1000)
   })
   it('H-1: the answer was stamped before a 30 minute pause, the account must not come back after the end', () => {
     const now = Date.now()
@@ -415,7 +436,7 @@ describe('a slow answer still corrects an offset it proves wrong, on the page', 
     page()
     await screen.findByTestId('closed-heading')
     expect(screen.queryByText(ACCOUNT)).toBeNull()
-    expect(clockOffsetMs()).toBe(0)
+    expect(Math.abs(clockOffsetMs())).toBeLessThan(1500)
   })
 
   it('M-2 repaired clock the other way: a phone that was 30 minutes slow and is now right gets its mark-paid back', async () => {
@@ -424,7 +445,7 @@ describe('a slow answer still corrects an offset it proves wrong, on the page', 
     vi.mocked(apiClient.getAssignments).mockImplementation(slowAnswer([o], 0) as never)
     page()
     await screen.findByRole('button', MARK)
-    expect(clockOffsetMs()).toBe(0)
+    expect(Math.abs(clockOffsetMs())).toBeLessThan(12_500)
   })
 
   it('M-2 slow phone that never had a fast answer: 30 minutes slow, five minutes after the end, no account', async () => {
@@ -464,7 +485,7 @@ describe('when the tick is cleared: only when the account on the card changes', 
     view.rerender(card(o))
     expect(isTicked()).toBe(false)
   })
-  it('one answer with no parseable Date resets the offset, and that can cross the boundary too', () => {
+  it('one answer with no parseable Date changes nothing, so the tick stays', () => {
     serverIs(-600_000)
     const o = order({ refund_opens_at: nowSecs() - 300 })
     const view = ticked(o)
@@ -472,6 +493,62 @@ describe('when the tick is cleared: only when the account on the card changes', 
     const t = Date.now()
     noteServerTime(null, t, t)
     view.rerender(card(o))
-    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(isTicked()).toBe(true)
+  })
+})
+
+describe('the measured offset is always applied, and the sentence alone waits for a minute', () => {
+  it('the account stays hidden for offsets of 59.5 and 60.5 seconds alike, with no flip between polls', () => {
+    const o = order({ refund_opens_at: nowSecs() + 640 })
+    serverIs(59_500)
+    const view = render(card(o))
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    serverIs(60_500)
+    view.rerender(card(o))
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+    serverIs(59_500)
+    view.rerender(card(o))
+    expect(screen.queryByText(ACCOUNT)).toBeNull()
+  })
+  it('clockSentence says nothing under a minute and speaks from about 70 seconds', () => {
+    const o = order({ refund_opens_at: nowSecs() + 3600 })
+    const at = Date.now()
+    expect(clockSentence(o, at, 59_000, 'x')).toBe('')
+    expect(clockSentence(o, at, -59_000, 'x')).toBe('')
+    expect(clockSentence(o, at, 70_000, 'x')).toMatch(/about 1 min slow/)
+    expect(clockSentence(o, at, -70_000, 'x')).toMatch(/about 1 min fast/)
+  })
+})
+
+describe('every comparison with a server time uses the corrected clock', () => {
+  const dev = { fastBy10min: -600_000, slowBy20min: 1_200_000 }
+  type Note = (date: string | null, sent: number, received: number) => void
+  void ({} as Note)
+
+  it('8a: the post-settle dispute window is counted with the server time', () => {
+    serverIs(dev.fastBy10min)
+    const until = new Date(Date.now() - 300_000).toISOString()
+    render(card(order({ status: 'RELEASED', post_settle_dispute_until: until, refund_opens_at: nowSecs() - 3600 })))
+    expect(screen.getByTestId('lp-open-dispute')).toBeTruthy()
+  })
+  it('8b: the page announcement counts with the server time', async () => {
+    serverIs(dev.slowBy20min)
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: order({ refund_opens_at: nowSecs() + 700 }) }] as never)
+    render(
+      <TestProviders kit={fakeKit}>
+        <AssignmentsPage />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByTestId('page-announce').textContent).toBe('Do not pay this order'))
+  })
+  it('8c: the stood-down announcement counts with the server time', async () => {
+    serverIs(dev.slowBy20min)
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: order({ refund_opens_at: nowSecs() + 700 }) }] as never)
+    render(
+      <TestProviders kit={fakeKit}>
+        <StoodDownOrders />
+      </TestProviders>,
+    )
+    await waitFor(() => expect(screen.getByTestId('stood-down-orders-announce').textContent).toBe('Do not pay this order'))
   })
 })

@@ -6,6 +6,7 @@ import { StatusPill } from '@lolipay/ui'
 import { OWN_BEAT_GRACE_MS, useBeatHealth } from './HeartbeatKeeper'
 import { IdentityRow } from './IdentityRow'
 import { meIsFresh } from '@/lib/identity'
+import { clockOffsetMs } from '@/lib/clock'
 
 function duration(ms: number): string {
   const minutes = Math.floor(ms / 60_000)
@@ -51,7 +52,7 @@ export function useOwnHeartbeat(me: LpMe) {
   const meFresh = meIsFresh(qc.getQueryState(['lpMe'])?.dataUpdatedAt, now)
   const ownBeat = qc.getQueryData<number>(['lpLastBeat']) ?? 0
   const parsedServerBeat = me.lastHeartbeatAt === null ? 0 : Date.parse(me.lastHeartbeatAt)
-  const serverBeat = Number.isFinite(parsedServerBeat) ? parsedServerBeat : 0
+  const serverBeat = Number.isFinite(parsedServerBeat) && parsedServerBeat > 0 ? parsedServerBeat - clockOffsetMs() : 0
   const lastBeat = Math.max(ownBeat, serverBeat)
   const age = lastBeat > 0 ? Math.max(0, Math.floor((now - lastBeat) / 1000)) : null
   const heartbeat =

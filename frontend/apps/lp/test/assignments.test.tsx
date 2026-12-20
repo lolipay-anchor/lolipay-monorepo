@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
+import { noteServerTime, resetClock } from '@/lib/clock'
 import type { Order } from '@lolipay/api-client'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
@@ -1357,7 +1358,10 @@ describe('AssignmentCard — the release waits for the ledger, and is not offere
     queryClient.clear()
     vi.clearAllMocks()
   })
-  afterEach(drainMocks)
+  afterEach(() => {
+    drainMocks()
+    resetClock()
+  })
 
   it('keeps the sheet open and does not refetch until the release is on the ledger, not when the network merely accepted it', async () => {
     queueReleaseTx()
@@ -1401,6 +1405,23 @@ describe('AssignmentCard — the release waits for the ledger, and is not offere
     expect(screen.getByText('Completed')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByRole('button', { name: CARD_BUTTON })).toBeNull()
+  })
+
+  it('once the release landed, the clock line over the top-up card is gone with the button', async () => {
+    const sent = Date.now()
+    noteServerTime(new Date(sent - 600_000).toUTCString(), sent, sent)
+    queueStatement()
+    queueReceiptRecorded()
+    queueReleaseTx()
+    const submit = vi.fn().mockResolvedValue({ status: 'SUCCESS', hash: 'deadbeef' })
+    mountCard('FUNDED', submit)
+    expect(screen.getByText(/The clock on this device is about 10 min fast/)).toBeTruthy()
+
+    openSheetAndTick()
+    fireEvent.click(screen.getByRole('button', { name: SIGN_TWICE_LABEL }))
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(RELEASE_CONFIRMED))
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
   })
 
   it('on a card still reading FUNDED after the release landed, the status line replaces the check-your-account paragraph and the button', async () => {

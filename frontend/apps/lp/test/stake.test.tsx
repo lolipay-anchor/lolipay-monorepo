@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
+import { noteServerTime, resetClock } from '@/lib/clock'
 import { SUBMISSION_WINDOW_CLOSED } from '@lolipay/wallet'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
@@ -929,5 +930,45 @@ describe('StakePage — StakeForm', () => {
       expect(screen.getByRole('alert')).toBeTruthy()
       expect(screen.getByText(/User rejected/i)).toBeTruthy()
     })
+  })
+})
+
+const serverIs = (deltaMs: number) => {
+  const sent = Date.now()
+  noteServerTime(new Date(sent + deltaMs).toUTCString(), sent, sent)
+}
+
+describe('the unbonding times are counted with the server time', () => {
+  afterEach(() => resetClock())
+
+  it('a device 10 minutes fast does not offer the claim before the server says so', async () => {
+    serverIs(-600_000)
+    vi.mocked(apiClient.getLpEligibility).mockResolvedValue({
+      ...mockEligibility,
+      unbonding: '700000000',
+      unbond_available_at: Math.floor(Date.now() / 1000) - 300,
+    })
+    render(
+      <TestProviders kit={fakeKit}>
+        <StakeForm />
+      </TestProviders>,
+    )
+    const button = await screen.findByTestId('claim-unstake')
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a device an hour slow counts the remaining time from the server', async () => {
+    serverIs(3_600_000)
+    vi.mocked(apiClient.getLpEligibility).mockResolvedValue({
+      ...mockEligibility,
+      unbonding: '700000000',
+      unbond_available_at: Math.floor(Date.now() / 1000) + 7200,
+    })
+    render(
+      <TestProviders kit={fakeKit}>
+        <StakeForm />
+      </TestProviders>,
+    )
+    expect(await screen.findByText(/about 1 hour from now/)).toBeTruthy()
   })
 })
