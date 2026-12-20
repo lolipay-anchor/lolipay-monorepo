@@ -31,8 +31,9 @@ import {
   settledAndDecided,
   stoppedAfterWallet,
   stoppedBeforeWallet,
-  type DisputeNote,
+  type NoteApi,
 } from '@/lib/dispute-notes'
+import { DisputeNotes, useDisputeNotes } from '@/components/DisputeNotes'
 import { AppHeader } from '@/components/AppHeader'
 import { useAuth } from '@/app/providers'
 import { client } from '@/lib/client'
@@ -308,7 +309,7 @@ interface AssignmentCardProps {
   assignment: Assignment
   onRefetch: () => void
   stale?: boolean
-  onNote?: (note: DisputeNote | null) => void
+  notes?: NoteApi
 
   submitFn?: SubmitFn
 }
@@ -317,7 +318,7 @@ export function AssignmentCard({
   assignment,
   onRefetch,
   stale = false,
-  onNote,
+  notes,
   submitFn = defaultSubmit,
 }: AssignmentCardProps) {
   const { order } = assignment
@@ -434,46 +435,55 @@ export function AssignmentCard({
     const pressedAt = order.status
     const key = disputeFormKey(order)
     const label = orderLabel(order, usdcDisplay, fiatDisplay)
-    const say = (text: string, unconfirmed = false) => {
-      if (onNote) onNote({ orderId: order.id, text, unconfirmed, disputeAt: order.dispute_at ?? null })
-      else setDisputeError({ status: pressedAt, text, unknown: unconfirmed })
+    const say = (text: string, kind: 'unconfirmed' | 'result', tone: 'alert' | 'status', opens = false) => {
+      if (notes) notes.add({ orderId: order.id, text, kind, tone, opens, disputeAt: order.dispute_at ?? null })
+      else setDisputeError({ status: pressedAt, text, unknown: kind === 'unconfirmed' })
     }
+    const readOrder = () =>
+      Promise.race([
+        getOrder(client, order.id).catch(() => null),
+        new Promise<null>((r) => setTimeout(() => r(null), readLimit.ms)),
+      ])
     let signed = false
     setDisputeBusy(true)
     setDisputeError(null)
-    onNote?.(null)
+    notes?.press(order.id)
     try {
-      const { xdr, networkPassphrase } = await getRaiseDisputeTx(client, order.id)
-      let fresh: Order
+      let built: { xdr: string; networkPassphrase: string }
       try {
-        fresh = await getOrder(client, order.id)
-      } catch {
-        say(couldNotCheck(label))
+        built = await getRaiseDisputeTx(client, order.id)
+      } catch (err) {
+        if (!notes) throw err
+        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`, 'result', 'alert')
+        return
+      }
+      const { xdr, networkPassphrase } = built
+      const fresh = await readOrder()
+      if (!fresh) {
+        say(couldNotCheck(label), 'result', 'alert')
         return
       }
       if (disputeFormKey(fresh) !== key) {
         onRefetch()
-        say(stoppedBeforeWallet(label, fresh))
+        say(stoppedBeforeWallet(label, fresh), 'result', 'status', fresh.status === 'DISPUTED')
         return
       }
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       signed = true
-      const newest = await Promise.race([
-        getOrder(client, order.id).catch(() => null),
-        new Promise<null>((r) => setTimeout(() => r(null), readLimit.ms)),
-      ])
+      const newest = await readOrder()
       if (newest && disputeFormKey(newest) !== key) {
         onRefetch()
-        say(stoppedAfterWallet(label, newest))
+        say(stoppedAfterWallet(label, newest), 'result', 'status', newest.status === 'DISPUTED')
         return
       }
       await submitFn(signedXdr, networkPassphrase)
+      notes?.confirmed(order.id)
       onRefetch()
     } catch (err) {
       if (err instanceof OutcomeUnknown) {
-        say(disputeNotConfirmed(label, err.maxTime ? retryAfter(err.maxTime) : null), true)
+        say(disputeNotConfirmed(label, err.maxTime ? retryAfter(err.maxTime) : null), 'unconfirmed', 'status')
       } else if (signed) {
-        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`)
+        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`, 'result', 'alert')
       } else {
         setDisputeError({
           status: pressedAt,
@@ -893,7 +903,6 @@ function emptyAssignmentsSentence(me: LpMe | null | undefined, meFailed: boolean
 
 export default function AssignmentsPage() {
   const qc = useQueryClient()
-  const [note, setNote] = React.useState<DisputeNote | null>(null)
 
   const {
     data: assignments,
@@ -920,10 +929,7 @@ export default function AssignmentsPage() {
 
   const assignmentsFailed = isError || fetchStatus === 'paused' || (assignments === undefined && errorUpdateCount > 0)
   const listStale = useListStale(assignments !== undefined, dataUpdatedAt, assignmentsFailed)
-
-  const seen = note ? assignments?.find((a) => a.order.id === note.orderId) : undefined
-  if (note?.unconfirmed && seen && (seen.order.dispute_at ?? null) !== note.disputeAt) setNote(null)
-  const shownNote = note
+  const disputeNotes = useDisputeNotes(assignments?.map((a) => a.order))
 
   function refetch() {
     qc.invalidateQueries({ queryKey: ['assignments'] })
@@ -938,11 +944,7 @@ export default function AssignmentsPage() {
       <AppHeader title="Assignments" />
       <Announce text={announcement(assignments ?? [], listStale, clock())} testId="page-announce" />
       <main className="flex-1 px-[18px] pt-1">
-        {shownNote && (
-          <p role="status" data-testid="dispute-note" className="mb-3 rounded-xl bg-lp-paper p-3 text-sm text-lp-ink">
-            {shownNote.text}
-          </p>
-        )}
+        <DisputeNotes notes={disputeNotes.notes} />
         {isLoading && !assignmentsFailed && (
           <p className="py-8 text-center text-sm text-lp-muted">Loading assignments…</p>
         )}
@@ -967,7 +969,7 @@ export default function AssignmentsPage() {
                 assignment={a}
                 onRefetch={refetch}
                 stale={listStale}
-                onNote={setNote}
+                notes={disputeNotes.api}
               />
             ))}
           </div>

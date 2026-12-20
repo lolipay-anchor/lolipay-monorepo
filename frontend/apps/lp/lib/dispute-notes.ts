@@ -4,8 +4,16 @@ import type { Order } from '@lolipay/api-client'
 export type DisputeNote = {
   orderId: string
   text: string
-  unconfirmed: boolean
+  kind: 'unconfirmed' | 'result'
+  tone: 'alert' | 'status'
   disputeAt: string | null
+  opens?: boolean
+}
+
+export type NoteApi = {
+  add: (note: DisputeNote) => void
+  press: (orderId: string) => void
+  confirmed: (orderId: string) => void
 }
 
 type Newest = Pick<Order, 'status' | 'dispute_at' | 'resolution'>
