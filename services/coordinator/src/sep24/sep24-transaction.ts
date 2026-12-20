@@ -70,7 +70,8 @@ export interface Sep24Assets {
 
 export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24TransactionJson {
   const withdrawing = record.flow === 'WITHDRAW';
-  const status = sep24Status(record.order, record.flow);
+  const held = !withdrawing && record.order?.status === 'FUNDED' && !record.order.userClaimedPaidAt && !record.kycVerified;
+  const status = held ? 'pending_anchor' : sep24Status(record.order, record.flow);
   const json: Sep24TransactionJson = {
     id: record.id,
     kind: withdrawing ? 'withdrawal' : 'deposit',
@@ -111,7 +112,7 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
   json.amount_out_asset = withdrawing ? fiatAsset : usdc;
   json.fee_details = { total: baseUnitsToUsdcString(withdrawing ? 0n : platformFee + lpFee), asset: usdc };
 
-  const awaited = userAction(withdrawing, order);
+  const awaited = userAction(withdrawing, order, held);
   if (awaited) {
     if (awaited.by !== undefined) json.user_action_required_by = new Date(Number(awaited.by) * 1000).toISOString();
     json.message = awaited.message;
@@ -138,7 +139,11 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
   return json;
 }
 
-function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; message: string } | null {
+const DEPOSIT_HELD_MESSAGE =
+  'Do not send rupiah for this deposit now. There is no account to pay into at the moment. Look at this deposit again later to see if that has changed. ' +
+  'If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in with this same wallet at app.lolipay.app.';
+
+function userAction(withdrawing: boolean, order: Sep24Order, held = false): { by?: bigint; message: string } | null {
   if (withdrawing) {
     if (order.status === 'MATCHED' || order.status === 'AWAITING_ONCHAIN') {
       const cutoff = signingCutoffSecs(Number(order.payDeadline));
@@ -179,10 +184,12 @@ function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; mes
       };
     }
     return {
-      by: order.payDeadline,
+      by: held ? undefined : order.payDeadline,
       message:
         Number(order.payDeadline) * 1000 > now
-          ? 'Send the rupiah to the provider account shown on the deposit page you opened from your wallet.'
+          ? held
+            ? DEPOSIT_HELD_MESSAGE
+            : 'Send the rupiah to the provider account shown on the deposit page you opened from your wallet.'
           : refundAtSecs >= nowSecs
             ? `The time to send the rupiah has passed. Do not start a transfer now. One you already sent can still be confirmed by the anchor until ${formatDeadline(refundAtSecs)}; after that anyone, including the provider, can return the escrow to them.`
             : 'The time to send the rupiah has passed. Do not send it now; anyone, including the provider, can now return the escrow to them.',
