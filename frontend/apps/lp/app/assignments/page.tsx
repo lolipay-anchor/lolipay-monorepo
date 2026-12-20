@@ -9,6 +9,8 @@ import {
   getConfirmReleaseTx,
   getMarkPaidTx,
   getRaiseDisputeTx,
+  getOrder,
+  disputeFormKey,
   getConfirmReceiptMessage,
   confirmReceipt,
 
@@ -20,6 +22,16 @@ import { useBeatHealth } from '@/components/HeartbeatKeeper'
 import { meIsFresh } from '@/lib/identity'
 import { submissionFailure, useWallet } from '@lolipay/wallet'
 import { Card, Button, StatusPill, BottomSheet, type PillTone, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
+import {
+  FIXED_LINE,
+  couldNotCheck,
+  disputeNotConfirmed,
+  orderLabel,
+  settledAndDecided,
+  stoppedAfterWallet,
+  stoppedBeforeWallet,
+  type DisputeNote,
+} from '@/lib/dispute-notes'
 import { AppHeader } from '@/components/AppHeader'
 import { useAuth } from '@/app/providers'
 import { client } from '@/lib/client'
@@ -295,6 +307,7 @@ interface AssignmentCardProps {
   assignment: Assignment
   onRefetch: () => void
   stale?: boolean
+  onNote?: (note: DisputeNote | null) => void
 
   submitFn?: SubmitFn
 }
@@ -303,6 +316,7 @@ export function AssignmentCard({
   assignment,
   onRefetch,
   stale = false,
+  onNote,
   submitFn = defaultSubmit,
 }: AssignmentCardProps) {
   const { order } = assignment
@@ -417,19 +431,52 @@ export function AssignmentCard({
   React.useEffect(() => setDisputeError(null), [order.status])
   async function handleDispute() {
     const pressedAt = order.status
+    const key = disputeFormKey(order)
+    const label = orderLabel(order, usdcDisplay, fiatDisplay)
+    const say = (text: string, unconfirmed = false) => {
+      if (onNote) onNote({ orderId: order.id, text, unconfirmed, disputeAt: order.dispute_at ?? null })
+      else setDisputeError({ status: pressedAt, text, unknown: unconfirmed })
+    }
+    let signed = false
     setDisputeBusy(true)
     setDisputeError(null)
+    onNote?.(null)
     try {
       const { xdr, networkPassphrase } = await getRaiseDisputeTx(client, order.id)
+      let fresh: Order
+      try {
+        fresh = await getOrder(client, order.id)
+      } catch {
+        say(couldNotCheck(label))
+        return
+      }
+      if (disputeFormKey(fresh) !== key) {
+        onRefetch()
+        say(stoppedBeforeWallet(label, fresh))
+        return
+      }
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
+      signed = true
+      const newest = await getOrder(client, order.id).catch(() => null)
+      if (newest && disputeFormKey(newest) !== key) {
+        onRefetch()
+        say(stoppedAfterWallet(label, newest))
+        return
+      }
       await submitFn(signedXdr, networkPassphrase)
       onRefetch()
     } catch (err) {
-      setDisputeError({
-        status: pressedAt,
-        text: err instanceof Error ? err.message : 'Opening the dispute failed',
-        unknown: err instanceof OutcomeUnknown,
-      })
+      if (err instanceof OutcomeUnknown) {
+        say(disputeNotConfirmed(label, err.maxTime ? retryAfter(err.maxTime) : null), true)
+      } else if (signed) {
+        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`)
+      } else {
+        setDisputeError({
+          status: pressedAt,
+          text: err instanceof Error ? err.message : 'Opening the dispute failed',
+          unknown: false,
+        })
+      }
     } finally {
       setDisputeBusy(false)
     }
@@ -468,6 +515,11 @@ export function AssignmentCard({
 
   const DisputeLink = (
     <div>
+      {settledAndDecided(order) && (
+        <p className="mb-1 text-xs text-lp-ink" data-testid="dispute-decided-line">
+          {FIXED_LINE}
+        </p>
+      )}
       <button
         type="button"
         className="min-h-[44px] w-full py-1 text-center text-xs text-lp-danger underline disabled:opacity-50"
@@ -837,6 +889,7 @@ function emptyAssignmentsSentence(me: LpMe | null | undefined, meFailed: boolean
 
 export default function AssignmentsPage() {
   const qc = useQueryClient()
+  const [note, setNote] = React.useState<DisputeNote | null>(null)
 
   const {
     data: assignments,
@@ -864,6 +917,9 @@ export default function AssignmentsPage() {
   const assignmentsFailed = isError || fetchStatus === 'paused' || (assignments === undefined && errorUpdateCount > 0)
   const listStale = useListStale(assignments !== undefined, dataUpdatedAt, assignmentsFailed)
 
+  const seen = note ? assignments?.find((a) => a.order.id === note.orderId) : undefined
+  const shownNote = note && !(note.unconfirmed && seen && (seen.order.dispute_at ?? null) !== note.disputeAt) ? note : null
+
   function refetch() {
     qc.invalidateQueries({ queryKey: ['assignments'] })
   }
@@ -877,6 +933,11 @@ export default function AssignmentsPage() {
       <AppHeader title="Assignments" />
       <Announce text={announcement(assignments ?? [], listStale, clock())} testId="page-announce" />
       <main className="flex-1 px-[18px] pt-1">
+        {shownNote && (
+          <p role="status" data-testid="dispute-note" className="mb-3 rounded-xl bg-lp-paper p-3 text-sm text-lp-ink">
+            {shownNote.text}
+          </p>
+        )}
         {isLoading && !assignmentsFailed && (
           <p className="py-8 text-center text-sm text-lp-muted">Loading assignments…</p>
         )}
@@ -901,6 +962,7 @@ export default function AssignmentsPage() {
                 assignment={a}
                 onRefetch={refetch}
                 stale={listStale}
+                onNote={setNote}
               />
             ))}
           </div>
