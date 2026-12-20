@@ -42,6 +42,19 @@ describe('the test setups decide every setting the production config reads', () 
     expect(read.filter((name) => !SHELL_MAY_DECIDE.has(name) && /process\.env/.test(effective.get(name) ?? ''))).toEqual([]);
   });
 
+  it.each([
+    { name: 'unit', base: 'src', files: JSON.parse(text('package.json')).jest.setupFiles as string[] },
+    { name: 'e2e', base: '.', files: JSON.parse(text('test/jest-e2e.json')).setupFiles as string[] },
+  ])('$name: no other setup file assigns a name the shared file decides', ({ base, files }) => {
+    const shared = new Set(assignments(SHARED).keys());
+    const others = files
+      .map((f) => join(base, f.replace('<rootDir>/', '')))
+      .filter((f) => !f.endsWith(SHARED));
+    expect(others.length).toBeGreaterThan(0);
+    const clashes = others.flatMap((f) => [...assignments(f).keys()].filter((n) => shared.has(n)).map((n) => `${f}: ${n}`));
+    expect(clashes).toEqual([]);
+  });
+
   it('keeps the shared settings file out of the production build', () => {
     const build = JSON.parse(text('tsconfig.json'));
     expect(build.exclude).toContain('test');
