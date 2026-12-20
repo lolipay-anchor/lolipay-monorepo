@@ -668,6 +668,39 @@ describe('the identity form says what to type, and names the partner that checks
   });
 });
 
+describe('the identity form says the check is a test when Didit runs in its test mode', () => {
+  let app: INestApplication;
+  let saved: string | undefined;
+
+  beforeAll(async () => {
+    saved = process.env.DIDIT_ENVIRONMENT;
+    process.env.DIDIT_ENVIRONMENT = 'sandbox';
+    app = await bootAuthApp();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    if (saved === undefined) delete process.env.DIDIT_ENVIRONMENT;
+    else process.env.DIDIT_ENVIRONMENT = saved;
+  });
+
+  it('says it is a test, tells the person not to upload their own document, and does not promise a real check', async () => {
+    const jwt = await anchorToken(app, Keypair.random());
+    const res0 = await request(app.getHttpServer())
+      .post('/sep24/transactions/deposit/interactive')
+      .set('Authorization', `Bearer ${jwt}`)
+      .send({ asset_code: 'USDC' })
+      .expect(200);
+    const id = res0.body.id;
+    const token = new URL(res0.body.url).searchParams.get('token')!;
+    const res = await (await follow(app, id, token)).page().expect(200);
+    expect(res.text).toContain(
+      '<p>Next, our verification partner Didit runs this check in its test mode, which returns a test result and does not confirm a real document. Do not upload your own identity document. Use only a sample document that Didit offers you. Keep your phone nearby.</p>',
+    );
+    expect(res.text).not.toContain('checks your document');
+  });
+});
+
 describe('after the identity form, the popup lands on the screen that keeps checking', () => {
   let app: INestApplication;
   let prisma: PrismaService;
