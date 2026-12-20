@@ -41,7 +41,7 @@ const apiClient = await import('@lolipay/api-client')
 const { queryClient } = await import('@/app/providers')
 
 const ORDER_ID = '3f2b8c1e-91a4-4d6f-b7c2-0a5e6d4f8b19'
-const TRADE_ID = '9c0d7e55-2b3a-4f10-8a6e-71d4c2b5e0aa'
+const TRADE_ID = '9c0d7e552b3a4f108a6e71d4c2b5e0aa3f2b8c1e91a44d6fb7c20a5e6d4f8b19'
 
 const BASE = {
   contract_id: null,
@@ -75,6 +75,15 @@ const RISK = {
   lp_completion: { completed_trades: 10, completion_rate: 0.9, member_since: '2026-01-01T00:00:00Z', online: true },
 }
 
+function expectLine(id: string) {
+  const line = screen.getByTestId(id)
+  expect(line.textContent).toContain(`Order ${ORDER_ID}`)
+  expect(line.textContent).toContain(`Trade ${TRADE_ID}`)
+  expect(screen.getByTestId(`${id}-trade`).textContent).toHaveLength(64)
+  expect(line.className).toContain('select-all')
+  expect(line.className).toContain('break-all')
+}
+
 async function show(order: Record<string, unknown>) {
   vi.mocked(apiClient.getAdminOrders).mockResolvedValue([order] as never)
   render(
@@ -100,22 +109,24 @@ describe('Order card ids', () => {
     const ids = screen.getByTestId('order-ids')
     expect(ids.textContent).toContain(`Order ${ORDER_ID}`)
     expect(ids.textContent).toContain(`Trade ${TRADE_ID}`)
-    expect(screen.getByTestId('order-id').textContent).toBe(ORDER_ID)
-    expect(screen.getByTestId('trade-id').textContent).toBe(TRADE_ID)
-    expect(ids.className).toContain('select-text')
+    expect(screen.getByTestId('order-ids-order').textContent).toBe(ORDER_ID)
+    expect(screen.getByTestId('order-ids-trade').textContent).toBe(TRADE_ID)
+    expect(ids.className).toContain('select-all')
+    expect(ids.className).toContain('text-lp-ink-soft')
+    expect(TRADE_ID).toHaveLength(64)
+    expect(screen.getByTestId('order-ids-trade').textContent).toHaveLength(64)
   })
 
   it('wraps a long id instead of overflowing', async () => {
     await show(BASE)
-    expect(screen.getByTestId('order-id').className).toContain('break-all')
-    expect(screen.getByTestId('trade-id').className).toContain('break-all')
+    expect(screen.getByTestId('order-ids').className).toContain('break-all')
   })
 
   it('shows the ids on the card of an open dispute, above the dispute panel', async () => {
     await show({ ...BASE, status: 'DISPUTED', dispute_by: 'user', dispute_at: '2024-01-15T11:00:00.000Z' })
     expect(screen.getByTestId('dispute-panel')).toBeTruthy()
-    expect(screen.getByTestId('order-id').textContent).toBe(ORDER_ID)
-    expect(screen.getByTestId('trade-id').textContent).toBe(TRADE_ID)
+    expect(screen.getByTestId('order-ids-order').textContent).toBe(ORDER_ID)
+    expect(screen.getByTestId('order-ids-trade').textContent).toBe(TRADE_ID)
     const ids = screen.getByTestId('order-ids')
     const panel = screen.getByTestId('dispute-panel')
     expect(ids.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -131,12 +142,59 @@ describe('Order card ids', () => {
       dispute_by: 'user',
     })
     expect(screen.getByTestId('slash-submit')).toBeTruthy()
-    expect(screen.getByTestId('order-id').textContent).toBe(ORDER_ID)
-    expect(screen.getByTestId('trade-id').textContent).toBe(TRADE_ID)
+    expectLine('slash-ids')
+    expect(screen.getByTestId('order-ids-order').textContent).toBe(ORDER_ID)
+    expect(screen.getByTestId('order-ids-trade').textContent).toBe(TRADE_ID)
   })
 
   it('shows the ids on a settled card too', async () => {
     await show({ ...BASE, status: 'RELEASED' })
-    expect(screen.getByTestId('order-id').textContent).toBe(ORDER_ID)
+    expect(screen.getByTestId('order-ids-order').textContent).toBe(ORDER_ID)
+  })
+
+  it('repeats the ids directly above the resolve buttons', async () => {
+    await show({ ...BASE, status: 'DISPUTED', dispute_by: 'user', dispute_at: '2024-01-15T11:00:00.000Z' })
+    expectLine('resolve-ids')
+  })
+
+  it('repeats the ids directly above the mark-as-paid button', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    await show({ ...BASE, status: 'FUNDED', pay_deadline: now + 600, confirm_deadline: now + 3000 })
+    expectLine('attest-ids')
+  })
+
+  it('lets the recover row wrap so the button is not cut off on a narrow phone', async () => {
+    await show({
+      ...BASE,
+      status: 'REFUNDED',
+      settled_status: 'REFUNDED',
+      settled_at: '2024-01-15T12:00:00.000Z',
+      dispute_at: '2024-01-15T13:00:00.000Z',
+      dispute_by: 'user',
+    })
+    expect(screen.getByTestId('slash-submit').parentElement!.className).toContain('flex-wrap')
+  })
+
+  it('wraps the address that signed the dispute on chain', async () => {
+    await show({
+      ...BASE,
+      status: 'DISPUTED',
+      dispute_by: 'user',
+      dispute_at: '2024-01-15T11:00:00.000Z',
+      on_chain_disputed_by: 'G' + 'A'.repeat(55),
+    })
+    expect(screen.getByTestId('dispute-onchain').className).toContain('break-all')
+  })
+
+  it('wraps the on-chain filer address when it matches the filing party too', async () => {
+    await show({
+      ...BASE,
+      status: 'DISPUTED',
+      dispute_by: 'user',
+      dispute_at: '2024-01-15T11:00:00.000Z',
+      on_chain_disputed_by: BASE.user_address,
+    })
+    expect(screen.getByTestId('dispute-onchain').getAttribute('role')).toBeNull()
+    expect(screen.getByTestId('dispute-onchain').className).toContain('break-all')
   })
 })

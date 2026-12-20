@@ -229,6 +229,7 @@ export function ResolveActions({
           {settledQuestion}
         </p>
       )}
+      <OrderIds order={order} scope="resolve" />
       <div className="flex gap-2">{userFirst ? [...buttons].reverse() : buttons}</div>
       {!settled && (
         <p className="text-[11px] leading-relaxed text-lp-muted" data-testid="resolve-help">
@@ -460,8 +461,8 @@ function DisputePanel({ order }: { order: Order }) {
         <p
           className={
             disputeFilerDiverges(order)
-              ? 'text-xs font-semibold text-lp-danger'
-              : 'text-xs text-lp-muted'
+              ? 'break-all text-xs font-semibold text-lp-danger'
+              : 'break-all text-xs text-lp-muted'
           }
           data-testid="dispute-onchain"
           role={disputeFilerDiverges(order) ? 'alert' : undefined}
@@ -615,19 +616,25 @@ function OrderTimeline({ order }: { order: Order }) {
   )
 }
 
+function OrderIds({ order, scope }: { order: Order; scope: string }) {
+  return (
+    <p className="mb-2 select-all break-all text-[11px] leading-snug text-lp-ink-soft" data-testid={`${scope}-ids`}>
+      <span className="block">
+        Order <span className="font-geist-mono" data-testid={`${scope}-ids-order`}>{order.id}</span>
+      </span>
+      <span className="block">
+        Trade <span className="font-geist-mono" data-testid={`${scope}-ids-trade`}>{order.trade_id}</span>
+      </span>
+    </p>
+  )
+}
+
 function OrderCard({ order, onResolved }: { order: Order; onResolved: () => void }) {
   const [showTimeline, setShowTimeline] = React.useState(false)
 
   return (
     <Card>
-      <p className="mb-2 select-text space-y-0.5 text-[11px] leading-snug text-lp-muted" data-testid="order-ids">
-        <span className="block">
-          Order <span className="font-geist-mono break-all" data-testid="order-id">{order.id}</span>
-        </span>
-        <span className="block">
-          Trade <span className="font-geist-mono break-all" data-testid="trade-id">{order.trade_id}</span>
-        </span>
-      </p>
+      <OrderIds order={order} scope="order" />
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-geist text-sm font-semibold text-lp-ink">
@@ -789,6 +796,7 @@ function AttestAction({ order, onAttested }: { order: Order; onAttested: () => v
         data-testid="attest-evidence"
         className="w-full border border-lp-line rounded-xl p-2.5 bg-lp-surface text-lp-ink text-sm outline-none"
       />
+      <OrderIds order={order} scope="attest" />
       <Button
         size="sm"
         className="w-full"
@@ -964,7 +972,8 @@ export function SlashAction({
           {error}
         </p>
       )}
-      <div className="flex gap-2 items-center">
+      <OrderIds order={order} scope="slash" />
+      <div className="flex flex-wrap gap-2 items-center">
         <input
           type="text"
           inputMode="numeric"
@@ -979,7 +988,7 @@ export function SlashAction({
           aria-invalid={overRemaining || invalid}
           aria-describedby={overRemaining && !invalid ? `${fieldId}-over` : `${fieldId}-unit`}
           data-testid="slash-amount"
-          className="flex-1 rounded bg-lp-surface border border-lp-line px-2 py-1 text-xs text-lp-text"
+          className="min-w-0 flex-1 basis-24 rounded bg-lp-surface border border-lp-line px-2 py-1 text-xs text-lp-text"
         />
         <Button
           size="sm"
