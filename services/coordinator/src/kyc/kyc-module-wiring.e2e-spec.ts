@@ -12,6 +12,22 @@ const noopStorage = {
   increment: async () => ({ totalHits: 0, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }),
 };
 
+const realFetch = globalThis.fetch;
+
+beforeEach(() => {
+  jest.spyOn(globalThis, 'fetch').mockImplementation(((input: any, init?: any) => {
+    const url = String(input?.url ?? input);
+    if (new URL(url).hostname === 'verification.didit.me') {
+      return Promise.resolve(new Response('{"detail":"Invalid API key"}', { status: 401 }));
+    }
+    return realFetch(input, init);
+  }) as typeof fetch);
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 async function boot(): Promise<INestApplication> {
   const mod = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ThrottlerStorage)
