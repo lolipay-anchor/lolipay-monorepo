@@ -276,7 +276,10 @@ describe('Config page', () => {
   })
 
   it('no longer offers the post-settlement dispute window, which decides nothing', async () => {
-    vi.mocked(apiClient.getAdminConfig).mockResolvedValueOnce(MOCK_CONFIG)
+    vi.mocked(apiClient.getAdminConfig).mockResolvedValueOnce({
+      ...MOCK_CONFIG,
+      postSettleDisputeWindowSecs: 3611,
+    } as typeof MOCK_CONFIG)
     render(
       <TestProviders>
         <ConfigPage />
@@ -287,6 +290,23 @@ describe('Config page', () => {
     })
     expect(screen.queryByText(/Post-settlement dispute window/)).toBeNull()
     expect(screen.queryByText(/either party may still open a dispute/)).toBeNull()
+    expect(screen.queryByDisplayValue('3611')).toBeNull()
+  })
+
+  it('labels the dispute window as the resolver window for deposits, and says what it does not set', async () => {
+    vi.mocked(apiClient.getAdminConfig).mockResolvedValueOnce(MOCK_CONFIG)
+    render(
+      <TestProviders>
+        <ConfigPage />
+      </TestProviders>,
+    )
+    await screen.findByText('Resolver dispute window, deposits only (seconds)')
+    expect(
+      screen.getByText(
+        'If a deposit is not marked as paid, the resolver can open a dispute while the USDC is still locked, until this many seconds after the confirm window ends. This does not set the time for a dispute after settlement: the escrow contract sets that. A change applies only to new orders.',
+      ),
+    ).toBeTruthy()
+    expect(screen.queryByText('Dispute window (seconds)')).toBeNull()
   })
 
   it('toggling requireProof marks the form dirty and includes it in the patch', async () => {

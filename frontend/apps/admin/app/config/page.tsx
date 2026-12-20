@@ -427,11 +427,12 @@ function ConfigForm({ initial }: { initial: AdminConfig }) {
         {confirmWindowErr && <p className="text-xs text-lp-danger">{confirmWindowErr}</p>}
 
         <NumberField
-          label="Dispute window (seconds)"
+          label="Resolver dispute window, deposits only (seconds)"
           value={form.disputeWindowSecs}
           onChange={(v) => set('disputeWindowSecs', v)}
           disabled={mutation.isPending}
           min={1}
+          hint="If a deposit is not marked as paid, the resolver can open a dispute while the USDC is still locked, until this many seconds after the confirm window ends. This does not set the time for a dispute after settlement: the escrow contract sets that. A change applies only to new orders."
         />
         {disputeWindowErr && <p className="text-xs text-lp-danger">{disputeWindowErr}</p>}
       </section>

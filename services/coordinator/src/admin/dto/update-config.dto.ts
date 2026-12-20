@@ -18,7 +18,6 @@ import {
 } from '../../config/contract-limits';
 import { TIER_LEVELS } from '../../reputation/user-reputation.service';
 
-
 const MAX_DAILY_LIMIT_USDC = 10_000_000;
 const POSITIVE_INT_STRING = /^[1-9]\d*$/;
 

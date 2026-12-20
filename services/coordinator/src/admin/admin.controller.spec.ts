@@ -548,6 +548,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
       'dailyLimitByTier beyond the safe-integer range, where the enforced value is not the typed one',
       { dailyLimitByTier: { BRONZE: 1e21, SILVER: 333, TRUSTED: 666, GOLD: 2222 } },
     ],
+    ['disputeWindowSecs one over the 30-day cap', { disputeWindowSecs: 2_592_001 }],
     ['payWindowSecs below the usable floor', { payWindowSecs: 599 }],
     ['payWindowSecs at the contract floor, which leaves zero seconds to sign', { payWindowSecs: 600 }],
     ['confirmWindowSecs zero', { confirmWindowSecs: 0 }],
