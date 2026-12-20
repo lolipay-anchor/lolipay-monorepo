@@ -235,6 +235,13 @@ describe('OrderStatus: a signature that is not confirmed yet', () => {
       expect(screen.queryByTestId('dispute-gone')).toBeNull()
     })
 
+    it('a normal successful dispute never shows the line', async () => {
+      mount(vi.fn().mockResolvedValue({ status: 'SUCCESS' }))
+      await typeAndSend(true)
+      await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+      expect(screen.queryByTestId('dispute-gone')).toBeNull()
+    })
+
     it('a late success from the old form does not close the new one', async () => {
       let finish: (v: unknown) => void = () => {}
       const submit = vi.fn(() => new Promise((r) => (finish = r))) as unknown as SubmitFn
