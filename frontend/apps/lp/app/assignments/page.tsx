@@ -425,6 +425,8 @@ export function AssignmentCard({
   }
 
   const [disputeBusy, setDisputeBusy] = React.useState(false)
+  const latestOrder = React.useRef(order)
+  latestOrder.current = order
   const [disputeError, setDisputeError] = React.useState<{
     status: Order['status']
     text: string
@@ -435,8 +437,8 @@ export function AssignmentCard({
     const pressedAt = order.status
     const key = disputeFormKey(order)
     const label = orderLabel(order, usdcDisplay, fiatDisplay)
-    const say = (text: string, kind: 'unconfirmed' | 'result', tone: 'alert' | 'status', opens = false) => {
-      if (notes) notes.add({ orderId: order.id, text, kind, tone, opens, disputeAt: order.dispute_at ?? null })
+    const say = (text: string, kind: 'unconfirmed' | 'result', tone: 'alert' | 'status', opens = false, refusal = false) => {
+      if (notes) notes.add({ orderId: order.id, text, kind, tone, opens, refusal, status: pressedAt, disputeAt: order.dispute_at ?? null })
       else setDisputeError({ status: pressedAt, text, unknown: kind === 'unconfirmed' })
     }
     const readOrder = () =>
@@ -454,7 +456,7 @@ export function AssignmentCard({
         built = await getRaiseDisputeTx(client, order.id)
       } catch (err) {
         if (!notes) throw err
-        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`, 'result', 'alert')
+        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`, 'result', 'alert', true, true)
         return
       }
       const { xdr, networkPassphrase } = built
@@ -470,8 +472,8 @@ export function AssignmentCard({
       }
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       signed = true
-      const newest = await readOrder()
-      if (newest && disputeFormKey(newest) !== key) {
+      const newest = (await readOrder()) ?? latestOrder.current
+      if (disputeFormKey(newest) !== key) {
         onRefetch()
         say(stoppedAfterWallet(label, newest), 'result', 'status', newest.status === 'DISPUTED')
         return

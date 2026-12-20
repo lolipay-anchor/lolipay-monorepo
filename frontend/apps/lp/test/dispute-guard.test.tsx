@@ -120,6 +120,7 @@ const note = () => screen.getByTestId('dispute-note')
 
 beforeEach(() => {
   queryClient.clear()
+  readLimit.ms = 5000
   vi.clearAllMocks()
   vi.mocked(apiClient.getRaiseDisputeTx).mockResolvedValue({ xdr: 'XDR', networkPassphrase: NP })
   vi.mocked(fakeKit.signTransaction).mockReset()
@@ -471,9 +472,62 @@ describe('notes stay with their own order, at page level', () => {
     expect(textsOf()[1]).toContain('Order #RDER-1')
   })
 
+  it('a refusal of the dispute transaction goes when the order changes status, and stays while it does not', async () => {
+    network(success)
+    vi.mocked(apiClient.getRaiseDisputeTx).mockRejectedValue(new Error('A dispute cannot be opened on this order now.'))
+    mountPage([makeOrder()])
+    await press()
+    await waitFor(() => expect(note()).toBeTruthy())
+    const list = async (o: Order) => {
+      vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: o }] as never)
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+      })
+    }
+    await list(makeOrder())
+    expect(note()).toBeTruthy()
+    await list(makeOrder({ status: 'DISPUTED', dispute_at: AT }))
+    await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
+  })
+
+  it('when the read after the wallet fails and the list shows a change, it stops and does not send', async () => {
+    const send = network(success)
+    let release: (v: unknown) => void = () => {}
+    vi.mocked(fakeKit.signTransaction).mockImplementationOnce(() => new Promise((r) => (release = r)) as never)
+    vi.mocked(apiClient.getOrder).mockResolvedValueOnce(makeOrder())
+    readLimit.ms = 30
+    mountPage([makeOrder()])
+    await press()
+    await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+    vi.mocked(apiClient.getOrder).mockImplementationOnce(() => new Promise(() => {}))
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'DISPUTED', dispute_at: AT }) }] as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await screen.findByText('DISPUTED')
+    await act(async () => {
+      release({ signedTxXdr: 'SIGNED_XDR' })
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    readLimit.ms = 5000
+    await waitFor(() => expect(note()).toHaveTextContent(ENDING_OPEN_SIGNED))
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('when the read after the wallet fails and the list shows no change, it sends as before', async () => {
+    const send = network(success)
+    vi.mocked(apiClient.getOrder).mockResolvedValueOnce(makeOrder())
+    readLimit.ms = 30
+    mountPage([makeOrder()])
+    vi.mocked(apiClient.getOrder).mockImplementationOnce(() => new Promise(() => {}))
+    await press()
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    readLimit.ms = 5000
+  })
+
   it('a stop on the same order does not replace its not-confirmed note', async () => {
     network(notFound)
-    vi.mocked(apiClient.getOrder).mockResolvedValueOnce(A())
+    vi.mocked(apiClient.getOrder).mockResolvedValue(A())
     mountPage([A()])
     await pressNth(0)
     await waitFor(() => expect(textsOf()).toHaveLength(1))

@@ -8,7 +8,9 @@ export function useDisputeNotes(orders: Order[] | undefined) {
   const [notes, setNotes] = React.useState<DisputeNote[]>([])
   const kept = notes.filter((n) => {
     const seen = orders?.find((o) => o.id === n.orderId)
-    if (!seen || !(n.kind === 'unconfirmed' || n.opens)) return true
+    if (!seen) return true
+    if (n.refusal && seen.status !== n.status) return false
+    if (!(n.kind === 'unconfirmed' || n.opens)) return true
     if (n.opens && seen.status === 'DISPUTED') return true
     return (seen.dispute_at ?? null) === n.disputeAt
   })

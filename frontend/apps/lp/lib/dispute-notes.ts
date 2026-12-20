@@ -8,6 +8,8 @@ export type DisputeNote = {
   tone: 'alert' | 'status'
   disputeAt: string | null
   opens?: boolean
+  refusal?: boolean
+  status?: Order['status']
 }
 
 export type NoteApi = {
