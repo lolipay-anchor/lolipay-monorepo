@@ -115,10 +115,10 @@ describe('a settled order keeps the contract\'s dispute window whatever our own 
     ...event('released', tradeId, nativeToScVal(null)),
     ledgerClosedAt: ago(settledAgo).toISOString(),
   });
-  const chainDeadline = (order: any, settledAgo: number) => async () =>
+  const chainDeadline = (order: any, settledAtSecs: number) => async () =>
     onChainTradeFor(order, 'RELEASED', {
-      settledAt: Math.floor(ago(settledAgo).getTime() / 1000),
-      postSettleDeadline: BigInt(Math.floor(ago(settledAgo).getTime() / 1000) + 86_400),
+      settledAt: settledAtSecs,
+      postSettleDeadline: BigInt(settledAtSecs + 86_400),
     });
 
   it('a release indexed while the chain read failed still accepts a dispute inside the contract window, though our setting is 60 seconds', async () => {
@@ -130,11 +130,12 @@ describe('a settled order keeps the contract\'s dispute window whatever our own 
     expect(settled.postSettleDeadline).toBeNull();
     expect(settled.settledAt!.getTime()).toBeLessThan(Date.now() - 7_000_000);
 
-    stellar.getTradeStatusStrict.mockImplementation(chainDeadline(order, 7200));
+    const settledAtSecs = Math.floor(ago(7200).getTime() / 1000);
+    stellar.getTradeStatusStrict.mockImplementation(chainDeadline(order, settledAtSecs));
     const built = await txs.buildRaiseDisputeTx(order.id, userKp.publicKey());
     expect(built.xdr).toBe('raise-xdr');
     const repaired = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
-    expect(repaired.postSettleDeadline).toBe(BigInt(Math.floor(ago(7200).getTime() / 1000) + 86_400));
+    expect(repaired.postSettleDeadline).toBe(BigInt(settledAtSecs + 86_400));
   });
 
   it('control: a release indexed 25 hours late is refused as closed, and the chain is not read', async () => {

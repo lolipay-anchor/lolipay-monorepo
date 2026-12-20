@@ -15,7 +15,8 @@
   ],
   "setupFiles": [
     "<rootDir>/test/e2e-setup.ts",
-    "<rootDir>/test/outside-settings.ts"
+    "<rootDir>/test/outside-settings.ts",
+    "<rootDir>/test/no-anchor-lookup.ts"
   ],
   "testTimeout": 30000
 }
