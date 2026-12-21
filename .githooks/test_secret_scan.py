@@ -122,7 +122,11 @@ ROWS = [
     ("sk_admin_alone", SKD + "admin-" + "Q7r" * 20, 1),
     ("sk_dashed_window_16_then_xxxx_quiet", SKD + "ant-" + B[:16] + "xxxx", 0),
     ("sk_dashed_window_17_then_xxxx_refused", SKD + "ant-" + B[:17] + "xxxx", 1),
-    ("sk_dashed_kebab_word_quiet", "ta" + "sk-ad" + "min-dashboard-redesign-v2", 0),
+    ("sk_dashed_two_letters_before", "ta" + "sk-ant-api03-" + "Q7r" * 31, 1),
+    ("sk_dashed_glued_decoy_letters_before", "s" + "k-exampleabc" + "s" + "k-proj-" + "Q7r" * 20, 1),
+    ("xox_real_dash_then_example", XOX + "1" * 12 + "-" + "2" * 12 + "-" + "Q7r" * 8 + "-example", 1),
+    ("xox_window_6_then_xxxx_quiet", XOX + B[:6] + "xxxx", 0),
+    ("xox_window_7_then_xxxx_refused", XOX + B[:7] + "xxxx", 1),
     ("credential_lt_x_lt_gt_not_placeholder", LT_PASS + "<x<>abcdefgh" + '"', 1),
     ("credential_lt_lt_gt_not_placeholder", LT_PASS + "<<>q7Rz9wKp" + '"', 1),
     ("credential_angle_placeholder_quiet", LT_PASS + "<api-token-1>" + '"', 0),
@@ -196,10 +200,6 @@ PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", 
 SUFFIXES = ["", '"', "x", "Z", "-", "_", "-x", "\\n", "%22", ".", ",", "2", "S"]
 OWN_ALPHABET = "a fixed-length key followed by a character of its own alphabet reads as one longer string"
 ACCEPTED = [
-    ("skproj", "task", "*", "two letters before sk- are let through so words like task-admin stay quiet", "852"),
-    ("skproj", "<decoy>", "*", "a glued sk-example decoy puts two letters before the real key", "852"),
-    ("skant", "task", "*", "two letters before sk- are let through so words like task-admin stay quiet", "852"),
-    ("skant", "<decoy>", "*", "a glued sk-example decoy puts two letters before the real key", "852"),
     ("sk", "task", "*", "two letters before sk- are let through so words like task and disk stay quiet", "852"),
     ("akia", "*", "Z", OWN_ALPHABET, "856"),
     ("akia", "*", "2", OWN_ALPHABET, "856"),
