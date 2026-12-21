@@ -2373,6 +2373,36 @@ describe('IndexerService.applyEvent — a verdict closes the dispute round (ADR 
       disputeEvidenceUrl: 'evidence/ord-1-user.jpg',
       disputeAt: '2026-09-07T10:00:00.000Z',
       onChainDisputedBy: 'GUSER',
+      disputeLpStatement: null,
+      disputeLpStatementFile: null,
+      disputeUserStatement: null,
+      disputeUserStatementFile: null,
+    });
+  });
+
+  it('records the statements and their files of the closed round in the audit row and nulls all four columns', async () => {
+    const { svc, tx, row } = await withRow('DISPUTED', {
+      ...filing,
+      disputeLpStatement: 'lp says',
+      disputeLpStatementFile: 'evidence/ord-1-lp-statement.jpg',
+      disputeUserStatement: 'user says',
+      disputeUserStatementFile: 'evidence/ord-1-user-statement.jpg',
+    });
+
+    expect(await svc.applyEvent(verdict())).toBe(1);
+
+    expect(row()).toMatchObject({
+      disputeLpStatement: null,
+      disputeLpStatementFile: null,
+      disputeUserStatement: null,
+      disputeUserStatementFile: null,
+    });
+    const { data } = tx.adminAudit.create.mock.calls[0][0];
+    expect(data.before).toMatchObject({
+      disputeLpStatement: 'lp says',
+      disputeLpStatementFile: 'evidence/ord-1-lp-statement.jpg',
+      disputeUserStatement: 'user says',
+      disputeUserStatementFile: 'evidence/ord-1-user-statement.jpg',
     });
   });
 
