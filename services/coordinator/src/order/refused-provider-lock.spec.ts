@@ -40,6 +40,7 @@ function build(orderOver: Partial<any> = {}, standing: Standing = {}, onChain: s
     : { id: 'lp-1', status: standing.status ?? 'APPROVED', personId: standing.personId === undefined ? 'person-lp' : standing.personId };
   const kyc = verifiedCustomerStub();
   const prisma: any = {
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
     kycVerification: {
       ...kyc,
       findFirst: jest.fn(async ({ where }: any) =>
@@ -68,7 +69,7 @@ function build(orderOver: Partial<any> = {}, standing: Standing = {}, onChain: s
     buildCreateTradeTx: jest.fn(async () => ({ xdr: 'XDR', networkPassphrase: 'NP' })),
   };
   const cfg: any = { platformWallet: 'GPLATFORM', escrowContractId: CONTRACT };
-  const notifications: any = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) };
+  const notifications: any = { writeOrderStatus: jest.fn().mockResolvedValue(undefined) };
   const status = orderStatusFor(prisma, stellar, cfg, undefined, notifications);
   const svc = new OrderService(
     prisma, stellar, { pickLp: jest.fn() } as any, cfg, { getEnabled: jest.fn() } as any, notifications, {} as any,
@@ -93,7 +94,7 @@ describe('a lock that lands after the provider stood down does not bind the orde
       const out = await status.refreshOrderStatus('order-1', order);
       expect(out.status).toBe('MATCHED');
       expect(prisma.order.updateMany).not.toHaveBeenCalled();
-      expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
+      expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
     });
 
     it('the same for AWAITING_ONCHAIN', async () => {

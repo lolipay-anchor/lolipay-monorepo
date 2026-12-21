@@ -44,6 +44,7 @@ describe('OrderService — an on-chain trade must bind to the order before it co
     const order = makeOrder(orderOverrides);
     let current: any = order;
     const prisma = {
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       kycVerification: verifiedCustomerStub(),
       order: {
         findUnique: jest.fn().mockImplementation(async () => current),
@@ -74,7 +75,7 @@ describe('OrderService — an on-chain trade must bind to the order before it co
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: CONTRACT } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
 
     const svc = new OrderService(
       prisma,
@@ -85,7 +86,7 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       notifications,
       fakeStorage,
       makeUserReputationStub(),
-      orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),
+      orderStatusFor(prisma, stellar, cfg, undefined, notifications), orderTxFor(prisma, stellar, cfg),
     );
     return { svc, prisma, stellar, order, notifications };
   }
@@ -176,13 +177,25 @@ describe('OrderService — an on-chain trade must bind to the order before it co
     });
 
     it('tells the parties once when its own chain read moves the order, and not when another writer got there first', async () => {
+      const raisedAt = NOW_SECS - 600;
       const first = makeSvc(
         { status: 'FIAT_PAID' },
-        { getTradeStatusStrict: jest.fn().mockImplementation(async () => onChainTradeFor(makeOrder(), 'DISPUTED')) },
+        {
+          getTradeStatusStrict: jest
+            .fn()
+            .mockImplementation(async () =>
+              onChainTradeFor(makeOrder(), 'DISPUTED', { resolverDeadline: BigInt(raisedAt + 86_400) }),
+            ),
+        },
       );
       await expect(first.svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
-      expect(first.notifications.notifyOrderStatus).toHaveBeenCalledTimes(1);
-      expect(first.notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'DISPUTED');
+      expect(first.notifications.writeOrderStatus).toHaveBeenCalledTimes(1);
+      expect(first.notifications.writeOrderStatus).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'DISPUTED',
+        { disputedAt: new Date(raisedAt * 1000) },
+      );
 
       const raced = makeSvc(
         { status: 'FIAT_PAID' },
@@ -190,7 +203,7 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       );
       raced.prisma.order.updateMany.mockResolvedValueOnce({ count: 0 });
       await expect(raced.svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
-      expect(raced.notifications.notifyOrderStatus).not.toHaveBeenCalled();
+      expect(raced.notifications.writeOrderStatus).not.toHaveBeenCalled();
     });
   });
 
