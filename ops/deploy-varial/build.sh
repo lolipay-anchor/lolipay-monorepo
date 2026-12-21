@@ -15,11 +15,17 @@ done
 for file in "$HOME/.cargo/config" "$HOME/.cargo/config.toml"; do
   [[ ! -e "$file" ]] || die "a Cargo config file exists at $file, and cargo would read it"
 done
-clean=(env -i HOME="$HOME" PATH="$PATH" CARGO_BUILD_JOBS=4)
+clean=(env -i HOME="$HOME" PATH="$HOME/.cargo/bin:/usr/bin:/bin" CARGO_BUILD_JOBS=4)
+git() { "${clean[@]}" git "$@"; }
+shasum() { "${clean[@]}" shasum "$@"; }
 [[ "$("${clean[@]}" rustc --version)" == "rustc 1.96.0 (ac68faa20 2026-05-25)" ]] || die "wrong rustc: $("${clean[@]}" rustc --version)"
 [[ "$("${clean[@]}" stellar --version | sed -n 1p)" == "stellar 27.0.0 (5a7c5fe76530bf4248477ac812fc757146b98cc4)" ]] || die "wrong stellar-cli: $("${clean[@]}" stellar --version | sed -n 1p)"
 sources=(contracts Cargo.toml Cargo.lock rust-toolchain.toml)
-[[ -z "$(git status --porcelain -- "${sources[@]}")" ]] || die "contract sources differ from the commit"
+[[ -z "$(git status --porcelain --untracked-files=all -- "${sources[@]}")" ]] || die "contract sources differ from the commit"
+hidden=$(git ls-files -v | grep '^[a-zS] ' || true)
+[[ -z "$hidden" ]] || die "git is told to ignore changes to $(wc -l <<<"$hidden") tracked files (assume-unchanged or skip-worktree), first: ${hidden%%$'\n'*}"
+ignored=$(git status --porcelain --ignored --untracked-files=all -- contracts | grep '^!! ' || true)
+[[ -z "$ignored" ]] || die "ignored files under contracts, which cargo can still read, first: ${ignored%%$'\n'*}"
 git ls-files --error-unmatch rust-toolchain.toml >/dev/null 2>&1 || die "rust-toolchain.toml is not in the commit"
 mkdir -p "$here/out"
 rm -f "$here/out/WASM.sha256" "$here/out/"*.wasm

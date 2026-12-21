@@ -2,7 +2,7 @@
 set -euo pipefail
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
-net=(--network testnet)
+net=(--rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015")
 names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT'
 fixed='PLATFORM_WALLET=GDCPLKM7CKTQZVKJY4UXBNFLF6N3MT3ENKPTUG4FUGPIUTOQLXZISC6X
 PAYMENT_ASSET=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
@@ -13,12 +13,25 @@ COOLDOWN_SECS=432000'
 fixed_token=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
 
 die() { echo "REFUSED: $*" >&2; exit 1; }
+stellar() { "${clean[@]}" stellar "$@"; }
+curl() { "${clean[@]}" curl -q "$@"; }
+python3() { "${clean[@]}" python3 "$@"; }
+git() { "${clean[@]}" git "$@"; }
+
+require_tagged() {
+  local tag message line
+  tag=$(git -C "$here" describe --exact-match HEAD 2>/dev/null) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
+  message=$(git -C "$here" for-each-ref --format='%(contents)' "refs/tags/$tag")
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    grep -qxF "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
+  done <"$hashes"
+}
 
 load_config() {
   local allowed=" $names " line name number=0
   [[ -f "$1" ]] || die "there is no such config file"
   while read -r line; do allowed+="${line%%=*} "; done <<<"$fixed"
-  [[ -z "${REHEARSAL:-}" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
+  [[ -z "$rehearsal" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
   unset $allowed OUT_DIR WASM_DIR HASHES
   while IFS= read -r line || [[ -n "$line" ]]; do
     number=$((number + 1))
@@ -33,24 +46,32 @@ load_config() {
   done
   while read -r line; do
     name=${line%%=*}
-    [[ -n "${REHEARSAL:-}" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
+    [[ -n "$rehearsal" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
     printf -v "$name" '%s' "${!name:-${line#*=}}"
   done <<<"$fixed"
 }
 
-[[ $# -eq 2 && "$2" =~ ^(deploy|final|no-device)$ ]] || die "usage: verify.sh <config.env> <deploy|final|no-device>"
+[[ -z "${REHEARSAL+set}" ]] || die "REHEARSAL is set in the environment. Unset it. A rehearsal is chosen only with --rehearsal as the first argument"
+rehearsal=
+mode=real
+[[ "${1:-}" != --rehearsal ]] || { rehearsal=1; mode=REHEARSAL; shift; }
+[[ $# -eq 2 && "$2" =~ ^(deploy|final|no-device)$ ]] || die "usage: verify.sh [--rehearsal] <config.env> <deploy|final|no-device>"
 phase=$2
 load_config "$1"
 roles=("$ADMIN" "$ADMIN_BACKUP" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET")
 [[ -z "$ADMIN_BACKUP_2" ]] || roles+=("$ADMIN_BACKUP_2")
 [[ -z "$(printf '%s\n' "${roles[@]}" | sort | uniq -d)" ]] || die "two roles share one key"
-[[ -z "${REHEARSAL:-}" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. This proves nothing about the real deployment." >&2
+echo "mode: $mode"
+[[ -z "$rehearsal" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. This proves nothing about the real deployment." >&2
 hashes=${HASHES:-$here/out/WASM.sha256}
 [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/home"
+clean=(env -i HOME="$tmp/home" PATH="$HOME/.cargo/bin:/usr/bin:/bin")
+[[ -n "$rehearsal" ]] || require_tagged
 token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
-[[ -n "${REHEARSAL:-}" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
+[[ -n "$rehearsal" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
 escrow=$(stellar contract id wasm --salt "$ESCROW_SALT" --source-account "$ADMIN" "${net[@]}")
 staking=$(stellar contract id wasm --salt "$STAKING_SALT" --source-account "$ADMIN" "${net[@]}")
 for pair in "lolipay_escrow $escrow" "lolipay_staking $staking"; do
@@ -67,9 +88,9 @@ done
 for who in ADMIN RESOLVER; do
   stellar ledger entry fetch account --account "${!who}" "${net[@]}" --output json >"$tmp/$who.rpc.json" || die "cannot read account $who through RPC"
 done
-python3 -I - "$tmp" "$token" "$escrow" "$ADMIN" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET" "$PLATFORM_FEE_BPS" "$DISPUTE_WINDOW" "$MIN_STAKE" "$COOLDOWN_SECS" "$ADMIN_BACKUP" "$ADMIN_BACKUP_2" "$phase" <<'PY'
+python3 -I - "$tmp" "$token" "$escrow" "$ADMIN" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET" "$PLATFORM_FEE_BPS" "$DISPUTE_WINDOW" "$MIN_STAKE" "$COOLDOWN_SECS" "$ADMIN_BACKUP" "$ADMIN_BACKUP_2" "$phase" "$mode" <<'PY'
 import json, sys
-tmp, token, escrow, admin, resolver, attestor, wallet, fee, window, stake, cooldown, backup, backup_2, phase = sys.argv[1:]
+tmp, token, escrow, admin, resolver, attestor, wallet, fee, window, stake, cooldown, backup, backup_2, phase, mode = sys.argv[1:]
 load = lambda n: json.load(open(f"{tmp}/{n}.json"))
 e, s = load("lolipay_escrow"), load("lolipay_staking")
 def horizon_shape(n):
@@ -111,6 +132,6 @@ for name, got, want in rows:
     ok = got == want
     bad += not ok
     print("ok  " if ok else "FAIL", name, got if ok else f"got {got} want {want}")
-print(f"{len(rows) - bad}/{len(rows)} match")
+print(f"mode {mode}: {len(rows) - bad}/{len(rows)} match")
 sys.exit(1 if bad else 0)
 PY

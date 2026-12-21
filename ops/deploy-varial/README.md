@@ -452,11 +452,11 @@ Ditandatangani A atau B. Tulis perintahnya lengkap: **tanpa `--paused true`, per
 Baca dulu ADR 0061, "When the admin may sign", pada pengelola server. Perintah baca ini tidak mengirim apa pun dan tidak perlu kunci. Id escrow dan staking tercetak di awal hasil `./verify.sh out/config.env final`:
 
 ```
-stellar contract invoke --id <id escrow> --source-account <alamat admin> --network testnet --send=no -- get_trade --trade_id <trade id>
-stellar contract invoke --id <id escrow> --source-account <alamat admin> --network testnet --send=no -- dispute_view --trade_id <trade id>
-stellar contract invoke --id <id staking> --source-account <alamat admin> --network testnet --send=no -- get_stake --lp <alamat yang di-slash>
-stellar contract invoke --id <id staking> --source-account <alamat admin> --network testnet --send=no -- slashed --trade_id <trade id>
-stellar contract invoke --id CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA --source-account <alamat admin> --network testnet --send=no -- balance --id <alamat yang dibayar>
+stellar contract invoke --id <id escrow> --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- get_trade --trade_id <trade id>
+stellar contract invoke --id <id escrow> --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- dispute_view --trade_id <trade id>
+stellar contract invoke --id <id staking> --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- get_stake --lp <alamat yang di-slash>
+stellar contract invoke --id <id staking> --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- slashed --trade_id <trade id>
+stellar contract invoke --id CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- balance --id <alamat yang dibayar>
 ```
 
 - Jalankan `get_trade` dulu. Untuk trade id yang salah ia menjawab `Error(Contract, #5)`, sedangkan `slashed` menjawab `"0"`, seolah-olah belum ada slash.

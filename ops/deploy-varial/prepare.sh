@@ -3,7 +3,7 @@ set -euo pipefail
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
 horizon=https://horizon-testnet.stellar.org
-net=(--network testnet)
+net=(--rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015")
 names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT'
 fixed='PLATFORM_WALLET=GDCPLKM7CKTQZVKJY4UXBNFLF6N3MT3ENKPTUG4FUGPIUTOQLXZISC6X
 PAYMENT_ASSET=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
@@ -30,6 +30,20 @@ steps="steps: admin-signers prove-backup resolver-signers check upload-escrow de
   restore-settings <signer> <escrow|staking>"
 
 die() { echo "REFUSED: $*" >&2; exit 1; }
+stellar() { "${clean[@]}" stellar "$@"; }
+curl() { "${clean[@]}" curl -q "$@"; }
+python3() { "${clean[@]}" python3 "$@"; }
+git() { "${clean[@]}" git "$@"; }
+
+require_tagged() {
+  local tag message line
+  [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
+  tag=$(git -C "$here" describe --exact-match HEAD 2>/dev/null) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
+  message=$(git -C "$here" for-each-ref --format='%(contents)' "refs/tags/$tag")
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    grep -qxF "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
+  done <"$hashes"
+}
 
 refuse_secret() {
   [[ ! "$2" =~ (^|[^A-Z2-7])S[A-Z2-7]{20,} ]] || die "$1 holds a secret key. That key is burned: replace it and never use it again"
@@ -46,7 +60,7 @@ load_config() {
   local allowed=" $names " line name number=0
   [[ -f "$1" ]] || die "there is no such config file"
   while read -r line; do allowed+="${line%%=*} "; done <<<"$fixed"
-  [[ -z "${REHEARSAL:-}" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
+  [[ -z "$rehearsal" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
   unset $allowed OUT_DIR WASM_DIR HASHES
   while IFS= read -r line || [[ -n "$line" ]]; do
     number=$((number + 1))
@@ -61,7 +75,7 @@ load_config() {
   done
   while read -r line; do
     name=${line%%=*}
-    [[ -n "${REHEARSAL:-}" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
+    [[ -n "$rehearsal" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
     printf -v "$name" '%s' "${!name:-${line#*=}}"
   done <<<"$fixed"
 }
@@ -354,7 +368,11 @@ admin_call() {
   echo "call:  $id $*"
 }
 
-[[ $# -ge 2 ]] || die "usage: prepare.sh <config.env> <step> [arguments]
+[[ -z "${REHEARSAL+set}" ]] || die "REHEARSAL is set in the environment. Unset it. A rehearsal is chosen only with --rehearsal as the first argument"
+rehearsal=
+mode=real
+[[ "${1:-}" != --rehearsal ]] || { rehearsal=1; mode=REHEARSAL; shift; }
+[[ $# -ge 2 ]] || die "usage: prepare.sh [--rehearsal] <config.env> <step> [arguments]
 $steps"
 for argument in "$@"; do refuse_secret "an argument" "$argument"; done
 load_config "$1"
@@ -374,16 +392,22 @@ $steps" ;;
 esac
 [[ $# -eq $expected ]] || die "$step got the wrong number of arguments
 $steps"
-[[ -z "${REHEARSAL:-}" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. Never sign this with a real role key." >&2
+echo "mode:  $mode"
+[[ -z "$rehearsal" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. Never sign this with a real role key." >&2
 require_distinct
 out=${OUT_DIR:-$here/out}
 wasm_dir=${WASM_DIR:-$here/out}
 hashes=${HASHES:-$here/out/WASM.sha256}
 admin_state=
 mkdir -p "$out"
-trap '[[ $? -eq 0 ]] || rm -f "$out/$step.xdr"' EXIT
+home=$(mktemp -d)
+trap 'status=$?; [[ $status -eq 0 ]] || rm -f "$out/$step.xdr"; rm -rf "$home"' EXIT
+clean=(env -i HOME="$home" PATH="$HOME/.cargo/bin:/usr/bin:/bin")
+case "$step" in
+  check | upload-escrow | upload-staking | deploy-escrow | deploy-staking) [[ -n "$rehearsal" ]] || require_tagged ;;
+esac
 token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
-[[ -n "${REHEARSAL:-}" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
+[[ -n "$rehearsal" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
 escrow=$(contract_id "$ESCROW_SALT")
 staking=$(contract_id "$STAKING_SALT")
 
