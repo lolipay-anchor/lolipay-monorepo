@@ -21,13 +21,12 @@ import {
   UploadedFileLike,
 } from './upload.util';
 import { UploadProofDto } from './dto/upload-proof.dto';
-import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidenceUploadKey, holderOf } from './dispute.util';
+import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidenceUploadKey } from './dispute.util';
 import { serializeOrderBase } from './order.serialize';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 import { disputeTimeFrom } from './order-status.service';
 import {
-  DISPUTE_HOLDER,
   STATEMENT_ALREADY_SAVED,
   STATEMENT_ANOTHER_ROUND,
   STATEMENT_FILE_NOT_STORED,
@@ -85,7 +84,7 @@ export class OrderProofService {
     }
 
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
-    if (!REFRESH_FROM_CHAIN_STATUSES.includes(currentOrder.status)) {
+    if (!['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED'].includes(currentOrder.status)) {
       throw new ConflictException(PROOF_NOT_WAITING(orderId));
     }
     let live;
@@ -321,8 +320,16 @@ export class OrderProofService {
     }
 
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
-    if (['CREATED', 'CANCELLED', 'EXPIRED'].includes(order.status)) throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
     const refreshed = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
+    if (!REFRESH_FROM_CHAIN_STATUSES.includes(refreshed.status) && !canDispute(refreshed)) {
+      throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
+    }
+    if (PRE_CHAIN_STATUSES.includes(refreshed.status)) {
+      const probe = await this.chain
+        .getTradeStatusStrict(this.status.contractIdFor(refreshed), refreshed.tradeId)
+        .catch(() => undefined);
+      if (probe === null) throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
+    }
     const live = await this.status.assertCallerMayRaise(refreshed, role);
     if (!(await this.status.tradeBindsToOrder(live, refreshed))) throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
     const currentOrder = await this.status.withPostSettleDeadline({

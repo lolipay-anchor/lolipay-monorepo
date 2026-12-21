@@ -214,6 +214,27 @@ describe('a status refresh that could not be written no longer decides on the st
       expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
       expect(await storage.listKeys('evidence/')).toEqual([]);
     });
+    it.each([
+      ['T23: a MATCHED row with no trade on the chain', row({ status: 'MATCHED' }), null],
+      ['T24: a CANCELLED row, strict null', row({ status: 'CANCELLED' }), null],
+      ['T25: a CREATED row, strict throws', row({ status: 'CREATED' }), 'throw' as Read],
+      ['T26: a RELEASED row whose stored deadline has passed, strict throws', row({ status: 'RELEASED', settledAt: new Date((NOW - 7200) * 1000), postSettleDeadline: BigInt(NOW - 100) }), 'throw' as Read],
+      ['T27: a RELEASED row settled 25 hours ago, strict throws', row({ status: 'RELEASED', settledAt: new Date((NOW - 25 * 3600) * 1000) }), 'throw' as Read],
+    ])('%s: 409, nothing stored', async (_n, r, strict) => {
+      const { proof, storage } = make(r, null, strict, false);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(EVIDENCE_WINDOW);
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T28: the live trade has no post-settlement deadline and the row cannot be written: 503 could-not-check, nothing stored', async () => {
+      const { proof, storage } = make(row(), null, { status: 'RELEASED', extra: { postSettleDeadline: undefined } }, true);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(503);
+      expect(e.message).toBe(disputeUnchecked('order-1').message);
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
   });
 
   describe('payment proof is decided on the live trade before anything is stored', () => {
@@ -272,6 +293,25 @@ describe('a status refresh that could not be written no longer decides on the st
       expect(e.getStatus()).toBe(409);
       expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
       expect(await storage.listKeys('proofs/')).toEqual([]);
+    });
+
+    it.each([
+      ['T29: a FIAT_PAID row, strict throws', 'FIAT_PAID', 'throw' as Read],
+      ['T30: a DISPUTED row, strict null', 'DISPUTED', null],
+    ])('%s: 409 not-waiting with no chain read', async (_n, status, strict) => {
+      const { proof, stellar, storage } = make(row({ flow: 'WITHDRAW', status, userAddress: 'GUSER' }), null, strict, false);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
+      expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+      expect(await storage.listKeys('proofs/')).toEqual([]);
+    });
+
+    it('T31: a row before FUNDED whose live trade is already past FUNDED: 409 not-waiting, not not-recorded', async () => {
+      const { proof } = make(row({ flow: 'WITHDRAW', status: 'AWAITING_ONCHAIN', userAddress: 'GUSER' }), { status: 'FIAT_PAID' }, { status: 'FIAT_PAID' }, true);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
     });
 
     it('T17: a pre-chain row with no trade on the chain yet: 409 not-waiting, not 503', async () => {

@@ -15,8 +15,8 @@ import { ConfigCache } from '../config/config-cache';
 import { OrderStatusService } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
-import { canDispute, holderOf } from './dispute.util';
-import { DISPUTE_CANNOT_OPEN, DISPUTE_HOLDER } from './dispute-statement.sentences';
+import { canDispute } from './dispute.util';
+import { DISPUTE_CANNOT_OPEN } from './dispute-statement.sentences';
 import { providerStoodDown } from '../lp/lp-standing';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 
