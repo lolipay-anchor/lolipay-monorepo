@@ -218,6 +218,8 @@ describe('the identity-check page says what to do about an order the person alre
   it('a settled deposit at RELEASED gets no receipt paragraph', async () => {
     const html = await popup(withOrder('TOP_UP', 'RELEASED'));
     expect(html).not.toContain('You already have an order');
+    expect(html).not.toContain('more-info');
+    expect(html).not.toContain('last saw the USDC');
   });
 
   it('no order gets neither paragraph', async () => {
