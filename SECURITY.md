@@ -111,7 +111,7 @@ the administrator after the resolver's window, or, through early release, the
 provider. Early release is closed today only because its list is empty, and the
 administrator can reopen it. After the key marks a deposit paid, the money moves
 only when the provider releases it or a dispute is decided. In every case the
-money can reach only the trade's own parties. That is a liveness cost rather than
+money can reach only the destinations fixed when the trade was created. That is a liveness cost rather than
 a custody one, as long as the provider confirms the money arrived before it
 releases. It is the honest ceiling of this key **on its own**. It is not the ceiling of the
 keystore that holds it. The remedy is a fresh deploy with a new attestor key. It
