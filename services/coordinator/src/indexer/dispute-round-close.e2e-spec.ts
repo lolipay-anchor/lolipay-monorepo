@@ -423,7 +423,6 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       const EVENT = '2026-12-19T09:00:00.000Z';
       const order = await seedFiatPaid();
       const orders = app.get(OrderService);
-      const notify = jest.spyOn(app.get(NotificationService), 'notifyOrderStatus');
       stellar.getTradeStatusStrict.mockImplementation(async () => {
         await indexer.applyEvent({
           ...atFor(order.tradeId, 1, 0),
@@ -432,15 +431,15 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
           value: nativeToScVal(null),
           contractId: escrow,
         });
-        return { status: 'DISPUTED', settledAt: 0 };
+        return { status: 'DISPUTED', settledAt: 0, resolverDeadline: BigInt(Math.floor(Date.parse(EVENT) / 1000) + 86_400) };
       });
       await expect(orders.cancelOrder(order.id, userKp.publicKey())).rejects.toThrow(/cannot cancel order at this stage/);
-      const calls = notify.mock.calls.filter((c: any[]) => c[0]?.id === order.id && c[1] === 'DISPUTED');
-      notify.mockRestore();
+      const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: { startsWith: 'DISPUTED' } } });
       const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
       expect(row.status).toBe('DISPUTED');
       expect(row.disputeAt?.toISOString()).toBe(EVENT);
-      expect(calls).toHaveLength(1);
+      expect(notices).toHaveLength(2);
+      expect(notices.map((n) => n.event)).toEqual([`DISPUTED:${Math.floor(Date.parse(EVENT) / 1000)}`, `DISPUTED:${Math.floor(Date.parse(EVENT) / 1000)}`]);
     });
 
     it('the order page records the dispute first, the indexer event arrives second: the signer and the event time land and each party has one notice', async () => {
@@ -452,7 +451,7 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
         include: { lp: true },
       });
       const notifications = app.get(NotificationService);
-      await notifications.notifyOrderStatus(page, 'DISPUTED');
+      await prisma.$transaction((tx) => notifications.writeOrderStatus(tx, page, 'DISPUTED', { disputedAt: new Date(EVENT) }));
       expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).onChainDisputedBy).toBeNull();
       const advanced = await indexer.applyEvent({
         ...atFor(order.tradeId, 1, 0),
@@ -467,7 +466,7 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       expect(row.onChainDisputedBy).toBe(userKp.publicKey());
       expect(row.disputeAt?.toISOString()).toBe(EVENT);
       expect(row.eventPos).toBe(eventPosOf(atFor(order.tradeId, 1, 0)));
-      const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: 'DISPUTED' } });
+      const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: { startsWith: 'DISPUTED' } } });
       expect(notices.map((n) => n.address).sort()).toEqual([userKp.publicKey(), lpKp.publicKey()].sort());
     });
 
@@ -533,7 +532,7 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
         const replayed = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
         expect(replayed.status).toBe('DISPUTED');
         expect(replayed.eventPos).toBe(after.eventPos);
-        const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: 'DISPUTED' } });
+        const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: { startsWith: 'DISPUTED' } } });
         expect(notices).toHaveLength(2);
       },
     );
@@ -563,7 +562,7 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       await indexer.applyEvent({ ...atFor(order.tradeId, 0, 0, 7), ledgerClosedAt: '2026-12-19T08:00:00.000Z', topic: topic('released'), value: nativeToScVal(null), contractId: escrow });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).settledAt?.toISOString()).toBe('2026-12-19T08:00:00.000Z');
       await indexer.applyEvent({ ...atFor(order.tradeId, 0, 0, 8), ledgerClosedAt: '2026-12-19T08:00:05.000Z', topic: topic('disputed'), value: nativeToScVal({ by: userKp.publicKey() }), contractId: escrow });
-      const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: 'DISPUTED' } });
+      const notices = await prisma.notification.findMany({ where: { orderId: order.id, event: { startsWith: 'DISPUTED' } } });
       expect(notices).toHaveLength(2);
     });
 
