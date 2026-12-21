@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import base64, binascii, hashlib, os, subprocess, sys
+import base64, binascii, hashlib, io, os, random, runpy, string, subprocess, sys
 
 SCANNER = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_scan.py")
 
@@ -90,6 +90,65 @@ ROWS = [
     ("aiza_glued_x4_decoy", "k=" + "AI" + "za" + "X" * 4 + AIZA + "b", 1),
 ]
 
+def load(path):
+    try:
+        main = runpy.run_path(path, run_name="gate").get("main")
+    except Exception as e:
+        print(f"gate: cannot load scanner: {e!r}")
+        sys.exit(2)
+    if not callable(main):
+        print("gate: scanner has no main()")
+        sys.exit(2)
+
+    def run(line):
+        saved = sys.stdin, sys.stderr
+        sys.stdin, sys.stderr = io.StringIO("+" + line + "\n"), io.StringIO()
+        try:
+            main()
+        except SystemExit as e:
+            return 0 if e.code is None else e.code
+        except Exception:
+            return 2
+        finally:
+            sys.stdin, sys.stderr = saved
+        return 0
+
+    return run
+
+
+R = random.Random(7)
+ALNUM = string.ascii_letters + string.digits
+
+
+def rs(n, alphabet=ALNUM):
+    return "".join(R.choice(alphabet) for _ in range(n))
+
+
+SHAPES = {
+    "seed": ("S", "EXAMPLE", strkey(18 << 3, hashlib.sha256(b"q").digest())),
+    "aiza": ("AI" + "za", "example", "AI" + "za" + rs(35, ALNUM + "_-")),
+    "aiza_dashend": ("AI" + "za", "example", "AI" + "za" + rs(34) + "-"),
+    "akia": ("AK" + "IA", "EXAMPLE", "AK" + "IA" + rs(16, string.ascii_uppercase + string.digits)),
+    "xox": ("xo" + "xb-", "example", "xo" + "xb-" + rs(30)),
+    "sk": ("s" + "k-", "example", "s" + "k-" + rs(40)),
+    "skproj": ("s" + "k-", "example", "s" + "k-proj-" + rs(40)),
+    "ghp": ("gh" + "p_", "example", "gh" + "p_" + rs(36)),
+    "hex": ("0" + "x", "example", "0" + "x" + rs(64, string.digits + "abcdef")),
+    "pem": ("-----BEGIN ", "example", "-----BEGIN " + "PRIVATE KEY-----"),
+}
+PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", "\\n", "\\t", "Bearer ", "key=", "task", "S", '{"k":"', "//", "\u00e9", "<decoy>", "<decoy-apart>"]
+SUFFIXES = ["", '"', "x", "Z", "-", "_", "-x", "\\n", "%22", ".", ",", "2", "S"]
+OWN_ALPHABET = "a fixed-length key followed by a character of its own alphabet reads as one longer string"
+ACCEPTED = [
+    ("skproj", "*", "*", "the sk- body stops at the dash after proj, so no sk-proj- key is ever matched", "854"),
+    ("sk", "task", "*", "two letters before sk- are let through so words like task and disk stay quiet", "852"),
+    ("sk", "<decoy>", "*", "a glued sk-example decoy puts two letters before the real key", "852"),
+    ("akia", "*", "Z", OWN_ALPHABET, "853"),
+    ("akia", "*", "2", OWN_ALPHABET, "853"),
+    ("akia", "*", "S", OWN_ALPHABET, "853"),
+    ("hex", "*", "2", OWN_ALPHABET, "853"),
+]
+
 fails = 0
 for name, line, want in ROWS:
     got = rc(line)
@@ -99,4 +158,27 @@ got = rc("\udcff", enc="ascii")
 fails += got != 2
 print(f"{'crash_exits_2':42} rc={got} want=2 {'ok' if got == 2 else 'FAIL'}")
 print(f"{len(ROWS) + 1} rows, {fails} FAIL")
-sys.exit(1 if fails else 0)
+
+scan = load(SCANNER)
+used = [0] * len(ACCEPTED)
+cells = misses = stale = 0
+for shape, (family, word, token) in SHAPES.items():
+    for pre in PREFIXES:
+        text = {"<decoy>": family + word, "<decoy-apart>": family + word + token[len(family + word):] + " "}.get(pre, pre)
+        for suf in SUFFIXES:
+            cells += 1
+            got = scan(text + token + suf)
+            hits = [i for i, a in enumerate(ACCEPTED) if all(x in ("*", y) for x, y in zip(a[:3], (shape, pre, suf)))]
+            for i in hits:
+                used[i] += 1
+            if hits and got != 0:
+                stale += 1
+                print(f"grid STALE accepted {shape} {pre!r} {suf!r} rc={got} row {ACCEPTED[hits[0]][4]}")
+            elif not hits and got != 1:
+                misses += 1
+                print(f"grid MISS {shape} {pre!r} {suf!r} rc={got}")
+unused = [a for a, n in zip(ACCEPTED, used) if n == 0]
+for a in unused:
+    print(f"grid UNUSED accepted {a[:3]} row {a[4]}")
+print(f"grid {cells} cells, {misses} unaccepted miss, {stale} stale accepted, {len(unused)} unused accepted")
+sys.exit(1 if fails or misses or stale or unused else 0)
