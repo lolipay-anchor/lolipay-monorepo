@@ -7,7 +7,7 @@ import type { DisputeNote, NoteApi } from '@/lib/dispute-notes'
 export function useDisputeNotes(orders: Order[] | undefined) {
   const [notes, setNotes] = React.useState<DisputeNote[]>([])
   const listed = React.useRef(orders)
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     listed.current = orders
   })
   const kept = notes.filter((n) => {

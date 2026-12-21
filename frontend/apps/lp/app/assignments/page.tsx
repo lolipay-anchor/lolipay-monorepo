@@ -425,10 +425,6 @@ export function AssignmentCard({
   }
 
   const [disputeBusy, setDisputeBusy] = React.useState(false)
-  const latestOrder = React.useRef(order)
-  React.useEffect(() => {
-    latestOrder.current = order
-  })
   const [disputeError, setDisputeError] = React.useState<{
     status: Order['status']
     text: string
@@ -442,7 +438,12 @@ export function AssignmentCard({
     const say = (text: string, kind: 'unconfirmed' | 'result', tone: 'alert' | 'status', opens = false, refusal = false) => {
       if (notes) {
         const note = { orderId: order.id, text, kind, tone, opens, disputeAt: order.dispute_at ?? null }
-        notes.add(refusal ? { ...note, refusal, status: notes.current(order.id)?.status ?? pressedAt } : note)
+        const arrived = notes.current(order.id)
+        notes.add(
+          refusal
+            ? { ...note, refusal, status: arrived?.status ?? pressedAt, disputeAt: arrived ? (arrived.dispute_at ?? null) : note.disputeAt }
+            : note,
+        )
       }
       else setDisputeError({ status: pressedAt, text, unknown: kind === 'unconfirmed' })
     }
@@ -477,10 +478,11 @@ export function AssignmentCard({
       }
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       signed = true
-      const newest = (await readOrder()) ?? (notes ? notes.current(order.id) : latestOrder.current)
+      const newest = await readOrder()
       if (!newest || disputeFormKey(newest) !== key) {
         onRefetch()
-        say(stoppedAfterWallet(label, newest ?? order), 'result', 'status', newest?.status === 'DISPUTED')
+        const shown = newest ?? notes?.current(order.id) ?? order
+        say(stoppedAfterWallet(label, shown), 'result', 'status', shown.status === 'DISPUTED')
         return
       }
       await submitFn(signedXdr, networkPassphrase)

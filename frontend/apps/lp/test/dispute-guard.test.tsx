@@ -305,7 +305,7 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   })
 
-  it('the order read after the signature hangs: it is sent when the limit passes', async () => {
+  it('the order read after the signature hangs: it is stopped and nothing is sent', async () => {
     const send = network(success)
     const finish = slowWallet()
     readLimit.ms = 30
@@ -315,11 +315,12 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
     vi.mocked(apiClient.getOrder).mockImplementation(() => new Promise(() => {}))
     await finish()
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(note()).toHaveTextContent('changed while your wallet was open'))
+    expect(send).not.toHaveBeenCalled()
     readLimit.ms = 5000
   })
 
-  it('the order cannot be read after the signature: it is sent', async () => {
+  it('the order cannot be read after the signature: it is stopped and nothing is sent', async () => {
     const send = network(success)
     const finish = slowWallet()
     vi.mocked(apiClient.getOrder).mockResolvedValueOnce(makeOrder())
@@ -328,7 +329,8 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
     vi.mocked(apiClient.getOrder).mockRejectedValue(new Error('offline'))
     await finish()
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(note()).toHaveTextContent('changed while your wallet was open'))
+    expect(send).not.toHaveBeenCalled()
   })
 })
 
@@ -514,15 +516,53 @@ describe('notes stay with their own order, at page level', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('when the read after the wallet fails and the list shows no change, it sends as before', async () => {
+  it('when the read after the wallet fails and the list is frozen at the old state, it stops and sends nothing', async () => {
     const send = network(success)
     vi.mocked(apiClient.getOrder).mockResolvedValueOnce(makeOrder())
     readLimit.ms = 30
     mountPage([makeOrder()])
     vi.mocked(apiClient.getOrder).mockImplementationOnce(() => new Promise(() => {}))
     await press()
-    await waitFor(() => expect(send).toHaveBeenCalled())
-    readLimit.ms = 5000
+    await waitFor(() => expect(note()).toHaveTextContent('changed while your wallet was open'))
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('a refusal note survives a changed dispute_at when the status did not change', async () => {
+    network(success)
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(apiClient.getRaiseDisputeTx).mockImplementationOnce(() => new Promise((_, rej) => (refuse = rej)) as never)
+    mountPage([makeOrder()])
+    await press()
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ dispute_at: AT2 }) }] as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    await act(async () => {
+      refuse(new Error('A dispute cannot be opened on this order now.'))
+    })
+    await waitFor(() => expect(screen.queryAllByTestId('dispute-note')).toHaveLength(1))
+  })
+
+  it('a refusal note survives a list moved to RELEASED with a new dispute_at', async () => {
+    network(success)
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(apiClient.getRaiseDisputeTx).mockImplementationOnce(() => new Promise((_, rej) => (refuse = rej)) as never)
+    mountPage([makeOrder()])
+    await press()
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', dispute_at: AT2 }) }] as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    await act(async () => {
+      refuse(new Error('A dispute cannot be opened on this order now.'))
+    })
+    await waitFor(() => expect(screen.queryAllByTestId('dispute-note')).toHaveLength(1))
   })
 
   it('a stop on the same order does not replace its not-confirmed note', async () => {
