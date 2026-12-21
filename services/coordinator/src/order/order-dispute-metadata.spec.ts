@@ -666,7 +666,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
 
     it('listOrders: surfaces the same computed field as getOrder', async () => {
       const settledAt = new Date(Date.now() - 60_000);
-      const row = makeOrder({ status: 'REFUNDED', settledAt });
+      const row = makeOrder({ flow: 'TOP_UP', status: 'REFUNDED', settledAt });
       const { svc, tx } = makeSvc({}, { findManyOrders: [row] });
       const [serialized] = await svc.listOrders(USER_ADDR);
       expect(serialized.post_settle_dispute_until).toBe(
