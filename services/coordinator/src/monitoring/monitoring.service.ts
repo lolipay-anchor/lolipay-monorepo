@@ -11,6 +11,7 @@ import { AttestorService } from '../stellar/attestor.service';
 import { AppConfigService } from '../config/app-config.service';
 import { baseUnitsToUsdcString } from '../money/money';
 import { cooldownFloorSecs, LONGEST_TAIL_PAST_SETTLEMENT_SECS, SLASH_CEILING_PAST_POST_SETTLE_SECS } from '../config/contract-limits';
+import { refundOpensAt } from '../order/dispute.util';
 import { checkAnchorIdentity } from '../anchor/consistency';
 import { HEARTBEAT_STALE_MS, matchableLpWhere, withoutPresence } from '../matching/matching.service';
 import {
@@ -63,6 +64,23 @@ function stakePaymentSentence(o: { settledAt?: Date | null; postSettleDeadline?:
     return ` It is settled, and no stake payment is possible any more: that ended on ${utcToTheMinute(ceiling)} at the latest. A verdict is still needed, but it moves no USDC.`;
   }
   return ` It is settled: if the provider has the USDC, a stake payment is possible until ${utcToTheMinute(ceiling)} at the latest.`;
+}
+
+function depositOverdueText(o: { id: string; tradeId: string; payDeadline: bigint; confirmDeadline: bigint }): string {
+  const markableUntilSecs = Number(refundOpensAt({ flow: 'TOP_UP', payDeadline: o.payDeadline, confirmDeadline: o.confirmDeadline }));
+  const until = utcToTheMinute(markableUntilSecs * 1000);
+  if (Math.floor(Date.now() / 1000) <= markableUntilSecs) {
+    return (
+      `order ${o.id} (trade ${o.tradeId}) is a deposit past its pay deadline, and the rupiah is not marked as paid. It can be marked until ${until}. ` +
+      'Ask the customer for the transfer receipt. Press "Mark as paid on chain" on this order in the console only if the receipt shows the right amount and reference, never because nobody answered. ' +
+      'The provider can also confirm receipt until then. If nobody does, the USDC can go back to the provider; after that the customer can open a dispute, for a limited time.'
+    );
+  }
+  return (
+    `order ${o.id} (trade ${o.tradeId}) is a deposit that was not marked as paid. The time for it ended on ${until}, so nobody can mark it now. ` +
+    'The USDC can go back to the provider, but this has not happened yet: check auto-refund. ' +
+    'If the customer says they paid, ask them to keep the receipt. They can open a dispute only after the refund, and only for a limited time.'
+  );
 }
 
 const OUT_OF_SESSION_REFUSAL_ADVICE =
@@ -314,7 +332,10 @@ export class MonitoringService {
         key: `fiat_payment_overdue:${o.id}`,
         fingerprint: o.id,
         urgency: 'routine' as Urgency,
-        text: `order ${o.id} (trade ${o.tradeId}) is still FUNDED past its deadline — the fiat has not been marked as paid`,
+        text:
+          o.flow === 'TOP_UP'
+            ? depositOverdueText(o)
+            : `order ${o.id} (trade ${o.tradeId}) is still FUNDED past its deadline — the fiat has not been marked as paid`,
       })),
     ];
 
@@ -711,10 +732,10 @@ export class MonitoringService {
 
   private async sample(
     where: Prisma.OrderWhereInput,
-  ): Promise<{ id: string; tradeId: string; disputeAt: Date | null; createdAt: Date; settledAt: Date | null; postSettleDeadline: bigint | null }[]> {
+  ): Promise<{ id: string; tradeId: string; flow: string; payDeadline: bigint; confirmDeadline: bigint; disputeAt: Date | null; createdAt: Date; settledAt: Date | null; postSettleDeadline: bigint | null }[]> {
     return this.prisma.order.findMany({
       where,
-      select: { id: true, tradeId: true, disputeAt: true, createdAt: true, settledAt: true, postSettleDeadline: true },
+      select: { id: true, tradeId: true, flow: true, payDeadline: true, confirmDeadline: true, disputeAt: true, createdAt: true, settledAt: true, postSettleDeadline: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: ALERT_SAMPLE_LIMIT,
     });
