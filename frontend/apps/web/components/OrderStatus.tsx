@@ -640,7 +640,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 >
                   Something wrong? Open a dispute
                 </button>
-                {order.flow === 'TOP_UP' ? (
+                {order.flow === 'TOP_UP' && !settledWithDispute(order) ? (
                   <p className="text-[11px] text-lp-ink-soft" data-testid="post-settle-dispute-line">
                     Sent the rupiah and got no USDC? You can open a dispute until{' '}
                     {formatDeadline(postSettleDeadlineMs!)}, with your transfer receipt attached.

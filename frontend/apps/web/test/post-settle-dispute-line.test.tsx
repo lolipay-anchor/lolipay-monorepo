@@ -96,6 +96,13 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     expect(screen.queryByText(/^\d+:\d{2}$/)).toBeNull()
   })
 
+  it('refunded top-up whose dispute was already decided: the neutral deadline, not the promise to open one', async () => {
+    await show({ ...BASE, dispute_at: '2026-12-18T10:00:00.000Z' })
+    expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
+    expect(screen.queryByText(/Sent the rupiah/)).toBeNull()
+    expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
+  })
+
   it('released panel: the bare countdown is replaced by the same date format', async () => {
     await show({ ...BASE, status: 'RELEASED' })
     expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
@@ -124,14 +131,19 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
   })
 
-  it.each([
-    ['no verdict recorded', { resolution: null }],
-    ['a verdict for the provider', { resolution: 'refunded' }],
-  ])('refunded top-up with %s keeps the old sentence and the dispute line', async (_n, extra) => {
-    await show({ ...BASE, ...extra })
+  it('refunded top-up with no verdict recorded keeps the old sentence and the dispute line', async () => {
+    await show({ ...BASE, resolution: null })
     expect(screen.getByTestId('terminal-panel').textContent).toContain('The USDC went back to the provider.')
     expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
     expect(screen.getByTestId('post-settle-dispute-line')).toBeTruthy()
+  })
+
+  it('refunded top-up with a verdict for the provider keeps the old sentence, with the neutral deadline instead of the dispute line', async () => {
+    await show({ ...BASE, resolution: 'refunded' })
+    expect(screen.getByTestId('terminal-panel').textContent).toContain('The USDC went back to the provider.')
+    expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
+    expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
+    expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
   })
 
   it('released withdrawal decided for the user: new title and text, no dispute button, no deadline', async () => {
