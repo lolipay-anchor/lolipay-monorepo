@@ -16,3 +16,5 @@ export const STATEMENT_ALREADY_SAVED = (id: string) =>
 export const STATEMENT_NO_LONGER = 'This order is no longer in dispute, so your text was not saved. Reload the page to see its status.';
 export const DISPUTE_HOLDER = (id: string) =>
   `You cannot open a dispute on this order, because it was settled with the USDC going to your wallet. A dispute would bring you nothing more. If the other side opens one, you get a notice and can add your side in writing. If something else is wrong, write to support@lolipay.app and name case ${caseOf(id)}.`;
+export const DISPUTE_CANNOT_OPEN = (id: string) =>
+  `A dispute cannot be opened on this order now. One may already be open on it, or the time for it may be over. Reload the page to check. If you do not find the order there, write to support@lolipay.app and name case ${caseOf(id)}.`;

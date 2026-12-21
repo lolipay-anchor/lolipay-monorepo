@@ -16,7 +16,7 @@ import { OrderStatusService, disputeUnchecked } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute, holderOf } from './dispute.util';
-import { DISPUTE_HOLDER } from './dispute-statement.sentences';
+import { DISPUTE_CANNOT_OPEN, DISPUTE_HOLDER } from './dispute-statement.sentences';
 import { providerStoodDown } from '../lp/lp-standing';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 
@@ -213,9 +213,7 @@ export class OrderTxService {
 
     const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
     if (!canDispute(currentOrder)) {
-      throw new ConflictException(
-        `A dispute cannot be opened on this order now. One may already be open on it, or the time for it may be over. Reload the page to check. If you do not find the order there, write to support@lolipay.app and name case #${orderId.slice(-6).toUpperCase()}.`,
-      );
+      throw new ConflictException(DISPUTE_CANNOT_OPEN(orderId));
     }
     const callerRole = callerAddress === order.userAddress ? 'user' : callerAddress === order.lp?.stellarAddress ? 'lp' : null;
     if (callerRole) await this.assertCallerMayRaise(currentOrder, callerRole);
@@ -245,7 +243,7 @@ export class OrderTxService {
       throw new ConflictException(DISPUTE_HOLDER(order.id));
     }
     if (live.status === 'DISPUTED') {
-      throw new ConflictException('A dispute cannot be opened on this order now. Reload the page to see its status.');
+      throw new ConflictException(DISPUTE_CANNOT_OPEN(order.id));
     }
   }
 

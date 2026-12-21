@@ -152,6 +152,14 @@ describe('the holder of the USDC is refused on a status the cached read has not 
     expect(h.stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
   });
 
+  it('a row still FIAT_PAID with the chain Disputed: both sides get the one cannot-open sentence with the case number', async () => {
+    const sentence = 'A dispute cannot be opened on this order now. One may already be open on it, or the time for it may be over. Reload the page to check. If you do not find the order there, write to support@lolipay.app and name case #RDER-1.';
+    const r = row();
+    const h = make(r, nothing, disputedChain(r));
+    await expect(h.tx.buildRaiseDisputeTx('order-1', USER)).rejects.toMatchObject({ message: sentence });
+    await expect(h.tx.buildRaiseDisputeTx('order-1', LP)).rejects.toMatchObject({ message: sentence });
+  });
+
   it('the non-holder on a settled row with the chain Disputed is refused, but not with the holder sentence', async () => {
     const r = row({ status: 'RELEASED', settledAt: new Date(), postSettleDeadline: BigInt(NOW + 3000) });
     const h = make(r, disputedChain(r), disputedChain(r));

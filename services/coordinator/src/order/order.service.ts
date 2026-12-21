@@ -51,7 +51,7 @@ import {
 import { OrderTxService } from './order-tx.service';
 import { generateRef } from './ref.util';
 import { canDispute, allowedDisputeReasons, isOwnEvidencePath, holderOf } from './dispute.util';
-import { DISPUTE_HOLDER } from './dispute-statement.sentences';
+import { DISPUTE_CANNOT_OPEN, DISPUTE_HOLDER } from './dispute-statement.sentences';
 import { ObjectStorageService } from '../storage/object-storage.service';
 import { UserReputationService } from '../reputation/user-reputation.service';
 import { PROVIDER_LOST_WHERE } from '../reputation/dispute-outcome';
@@ -553,9 +553,7 @@ export class OrderService {
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
     const config = await this.getConfig();
     if (!canDispute(currentOrder)) {
-      throw new ConflictException(
-        `A dispute cannot be opened on this order now. One may already be open on it, or the time for it may be over. Reload the page to check. If you do not find the order there, write to support@lolipay.app and name case #${orderId.slice(-6).toUpperCase()}.`,
-      );
+      throw new ConflictException(DISPUTE_CANNOT_OPEN(orderId));
     }
 
     if (holderOf(currentOrder) === role) {
