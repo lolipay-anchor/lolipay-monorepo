@@ -694,6 +694,7 @@ export function screenFromTitle(title: string): Screen {
   if (/with didit/i.test(title)) return 'waiting';
   if (/verify your identity/i.test(title)) return 'identity';
   if (/checking your identity/i.test(title)) return 'waiting';
+  if (/your identity check cannot continue/i.test(title)) return 'waiting';
   if (/verification refused/i.test(title)) return 'refused';
   if (/how much would you like/i.test(title)) return 'amount';
   return 'other';

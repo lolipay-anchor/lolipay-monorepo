@@ -8,6 +8,7 @@ import {
   UnauthorizedException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { providerPageOrNull } from '../kyc/provider-page';
 import { acceptedForFunds, popupMayOfferVendor } from '../kyc/screening-requirement';
 import { KycStatus, Prisma, Rail } from '../generated/prisma/client';
 import { RESOLVER_WINDOW_SECS, signingCutoffSecs } from '../config/contract-limits';
@@ -359,11 +360,18 @@ export class Sep24Service {
       );
     }
     if (screen === 'waiting_on_identity') {
-      const vendor = kyc?.verificationUrl?.startsWith('https://') ? kyc.verificationUrl : null;
+      const vendor = providerPageOrNull(kyc?.verificationUrl);
       if (vendor && popupMayOfferVendor(kyc)) {
         return page(
           'Verify your identity with Didit',
           `${credits}${this.cfg.diditEnvironment === 'live' ? '' : '<p>This is a test. Do not upload your own identity document. Use only a sample document that Didit offers you.</p>'}<a class="btn" href="${escapeHtml(vendor)}" target="_blank" rel="noopener">Open Didit verification</a><p class="hint">On a computer, Didit shows a QR code — scan it with your phone and finish there. Keep this window open; it refreshes itself. Already finished on your phone? This page updates on its own.</p>`,
+          10,
+        );
+      }
+      if (kyc?.status === 'PROCESSING' && popupMayOfferVendor(kyc)) {
+        return page(
+          'Your identity check cannot continue right now',
+          `<p>The problem is with us or our verification partner, not with the details you sent. Your identity was not refused.</p><p>There is nothing you need to do now. This page refreshes itself. When there is a next step, you see it here, for example a button to go on with the check, or the form to send your details again.</p><p>You can close this page and come back later from your wallet. If you need help, write to support@lolipay.app.</p>`,
           10,
         );
       }

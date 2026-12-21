@@ -1,6 +1,6 @@
 import { HEARTBEAT_STALE_MS, providerIdentity } from '../matching/matching.service';
 import { MonitoringService, MONITORING_ALERT_SCOPE } from './monitoring.service';
-import { DiditRefusalsService } from './didit-refusals.service';
+import { DiditRefusalsService, OUT_OF_SESSION_CAP } from './didit-refusals.service';
 import { byUrgencyFirst } from './alerts.service';
 import { ALERT_SAMPLE_LIMIT, ALERT_TEXT_BUDGET } from './monitoring.conditions';
 import { readFileSync } from 'fs';
@@ -335,6 +335,49 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(alert).toBeDefined();
     expect(alert.urgency).toBe(urgency);
     expect(alert.fingerprint).toBe(fingerprint);
+  });
+
+  it('raises the alert for a single foreign link, in the singular, and drops it a day later', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
+    try {
+      jest.setSystemTime(Date.parse('2026-12-19T00:00:00Z'));
+      const { svc, raised, refusals } = quiet();
+      refusals.foreignProviderLink();
+      await svc.checkAndAlert();
+      const first = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_foreign_link');
+      expect(first).toBeDefined();
+      expect(first.text).toContain('1 verification opened in the last 24 hours');
+      raised.length = 0;
+      jest.setSystemTime(Date.parse('2026-12-20T00:00:01Z'));
+      await svc.checkAndAlert();
+      expect(raised.flatMap((r) => r.list).some((a: any) => a.key === 'didit_foreign_link')).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('says in its own words, with the right count and no customer, that sessions came back with a link on another host', async () => {
+    const { svc, raised, refusals } = quiet();
+    for (let i = 0; i < 3; i++) refusals.foreignProviderLink();
+    await svc.checkAndAlert();
+    const alert = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_foreign_link');
+    expect(alert).toBeDefined();
+    expect(alert.text).toContain('3 verifications opened in the last 24 hours returned a link that is not on verify.didit.me');
+    expect(alert.text).not.toContain('did not produce a session');
+    expect(alert.text).not.toMatch(/G[A-Z2-7]{55}/);
+    expect(raised.flatMap((r) => r.list).some((a: any) => a.key === 'didit_provider_unreachable')).toBe(false);
+  });
+
+  it('raises the dropped-deliveries alert saying the cap or more when more came in than the list holds', async () => {
+    const { svc, raised, refusals } = quiet();
+    const total = OUT_OF_SESSION_CAP * 3;
+    for (let i = 0; i < total; i++) refusals.droppedOutOfSession('forged', true, `s${i}`);
+    await svc.checkAndAlert();
+    const alert = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(alert).toBeDefined();
+    expect(alert.text).toContain(`${OUT_OF_SESSION_CAP} or more deliveries in the last 24 hours were dropped, including ${OUT_OF_SESSION_CAP} or more refusals (most recent sessions first: s${total - 1}`);
+    expect(alert.fingerprint).toBe(`1000+/s${total - 1}`);
+    expect(alert.text.startsWith(`${OUT_OF_SESSION_CAP} or more deliveries`)).toBe(true);
   });
 
   it('reports deliveries dropped for naming a session the row is not following on their own routine key, never as the urgent refusal that says no trade can be opened', async () => {

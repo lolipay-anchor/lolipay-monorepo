@@ -597,6 +597,7 @@ describe('the driver reads which screen the popup is on from its title', () => {
     ['Verify your identity', 'identity'],
     ['Verify your identity with Didit', 'waiting'],
     ['Checking your identity', 'waiting'],
+    ['Your identity check cannot continue right now', 'waiting'],
     ['Verification refused', 'refused'],
     ['How much would you like to deposit?', 'amount'],
     ['Something else entirely', 'other'],
