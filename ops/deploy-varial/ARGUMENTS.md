@@ -85,10 +85,14 @@ After key A, no key is added before it has signed `prove-key`, a transaction on 
 - The code matches the hashes of the tagged build.
 - The live escrow matches before staking is prepared.
 
-The network is fixed to testnet in three scripts here, so change them together: `horizon`, `net` and the fixed values at the top of `prepare.sh`, `net` and the Horizon address in `verify.sh`, and `HORIZON` and `NETWORK` in `who-signed.py`. The links and the passphrase in README name testnet too. `horizon` and `rpc` in `ops/admin-check/check.sh` must match them.
+~~The network is fixed to testnet in three scripts here, so change them together: `horizon`, `net` and the fixed values at the top of `prepare.sh`, `net` and the Horizon address in `verify.sh`, and `HORIZON` and `NETWORK` in `who-signed.py`. The links and the passphrase in README name testnet too. `horizon` and `rpc` in `ops/admin-check/check.sh` must match them.~~
+
+Corrected 2026-12-21: `net` no longer names a network, so a user-defined `testnet` in the stellar config cannot redirect it. The network is fixed to testnet in three scripts here, so change them together: `horizon`, `net` (the testnet RPC URL and passphrase) and the fixed values at the top of `prepare.sh`, `net` (the same two values) and the Horizon address in `verify.sh`, and `HORIZON` and `NETWORK` in `who-signed.py`. The links, the passphrase and the RPC URL in README's manual read commands name testnet too. `horizon` and `rpc` in `ops/admin-check/check.sh` must match them.
 
 `verify.sh` reads the signers and thresholds of the admin and the resolver twice, from Horizon and through RPC. If the two differ, the row fails and shows both.
 
-`REHEARSAL=1` turns off the fixed values and lets the config name other build hashes. Both scripts then print a warning. Never use it for the real deployment.
+~~`REHEARSAL=1` turns off the fixed values and lets the config name other build hashes. Both scripts then print a warning. Never use it for the real deployment.~~
+
+Corrected 2026-12-21: a rehearsal is chosen only with `--rehearsal` as the first argument of `prepare.sh` or `verify.sh`. It turns off the fixed values and the release-tag check, lets the config name other build hashes, and makes both scripts print `mode: REHEARSAL` and a warning. A `REHEARSAL` variable in the environment, even an empty one, makes both scripts refuse. Never use rehearsal for the real deployment.
 
 It does **not** check that admin, resolver and attestor are absent from the `Lp` table and from user wallets. That needs a database query. It also cannot tell whether two accounts share a recovery phrase.

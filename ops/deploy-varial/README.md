@@ -58,6 +58,14 @@ cargo install --locked stellar-cli --version 27.0.0
 
 Baris terakhir harus berbunyi `tag … : both hashes match the tag message`. Kalau muncul `REFUSED`, berhenti dan kirim seluruh keluarannya. Jangan lanjut dengan hash yang berbeda.
 
+`build.sh` juga menolak kalau folder ini tidak persis sama dengan tag rilis:
+
+| Tulisan sesudah `REFUSED:` | Yang dilakukan |
+|---|---|
+| `ignored files under contracts, which cargo can still read, first: !! contracts/escrow/test_snapshots/…` atau `…/staking/test_snapshots/…` | Ini sisa `cargo test`. Hapus keduanya dari folder `lolipay-monorepo` dengan `rm -rf contracts/escrow/test_snapshots contracts/staking/test_snapshots`, lalu jalankan `build.sh` lagi |
+| `ignored files under contracts, which cargo can still read, first: …` dengan jalur lain | Jangan hapus apa pun. Berhenti dan kirim seluruh keluarannya |
+| `git is told to ignore changes to … tracked files (assume-unchanged or skip-worktree), first: …` | Clone ulang ke folder baru dengan perintah di atas, lalu jalankan `build.sh` dari sana |
+
 **Mulai bagian 3, semua perintah dijalankan dari folder `ops/deploy-varial`.** Setiap kali membuka terminal baru, masuk dulu ke folder itu:
 
 ```
@@ -76,6 +84,17 @@ openssl rand -hex 32
 Buka `out/config.env`. Isi `ADMIN`, `ADMIN_BACKUP` (kunci offline A), `ADMIN_BACKUP_2` (kunci offline B), `RESOLVER`, `ATTESTOR`, lalu dua hasil `openssl` ke `ESCROW_SALT` dan `STAKING_SALT`. Tulis persis `NAMA=nilai`, tanpa spasi, tanda kutip, atau baris lain. Kalau nanti muncul `Failed to find config identity for G…`, alamat itu salah ketik.
 
 Token, platform wallet, biaya, dan batas waktu sudah tertanam di `prepare.sh` dan `verify.sh`. Pastikan pemegang platform wallet di ARGUMENTS.md masih punya kuncinya, karena alamat itu tidak bisa diganti setelah deploy.
+
+**Mode.** `prepare.sh` dan `verify.sh` selalu mencetak modenya di awal: `mode: real` (di `prepare.sh` dengan dua spasi, `mode:  real`). Baris terakhir `verify.sh` juga diawali modenya, misalnya `mode real: 19/19 match`. Untuk deploy sungguhan harus `real`. Kalau tertulis `REHEARSAL`, berhenti dan jangan tanda tangani apa pun.
+
+Mode latihan hanya bisa dipilih dengan `--rehearsal` sebagai argumen pertama, misalnya `./verify.sh --rehearsal out/config.env deploy`. Tidak ada cara lain, dan mode ini tidak dipakai untuk deploy sungguhan. Kalau di terminal ada variabel `REHEARSAL`, walaupun kosong, kedua skrip menolak dengan `REHEARSAL is set in the environment. Unset it. A rehearsal is chosen only with --rehearsal as the first argument`. Jalankan `unset REHEARSAL`, lalu ulangi perintahnya.
+
+**Tag rilis.** `verify.sh` membaca lagi tag pada folder ini dan mencocokkan setiap baris `out/WASM.sha256` dengan pesan tag itu. `prepare.sh` melakukan hal yang sama pada `check`, `upload-escrow`, `upload-staking`, `deploy-escrow`, dan `deploy-staking`. Jadi folder ini harus tetap berada di tag rilis, dan `out/WASM.sha256` harus hasil `build.sh` di tag itu. Dua penolakan bisa muncul:
+
+| Tulisan sesudah `REFUSED:` | Yang dilakukan |
+|---|---|
+| `HEAD has no annotated tag, so … is not anchored to a release. Check out the release tag and run build.sh again` | Jalankan `git checkout <tag rilis>` lalu `./build.sh`, lalu ulangi perintahnya |
+| `the message of tag … does not contain: …` | Jalankan `./build.sh` lagi di tag rilis, lalu ulangi perintahnya. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
 
 ## 4. Cara menandatangani satu transaksi [BELUM dengan Varial dan Lab]
 
@@ -212,6 +231,8 @@ Kalau kunci B belum ada, **tunggu, dan tunda cutover**. `prepare.sh` juga menola
 
 **Setelah itu baru cutover**, yang dikerjakan pengelola server. Tepat sebelum server dipindahkan ke kontrak baru, pengelola menjalankan `verify.sh … final` sekali lagi. Kalau ada baris yang berbeda, peran admin mungkin sudah diambil: jangan pindah, deploy ulang. Perintah cutover lainnya ada pada pengelola server, jadi Anda tidak perlu menjalankan apa pun.
 
+Pengelola menjalankan `verify.sh … final` itu dari folder yang berada di tag rilis, dengan `out/WASM.sha256` hasil `build.sh` di tag itu. Dari folder lain `verify.sh` menolak, lihat "Tag rilis" di bagian 3.
+
 ## 8. Kalau ada kunci yang hilang atau dicuri
 
 **Cari baris Anda dan jalankan perintahnya sekarang.** Baca sisanya sesudah itu.
@@ -226,6 +247,8 @@ Kalau kunci B belum ada, **tunggu, dan tunda cutover**. `prepare.sh` juga menola
 | **Ada perubahan yang bukan dari Anda**: daftar kunci, batas, atau pengaturan kontrak, **juga kalau hanya `resolver`** yang berubah | Hentikan platform di konsol admin, lalu kerjakan "Ada perubahan yang bukan dari Anda" | |
 
 `<A>` dan `<B>` adalah alamat di baris `ADMIN_BACKUP` dan `ADMIN_BACKUP_2` di `out/config.env`. `<C>` adalah alamat kunci offline **baru**: dompet baru dengan frasa pemulihan sendiri, yang akunnya sudah berisi saldo. Jalankan dari folder `ops/deploy-varial`, lalu tanda tangani dan kirim seperti di bagian 4. **Tidak yakin hilang atau dicuri? Anggap dicuri.** Tabel ini berlaku setelah bagian 7 selesai. Sebelum itu, lihat "Sebelum bagian 7 selesai" di bawah.
+
+**Setiap `verify.sh` di bagian ini juga harus dijalankan dari folder yang berada di tag rilis**, dengan `out/WASM.sha256` hasil `build.sh` di tag itu, seperti di bagian 3. Ini berlaku juga untuk komputer kedua di bagian 6. Langkah `prepare.sh` di tabel ini tidak membutuhkannya.
 
 **Cara menghentikan platform di konsol admin:** masuk dengan **dompet yang biasa Anda pakai untuk konsol admin**. Alamatnya terdaftar di server (`ADMIN_ADDRESSES`). Itu bukan salah satu dompet baru dari bagian 1: akun `admin`, A, B, dan `resolver` tidak bisa dipakai untuk ini. Pastikan sekarang bahwa Anda masih bisa masuk, jangan menunggu sampai ada pencurian. Lalu buka halaman **Config**, nyalakan tombol **Paused**, lalu klik **Save changes**. Ini menghentikan order baru di server. Ini bukan pause kontrak di bagian paling bawah.
 
