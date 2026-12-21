@@ -12,7 +12,7 @@ if [ -n "$SWAPS" ]; then
 fi
 
 DIFF="$(git diff --cached --no-color -U0)"
-ADDED="$(printf '%s\n' "$DIFF" | { grep -E '^\+' || [ "$?" -eq 1 ]; } | { grep -vE '^\+\+\+' || [ "$?" -eq 1 ]; })"
+ADDED="$(printf '%s\n' "$DIFF" | { grep -E '^\+' || [ "$?" -eq 1 ]; })"
 
 [ -z "$ADDED" ] && exit 0
 
