@@ -24,7 +24,7 @@ import { OrderStatusService, REFRESH_FROM_CHAIN_STATUSES } from '../order/order-
 import { accountOf } from '../sep10/account-signers.service';
 import { AppConfigService } from '../config/app-config.service';
 import { baseUnitsToUsdc, fiatDigits, fiatInputAccepted, FIAT_INPUT_REFUSAL, quoteFiat, splitFees } from '../money/money';
-import { serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
+import { DEPOSIT_CLOSED_REFUSED_MESSAGE, DEPOSIT_REFUNDED_REFUSED_MESSAGE, serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
 import {
   SEP24_INTERACTIVE_LINK_TTL_SECS,
   mintInteractiveToken,
@@ -46,13 +46,18 @@ import {
 
 const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
 
-const DEPOSIT_CLOSED_PARAGRAPH = '<p>This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
+const DEPOSIT_ORDER_RECEIPT_REFUSED_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 
-const DEPOSIT_ENDED_PARAGRAPHS: Record<string, string> = {
-  REFUNDED: '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. Do not send rupiah for it. If you did send the rupiah, keep your transfer receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order shows whether a dispute can still be opened and until when.</p>',
-  EXPIRED: DEPOSIT_CLOSED_PARAGRAPH,
-  CANCELLED: DEPOSIT_CLOSED_PARAGRAPH,
-};
+const DEPOSIT_CLOSED_PARAGRAPH = `<p>${DEPOSIT_CLOSED_REFUSED_MESSAGE}</p>`;
+
+const CLOSE_WINDOW_PARAGRAPH = '<p>You may close this window.</p>';
+
+const DEPOSIT_RELEASED_REFUSED_PARAGRAPH = '<p>This deposit completed: the escrow released the USDC to this wallet. This refusal did not move it.</p>';
+
+export const PAYMENT_HIDDEN_REFUSED_PARAGRAPHS = [
+  'Do not send rupiah for this deposit. This anchor has refused the identity behind it, so this page does not show an account to pay.',
+  'If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.',
+] as const;
 
 export const PAYMENT_HIDDEN_PARAGRAPHS = [
   'Do not send rupiah for this deposit now. This page has no account to show you at the moment. Open it again later to see if that has changed.',
@@ -90,6 +95,14 @@ const RAIL_WORDS: Record<Rail, string> = {
 };
 
 const SIGNING_SCREENS: InteractiveScreen[] = ['waiting_on_escrow', 'sign_funding', 'waiting_on_fiat', 'sign_release'];
+
+function ownOrder<T extends { personId: string }>(row: { personId: string; order: T | null }): T | null {
+  return row.order && row.order.personId === row.personId ? row.order : null;
+}
+
+function receiptClause(ref: string | null | undefined): string {
+  return ref ? `, the reference <strong>${escapeHtml(ref)}</strong> and` : ' and';
+}
 
 function shortAccount(a: string): string {
   return `${a.slice(0, 5)}…${a.slice(-5)}`;
@@ -156,29 +169,32 @@ export class Sep24Service {
     };
   }
 
-  private async screenedPeople(personIds: string[]): Promise<Set<string>> {
-    if (personIds.length === 0) return new Set();
+  private async screenedPeople(personIds: string[]): Promise<{ screened: Set<string>; refused: Set<string> }> {
+    if (personIds.length === 0) return { screened: new Set(), refused: new Set() };
     const rows = await this.prisma.kycVerification.findMany({
       where: { personId: { in: personIds }, OR: [acceptedForFunds(this.cfg.kycRequireAml), { status: 'REJECTED' }] },
       select: { personId: true, status: true },
     });
     const refused = new Set(rows.filter((r) => r.status === 'REJECTED').map((r) => r.personId));
-    return new Set(rows.filter((r) => r.status !== 'REJECTED' && !refused.has(r.personId)).map((r) => r.personId));
+    return { screened: new Set(rows.filter((r) => r.status !== 'REJECTED' && !refused.has(r.personId)).map((r) => r.personId)), refused };
+  }
+
+  private dressRow(row: Sep24RowWithOrder, people: { screened: Set<string>; refused: Set<string> }): Sep24TransactionJson {
+    const record: Sep24Record = {
+      id: row.id,
+      stellarAccount: row.stellarAccount,
+      startedAt: row.startedAt,
+      kycVerified: people.screened.has(row.personId),
+      kycRefused: people.refused.has(row.personId),
+      flow: row.flow,
+      order: ownOrder(row),
+    };
+    return serializeSep24(record, this.assets());
   }
 
   private async dress(rows: Sep24RowWithOrder[]): Promise<Sep24TransactionJson[]> {
-    const screened = await this.screenedPeople([...new Set(rows.map((r) => r.personId))]);
-    return rows.map((row) => {
-      const record: Sep24Record = {
-        id: row.id,
-        stellarAccount: row.stellarAccount,
-        startedAt: row.startedAt,
-        kycVerified: screened.has(row.personId),
-        flow: row.flow,
-        order: row.order && row.order.personId === row.personId ? row.order : null,
-      };
-      return serializeSep24(record, this.assets());
-    });
+    const people = await this.screenedPeople([...new Set(rows.map((r) => r.personId))]);
+    return rows.map((row) => this.dressRow(row, people));
   }
 
   async list(
@@ -358,8 +374,15 @@ export class Sep24Service {
       ? `<p>This withdrawal spends USDC from <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
+    const own: any = ownOrder(row as any);
+
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml(IDENTITY_REFUSED_SENTENCE)}</p>${withdrawing && (row.order as any)?.personId === row.personId && !(row.order as any)?.settledAt && ['FUNDED', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}${!withdrawing && (row.order as any)?.personId === row.personId && (row.order as any)?.status !== 'RELEASED' ? (DEPOSIT_ENDED_PARAGRAPHS[(row.order as any)?.status] ?? DEPOSIT_ORDER_RECEIPT_PARAGRAPH) : ''}`);
+      const escrowShown = withdrawing && own && !own.settledAt && ['FUNDED', 'DISPUTED'].includes(own.status);
+      const escrow = escrowShown
+        ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>`
+        : '';
+      const deposit = !withdrawing && own ? this.refusedDepositParagraphs(id, own) : '';
+      return page('Verification refused', `<p>${escapeHtml(IDENTITY_REFUSED_SENTENCE)}</p>${escrow}${deposit}${escrowShown ? '' : CLOSE_WINDOW_PARAGRAPH}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
@@ -501,7 +524,7 @@ export class Sep24Service {
       );
     }
     if (screen === 'refunded_claimed' || screen === 'refunded_unclaimed') {
-      const o = row.order as any;
+      const o = own;
       const claimed = screen === 'refunded_claimed';
       const ref = o.ref ? escapeHtml(o.ref) : null;
       const txId = escapeHtml(id);
@@ -523,6 +546,7 @@ export class Sep24Service {
           claimed
             ? '<p>Do not send any more money for this deposit. Start a new one from your wallet when you are ready.</p>'
             : '<p>Start a new deposit from your wallet when you are ready.</p>',
+          CLOSE_WINDOW_PARAGRAPH,
         ].join(''),
       );
     }
@@ -537,7 +561,7 @@ export class Sep24Service {
           'The time to pay has passed',
           [
             tx.message ? `<p>${escapeHtml(tx.message)}</p>` : '',
-            claimable ? this.claimControl(id, false) : '<p>You may close this window.</p>',
+            claimable ? this.claimControl(id, false) : CLOSE_WINDOW_PARAGRAPH,
           ].join(''),
           30,
         );
@@ -557,12 +581,14 @@ export class Sep24Service {
         30,
       );
     }
-    const status = sep24Status(row.order as any, row.flow);
+    const status = sep24Status(own, row.flow);
     const [closing] = status === 'expired' ? await this.dress([row]) : [];
+    const refresh = settledRefreshSecs(status);
+    const dispute = !withdrawing && own?.status === 'DISPUTED' ? this.disputedDepositParagraphs(id, own) : '';
     return page(
       withdrawing ? 'Withdrawal status' : 'Deposit status',
-      `<p>Status: <strong>${escapeHtml(status)}</strong></p>${closing?.message ? `<p>${escapeHtml(closing.message)}</p>` : ''}`,
-      settledRefreshSecs(status),
+      `<p>Status: <strong>${escapeHtml(status)}</strong></p>${closing?.message ? `<p>${escapeHtml(closing.message)}</p>` : ''}${dispute}${refresh === undefined ? CLOSE_WINDOW_PARAGRAPH : ''}`,
+      refresh,
     );
   }
 
@@ -580,16 +606,17 @@ export class Sep24Service {
       | null,
     state?: { screenedElsewhere?: unknown; refusedAnywhere?: unknown },
   ) {
+    const own: any = ownOrder(row);
     if (state?.refusedAnywhere) {
-      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: (row.order?.status as any) ?? null, flow: row.flow });
+      return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: own?.status ?? null, flow: row.flow });
     }
     const screened = Boolean(state?.screenedElsewhere);
     return interactiveScreen({
       kycStatus: screened ? 'ACCEPTED' : needsNewSession(kyc, this.cfg.kycRequireAml) ? 'NEEDS_INFO' : (kyc?.status ?? null),
       screened,
-      orderStatus: (row.order?.status as any) ?? null,
+      orderStatus: own?.status ?? null,
       flow: row.flow,
-      userClaimedPaidAt: (row.order as any)?.userClaimedPaidAt ?? null,
+      userClaimedPaidAt: own?.userClaimedPaidAt ?? null,
     });
   }
 
@@ -782,6 +809,25 @@ export class Sep24Service {
     ].join('');
   }
 
+  private refusedDepositParagraphs(id: string, o: any): string {
+    if (o.status === 'RELEASED') return DEPOSIT_RELEASED_REFUSED_PARAGRAPH + this.settlementLine('completed', o.settlementTxHash);
+    if (o.status === 'REFUNDED') return `<p>${DEPOSIT_REFUNDED_REFUSED_MESSAGE}</p>`;
+    if (o.status === 'EXPIRED' || o.status === 'CANCELLED') return DEPOSIT_CLOSED_PARAGRAPH;
+    if (o.status === 'DISPUTED') {
+      return `<p>Separately from your identity, this deposit is in a dispute. Do not send rupiah for it. If you already sent some, keep your receipt${receiptClause(o.ref)} this transaction id: <strong>${escapeHtml(id)}</strong>, and write to support@lolipay.app.</p>`;
+    }
+    return DEPOSIT_ORDER_RECEIPT_REFUSED_PARAGRAPH;
+  }
+
+  private disputedDepositParagraphs(id: string, o: any): string {
+    return [
+      '<p>A dispute is open on this deposit. It is reviewed and then decided, and we cannot tell you how long that takes.</p>',
+      o.settledAt ? '' : '<p>The USDC stays in escrow until the dispute is decided.</p>',
+      `<p>Do not send rupiah for this deposit. If you already sent some, keep your transfer receipt${receiptClause(o.ref)} this transaction id: <strong>${escapeHtml(id)}</strong>.</p>`,
+      '<p>To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence.</p>',
+    ].join('');
+  }
+
   private settlementLine(status: string, hash: string | null | undefined): string {
     if (!hash) return '';
     const label = status === 'refunded' ? 'Refunded on Stellar' : 'Settled on Stellar';
@@ -843,12 +889,19 @@ export class Sep24Service {
     if (!row || (withdrawalOnly && row.flow !== 'WITHDRAW')) {
       throw new NotFoundException('this anchor holds no such transaction');
     }
-    const [tx] = await this.dress([row]);
+    const people = await this.screenedPeople([row.personId]);
+    const tx = this.dressRow(row, people);
+    const refused = people.refused.has(row.personId);
     const settled = tx.status === 'completed' || tx.status === 'refunded' ? (row.order?.settlementTxHash ?? null) : null;
     const noun = tx.kind === 'withdrawal' ? 'withdrawal' : 'deposit';
-    const order = row.order && row.order.personId === row.personId ? row.order : null;
+    const order = ownOrder(row);
     const offered = this.paymentLine({ flow: row.flow, order });
-    const payment = offered && !tx.kyc_verified ? `<p>${PAYMENT_HIDDEN_PARAGRAPHS[0]}</p><p>${PAYMENT_HIDDEN_PARAGRAPHS[1]}</p>` : offered;
+    const hidden = refused ? PAYMENT_HIDDEN_REFUSED_PARAGRAPHS : PAYMENT_HIDDEN_PARAGRAPHS;
+    const payment = offered && !people.screened.has(row.personId) ? `<p>${hidden[0]}</p><p>${hidden[1]}</p>` : offered;
+    const footer =
+      refused && row.flow === 'TOP_UP'
+        ? `<p>If something is wrong with this ${noun}, write to support@lolipay.app.</p>`
+        : `<p>If something is wrong with this ${noun}, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>`;
     return page(
       `lolipay ${noun}`,
       [
@@ -856,7 +909,7 @@ export class Sep24Service {
         `<p>Started: ${escapeHtml(tx.started_at)}</p>`,
         payment || (tx.message ? `<p>${escapeHtml(tx.message)}</p>` : ''),
         this.settlementLine(tx.status, settled),
-        `<p>If something is wrong with this ${noun}, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>`,
+        footer,
       ].join(''),
     );
   }

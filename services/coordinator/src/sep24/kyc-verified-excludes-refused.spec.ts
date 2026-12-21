@@ -41,19 +41,19 @@ const everyone = ['p-clean', 'p-refused', 'p-stub', 'p-delivered', 'p-unknown'];
 describe('kyc_verified on a SEP-24 transaction record', () => {
   it('is true only for a person whose acceptance the gate honours and who carries no refusal under any subject', async () => {
     const { svc } = service(true);
-    const verified = await (svc as any).screenedPeople(everyone);
+    const { screened: verified } = await (svc as any).screenedPeople(everyone);
     expect([...verified].sort()).toEqual(['p-clean']);
   });
 
   it('honours a delivered, unscreened acceptance when AML is optional, and still refuses a stub acceptance and a refused person', async () => {
     const { svc } = service(false);
-    const verified = await (svc as any).screenedPeople(everyone);
+    const { screened: verified } = await (svc as any).screenedPeople(everyone);
     expect([...verified].sort()).toEqual(['p-clean', 'p-delivered']);
   });
 
   it('asks the database nothing for an empty list', async () => {
     const { svc, prisma } = service(true);
-    expect(await (svc as any).screenedPeople([])).toEqual(new Set());
+    expect(await (svc as any).screenedPeople([])).toEqual({ screened: new Set(), refused: new Set() });
     expect(prisma.kycVerification.findMany).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,7 @@ import { Sep24Service } from './sep24.service';
 import { mintInteractiveToken } from './interactive-token';
 
 const RECEIPT =
-  '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
+  '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 
 function render(flow: string, order: any) {
   const prisma = {
@@ -48,7 +48,7 @@ describe('a refused depositor whose deposit is already funded is told what to do
     expect(html).toContain(RECEIPT);
   });
 
-  it.each(['DISPUTED', 'MATCHED', 'FUNDED'])('shows it for a deposit at %s', async (status) => {
+  it.each(['MATCHED', 'FUNDED'])('shows it for a deposit at %s', async (status) => {
     const html = await render('TOP_UP', order({ status }));
     expect(html).toContain(RECEIPT);
   });
@@ -69,12 +69,12 @@ describe('a refused depositor whose deposit is already funded is told what to do
 });
 
 const REFUNDED_PARAGRAPH =
-  '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. Do not send rupiah for it. If you did send the rupiah, keep your transfer receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order shows whether a dispute can still be opened and until when.</p>';
+  '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 const CLOSED_PARAGRAPH =
   '<p>This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 
 describe('a refused depositor whose deposit has ended is told what that means for the money', () => {
-  it('tells a refunded deposit the escrow returned the USDC and where a dispute is opened', async () => {
+  it('tells a refunded deposit the escrow returned the USDC and to write to support', async () => {
     const html = await render('TOP_UP', order({ status: 'REFUNDED' }));
     expect(html).toContain(REFUNDED_PARAGRAPH);
     expect(html).not.toContain(RECEIPT);
