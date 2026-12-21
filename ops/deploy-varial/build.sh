@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/../.." && pwd)
+here=$(cd "$(dirname "$0")" && pwd -P)
+root=$(cd "$here/../.." && pwd -P)
 cd "$root"
 die() { echo "REFUSED: $*" >&2; exit 1; }
-for name in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC_WRAPPER $(compgen -v CARGO_PROFILE_ || true); do
-  [[ -z "${!name+set}" ]] || die "$name is set, so the build would not come from the committed sources alone"
+dir=$root
+while :; do
+  for file in "$dir/.cargo/config" "$dir/.cargo/config.toml"; do
+    [[ ! -e "$file" ]] || die "a Cargo config file exists at $file, and cargo would read it"
+  done
+  [[ "$dir" != / ]] || break
+  dir=$(dirname "$dir")
 done
-[[ "$(rustc --version)" == "rustc 1.96.0 (ac68faa20 2026-05-25)" ]] || die "wrong rustc: $(rustc --version)"
-[[ "$(stellar --version | sed -n 1p)" == "stellar 27.0.0 (5a7c5fe76530bf4248477ac812fc757146b98cc4)" ]] || die "wrong stellar-cli: $(stellar --version | sed -n 1p)"
+for file in "$HOME/.cargo/config" "$HOME/.cargo/config.toml"; do
+  [[ ! -e "$file" ]] || die "a Cargo config file exists at $file, and cargo would read it"
+done
+clean=(env -i HOME="$HOME" PATH="$PATH" CARGO_BUILD_JOBS=4)
+[[ "$("${clean[@]}" rustc --version)" == "rustc 1.96.0 (ac68faa20 2026-05-25)" ]] || die "wrong rustc: $("${clean[@]}" rustc --version)"
+[[ "$("${clean[@]}" stellar --version | sed -n 1p)" == "stellar 27.0.0 (5a7c5fe76530bf4248477ac812fc757146b98cc4)" ]] || die "wrong stellar-cli: $("${clean[@]}" stellar --version | sed -n 1p)"
 sources=(contracts Cargo.toml Cargo.lock rust-toolchain.toml)
 [[ -z "$(git status --porcelain -- "${sources[@]}")" ]] || die "contract sources differ from the commit"
 git ls-files --error-unmatch rust-toolchain.toml >/dev/null 2>&1 || die "rust-toolchain.toml is not in the commit"
@@ -16,7 +25,8 @@ mkdir -p "$here/out"
 rm -f "$here/out/WASM.sha256" "$here/out/"*.wasm
 target=$(mktemp -d)
 trap 'rm -rf "$target"' EXIT
-CARGO_TARGET_DIR="$target" stellar contract build --locked --optimize=true --out-dir "$here/out"
+"${clean[@]}" CARGO_TARGET_DIR="$target" stellar contract build --locked --optimize=true --out-dir "$here/out" 2>&1 | tee "$target/build.log"
+! grep -qF "Optimization skipped" "$target/build.log" || { rm -f "$here/out/"*.wasm; die "the CLI skipped wasm optimization, so these files are not the deploy build"; }
 cd "$here/out"
 hashes=$(shasum -a 256 lolipay_escrow.wasm lolipay_staking.wasm)
 echo "$hashes"
