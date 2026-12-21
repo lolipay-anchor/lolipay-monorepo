@@ -4,6 +4,7 @@ import { BadRequestException } from '@nestjs/common';
 import { holderOf } from './dispute.util';
 import { OrderController } from './order.controller';
 import { PostDisputeStatementDto } from './dto/post-dispute-statement.dto';
+import { PostDisputeDto } from './dto/post-dispute.dto';
 
 const problems = async (note: unknown) =>
   (await validate(plainToInstance(PostDisputeStatementDto, { note }))).flatMap((e) => Object.values(e.constraints ?? {}));
@@ -49,5 +50,22 @@ describe('GET dispute-evidence?statement=', () => {
       BadRequestException,
     );
     expect(proofs.getDisputeEvidenceFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('invisible characters are refused in both the statement and the filing note', () => {
+  const hidden = ['\u202E', '\u2066', '\u2069', '\u200B', '\u200F', '\u2060', '\uFEFF', '\u0085', '\u009F'];
+
+  it.each(hidden)('refuses %j in a statement with one message', async (ch) => {
+    expect(await problems(`pay 100${ch}000`)).toHaveLength(1);
+  });
+
+  it.each(hidden)('refuses %j in a filing note', async (ch) => {
+    const errors = await validate(plainToInstance(PostDisputeDto, { reason: 'OTHER', note: `pay 100${ch}000` }));
+    expect(errors.flatMap((e) => Object.keys(e.constraints ?? {}))).toContain('matches');
+  });
+
+  it('still accepts a line break, a tab and a normal accented text', async () => {
+    expect(await problems('line one\r\n\tline two, caf\u00e9')).toEqual([]);
   });
 });
