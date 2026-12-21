@@ -11,6 +11,14 @@ import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 const real = (env: Record<string, string>) => new AppConfigService(new ConfigService(env));
 
 describe('a missing DIDIT_ENVIRONMENT does not read as live', () => {
+  const sharedSetting = process.env.DIDIT_ENVIRONMENT;
+  beforeEach(() => {
+    delete process.env.DIDIT_ENVIRONMENT;
+  });
+  afterEach(() => {
+    if (sharedSetting === undefined) delete process.env.DIDIT_ENVIRONMENT;
+    else process.env.DIDIT_ENVIRONMENT = sharedSetting;
+  });
   it('is empty when unset, through the real getter', () => {
     expect(real({}).diditEnvironment).toBe('');
   });
