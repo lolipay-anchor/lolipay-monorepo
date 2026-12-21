@@ -54,7 +54,7 @@ describe('GET dispute-evidence?statement=', () => {
 });
 
 describe('invisible characters are refused in both the statement and the filing note', () => {
-  const hidden = ['\u202E', '\u2066', '\u2069', '\u200B', '\u200F', '\u2060', '\uFEFF', '\u0085', '\u009F'];
+  const hidden = ['\u202E', '\u2066', '\u2069', '\u200B', '\u200E', '\u200F', '\u2060', '\uFEFF', '\u0085', '\u009F', '\u061C', '\u180E', '\u00AD', '\u206A', '\u206F', '\uFFF9', '\uFFFB', '\u2028', '\u2029', '\uDB40'];
 
   it.each(hidden)('refuses %j in a statement with one message', async (ch) => {
     expect(await problems(`pay 100${ch}000`)).toHaveLength(1);
@@ -67,5 +67,11 @@ describe('invisible characters are refused in both the statement and the filing 
 
   it('still accepts a line break, a tab and a normal accented text', async () => {
     expect(await problems('line one\r\n\tline two, caf\u00e9')).toEqual([]);
+  });
+
+  it.each(['\u200C', '\u200D'])('accepts the joiner %j, so joined emoji and Persian or Indic text pass', async (ch) => {
+    expect(await problems(`a${ch}b`)).toEqual([]);
+    const errors = await validate(plainToInstance(PostDisputeDto, { reason: 'OTHER', note: `a${ch}b` }));
+    expect(errors).toEqual([]);
   });
 });

@@ -1,7 +1,7 @@
 import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, Matches } from 'class-validator';
 import { ALL_DISPUTE_REASONS } from '../dispute.util';
 
-export const DISPUTE_NOTE_ALLOWED_RE = /^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]*$/;
+export const DISPUTE_NOTE_ALLOWED_RE = /^[^\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u00AD\u061C\u180E\u200B\u200E\u200F\u2028\u2029\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB\uDB40]*$/;
 export const DISPUTE_NOTE_MAX_LEN = 500;
 
 export const EVIDENCE_URL_RE = /^evidence\/[A-Za-z0-9-]+\.(jpg|png|webp|pdf)$/;
