@@ -60,7 +60,9 @@ const ENDING_DECIDED = 'A dispute was opened on it before, by you or by someone 
 const ENDING_OTHER = 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
 const stoppedPress = (ending: string) => `${LABEL} has changed, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. ${ending}`
 const stoppedSigned = (ending: string) => `${LABEL} changed while your wallet was open. You signed, but the dispute was not sent to the network, so this press did not open one. ${ending}`
-const COULD_NOT_CHECK = `We could not check ${LABEL}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. Try again.`
+const CHECK_BEFORE_AGAIN = 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
+const COULD_NOT_CHECK_SIGNED = `We could not check ${LABEL} after you signed, so your press was stopped. Your signature was not sent to the network or kept by this app, and this press did not open a dispute. ${CHECK_BEFORE_AGAIN}`
+const COULD_NOT_CHECK = `We could not check ${LABEL}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. ${CHECK_BEFORE_AGAIN}`
 const ONE_DISPUTE = 'You can open only one dispute on an order after it is settled. You already opened yours on this order, and it has been decided, so you cannot open another. Nothing was sent to the network.'
 const FIXED_LINE = 'A dispute was opened on this order before, by you or by someone else, and it has been decided. After an order is settled, you can open one dispute on it only if the USDC did not go to your wallet. If you have already opened yours, you cannot open another.'
 const unconfirmed = (tail: string) =>
@@ -351,7 +353,7 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   })
 
-  it('the order read after the signature hangs: it is sent when the limit passes', async () => {
+  it('the order read after the signature hangs: it is stopped and nothing is sent', async () => {
     const send = network(success)
     const finish = slowWallet()
     readLimit.ms = 30
@@ -361,11 +363,13 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
     vi.mocked(apiClient.getOrder).mockImplementation(() => new Promise(() => {}))
     await finish()
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(note()).toHaveTextContent(COULD_NOT_CHECK_SIGNED))
+    expect(note()).toHaveAttribute('role', 'alert')
+    expect(send).not.toHaveBeenCalled()
     readLimit.ms = 5000
   })
 
-  it('the order cannot be read after the signature: it is sent', async () => {
+  it('the order cannot be read after the signature: it is stopped and nothing is sent', async () => {
     const send = network(success)
     const finish = slowWallet()
     vi.mocked(apiClient.getOrder).mockResolvedValueOnce(makeOrder())
@@ -374,7 +378,9 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
     vi.mocked(apiClient.getOrder).mockRejectedValue(new Error('offline'))
     await finish()
-    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(note()).toHaveTextContent(COULD_NOT_CHECK_SIGNED))
+    expect(note()).toHaveAttribute('role', 'alert')
+    expect(send).not.toHaveBeenCalled()
   })
 })
 
@@ -560,15 +566,50 @@ describe('notes stay with their own order, at page level', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('when the read after the wallet fails and the list shows no change, it sends as before', async () => {
+  it('when the read after the wallet fails and the list is frozen at the old state, it stops and sends nothing', async () => {
     const send = network(success)
     vi.mocked(apiClient.getOrder).mockResolvedValueOnce(makeOrder())
     readLimit.ms = 30
     mountPage([makeOrder()])
     vi.mocked(apiClient.getOrder).mockImplementationOnce(() => new Promise(() => {}))
     await press()
-    await waitFor(() => expect(send).toHaveBeenCalled())
-    readLimit.ms = 5000
+    await waitFor(() => expect(note()).toHaveTextContent(COULD_NOT_CHECK_SIGNED))
+    expect(note()).toHaveAttribute('role', 'alert')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('a refusal note survives a changed dispute_at when the status did not change', async () => {
+    network(success)
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(apiClient.getRaiseDisputeTx).mockImplementationOnce(() => new Promise((_, rej) => (refuse = rej)) as never)
+    mountPage([makeOrder()])
+    await press()
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ dispute_at: AT2 }) }] as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await waitFor(() => expect(queryClient.getQueryData(['assignments'])).toMatchObject([{ order: { dispute_at: AT2 } }]))
+    await act(async () => {
+      refuse(new Error('A dispute cannot be opened on this order now.'))
+    })
+    await waitFor(() => expect(screen.queryAllByTestId('dispute-note')).toHaveLength(1))
+  })
+
+  it('a refusal note survives a list moved to RELEASED with a new dispute_at', async () => {
+    network(success)
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(apiClient.getRaiseDisputeTx).mockImplementationOnce(() => new Promise((_, rej) => (refuse = rej)) as never)
+    mountPage([makeOrder()])
+    await press()
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', dispute_at: AT2 }) }] as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+    await screen.findByText('RELEASED')
+    await act(async () => {
+      refuse(new Error('A dispute cannot be opened on this order now.'))
+    })
+    await waitFor(() => expect(screen.queryAllByTestId('dispute-note')).toHaveLength(1))
   })
 
   it('a stop on the same order does not replace its not-confirmed note', async () => {
@@ -752,5 +793,103 @@ describe('notes stay with their own order, at page level', () => {
     await press()
     await waitFor(() => expect(note().className).toMatch(/border/))
     expect(note().className).not.toMatch(/(^|\s)bg-lp-paper(\s|$)/)
+  })
+})
+
+describe('refusal notes follow the page list, and notes of two orders stay apart', () => {
+  const A = () => makeOrder({ id: 'order-1' })
+  const B = () => makeOrder({ id: 'order-2' })
+  const pressNth = async (n: number) => {
+    await waitFor(() => expect(screen.getAllByTestId('lp-open-dispute').length).toBeGreaterThan(n))
+    fireEvent.click(screen.getAllByTestId('lp-open-dispute')[n])
+  }
+  const textsOf = () => screen.queryAllByTestId('dispute-note').map((n) => n.textContent)
+  const setList = async (orders: Order[]) => {
+    vi.mocked(apiClient.getAssignments).mockResolvedValue(orders.map((order) => ({ order })) as never)
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    })
+  }
+  const REFUSAL = 'A dispute cannot be opened on this order now.'
+
+  it('an order that left the list while the wallet was open counts as changed: the second read hangs, nothing is sent', async () => {
+    const send = network(success)
+    let release: (v: unknown) => void = () => {}
+    vi.mocked(fakeKit.signTransaction).mockImplementationOnce(() => new Promise((r) => (release = r)) as never)
+    vi.mocked(apiClient.getOrder).mockResolvedValueOnce(A())
+    readLimit.ms = 30
+    mountPage([A()])
+    await press()
+    await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+    vi.mocked(apiClient.getOrder).mockImplementationOnce(() => new Promise(() => {}))
+    await setList([])
+    await waitFor(() => expect(screen.queryByTestId('lp-open-dispute')).toBeNull())
+    await setList([makeOrder({ status: 'RELEASED', dispute_at: AT, post_settle_dispute_until: settledOpen() })])
+    await act(async () => {
+      release({ signedTxXdr: 'SIGNED_XDR' })
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    await waitFor(() => expect(textsOf()).toHaveLength(1))
+    expect(textsOf()[0]).toContain('changed while your wallet was open')
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('an order missing from the list when the second read fails is stopped', async () => {
+    const send = network(success)
+    let release: (v: unknown) => void = () => {}
+    vi.mocked(fakeKit.signTransaction).mockImplementationOnce(() => new Promise((r) => (release = r)) as never)
+    vi.mocked(apiClient.getOrder).mockResolvedValueOnce(A())
+    readLimit.ms = 30
+    mountPage([A(), B()])
+    await pressNth(0)
+    await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
+    vi.mocked(apiClient.getOrder).mockImplementationOnce(() => new Promise(() => {}))
+    await setList([B()])
+    await act(async () => {
+      release({ signedTxXdr: 'SIGNED_XDR' })
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    await waitFor(() => expect(textsOf()).toHaveLength(1))
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('a refusal that arrives after the list has moved is still shown', async () => {
+    network(success)
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(apiClient.getRaiseDisputeTx).mockImplementationOnce(() => new Promise((_, rej) => (refuse = rej)) as never)
+    mountPage([makeOrder()])
+    await press()
+    await setList([makeOrder({ status: 'RELEASED' })])
+    await screen.findByText('RELEASED')
+    await act(async () => {
+      refuse(new Error(REFUSAL))
+    })
+    await waitFor(() => expect(textsOf()).toHaveLength(1))
+    expect(textsOf()[0]).toContain(REFUSAL)
+  })
+
+  it('two not-confirmed notes of two orders both stay', async () => {
+    network(notFound)
+    vi.mocked(apiClient.getOrder).mockImplementation((async (_c: unknown, id: string) => (id === 'order-1' ? A() : B())) as never)
+    mountPage([A(), B()])
+    await pressNth(0)
+    await waitFor(() => expect(textsOf()).toHaveLength(1))
+    await pressNth(1)
+    await waitFor(() => expect(textsOf()).toHaveLength(2))
+    expect(textsOf().filter((t) => t?.includes('has not been confirmed yet'))).toHaveLength(2)
+  })
+
+  it('a new press on one order removes only its own refusal, the other order keeps its refusal', async () => {
+    network(success)
+    vi.mocked(apiClient.getRaiseDisputeTx).mockRejectedValue(new Error(REFUSAL))
+    mountPage([A(), B()])
+    await pressNth(0)
+    await waitFor(() => expect(textsOf()).toHaveLength(1))
+    await pressNth(1)
+    await waitFor(() => expect(textsOf()).toHaveLength(2))
+    vi.mocked(apiClient.getRaiseDisputeTx).mockImplementationOnce(() => new Promise(() => {}))
+    await pressNth(0)
+    await waitFor(() => expect(textsOf()).toHaveLength(1))
+    expect(textsOf()[0]).toContain('Order #RDER-2')
   })
 })
