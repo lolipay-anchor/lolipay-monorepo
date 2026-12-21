@@ -90,10 +90,17 @@ describe('two sides saving at once on a row with no dispute time', () => {
     expect(where).not.toHaveProperty('disputeAt');
   });
 
-  it('losing the write to the other side stamping the same round time is not another round', async () => {
+  it('a second send from the same side after the round time was stamped is already saved, not another round', async () => {
     const h = make({ disputeAt: null }, 0, { disputeAt: new Date(RAISED * 1000), disputeLpStatement: 'theirs' });
     const err: any = await h.proof.saveDisputeStatement('order-1', LP, 'x', undefined).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.message).toBe(STATEMENT_ALREADY_SAVED('order-1'));
+  });
+
+  it('losing the write because the round moved to a different time, with the caller slot already filled in it, is another round', async () => {
+    const h = make({ disputeAt: null }, 0, { disputeAt: new Date((RAISED + 7200) * 1000), disputeLpStatement: 'new round words' });
+    const err: any = await h.proof.saveDisputeStatement('order-1', LP, 'x', undefined).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.message).toBe(STATEMENT_ANOTHER_ROUND);
   });
 });
