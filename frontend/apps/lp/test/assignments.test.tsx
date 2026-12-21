@@ -1834,6 +1834,23 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
     expect(screen.getByRole('alert')).not.toHaveClass('text-lp-danger')
   })
 
+  it('a withdrawal whose Open dispute was not confirmed and then settles to the LP holding the USDC leaves the support line and no dispute button', async () => {
+    vi.mocked(apiClient.getRaiseDisputeTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP })
+    mockNetwork(async () => ({ status: 'NOT_FOUND' }))
+    const order = makeOrder({ flow: 'WITHDRAW', status: 'FIAT_PAID' })
+    const view = render(card(order))
+
+    fireEvent.click(screen.getByTestId('lp-open-dispute'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(DISPUTE_NOT_CONFIRMED))
+
+    view.rerender(card({ ...order, status: 'RELEASED', post_settle_dispute_until: null }))
+    expect(screen.getByTestId('support-line').textContent).toBe(
+      'If something is wrong with this order, write to support@lolipay.app and name case #RDER-1.',
+    )
+    expect(screen.queryByTestId('lp-open-dispute')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('an Open dispute error raised at FIAT_PAID is gone once the card renders RELEASED, so it never sits under the post-settlement dispute link', async () => {
     vi.mocked(apiClient.getRaiseDisputeTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP })
     mockNetwork(async () => ({ status: 'NOT_FOUND' }))
