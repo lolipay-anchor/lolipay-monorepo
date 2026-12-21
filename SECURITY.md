@@ -106,16 +106,18 @@ mark a funded deposit paid, inside that trade's deadline. That moves the trade o
 of the funded state, and the permissionless refund applies only to a funded
 trade. So the key can take a deposit off the automatic refund path and make the
 provider's recovery depend on a dispute and a resolver instead. It moves no money
-and names no destination. Every money move it co-signs also needs the resolver,
-the administrator after the resolver's window, or, through early release, the
-provider. Early release is closed today only because its list is empty, and the
+and names no destination. Whenever this key co-signs a payment out of escrow,
+someone else must sign too: the resolver; the administrator, if the resolver has
+not acted in time; or the provider, through early release. Early release is closed today only because its list is empty, and the
 administrator can reopen it. After the key marks a deposit paid, the money moves
 only when the provider releases it or a dispute is decided. In every case the
-money can reach only the destinations fixed when the trade was created. That is a liveness cost rather than
-a custody one, as long as the provider confirms the money arrived before it
-releases. It is the honest ceiling of this key **on its own**. It is not the ceiling of the
-keystore that holds it. The remedy is a fresh deploy with a new attestor key. It
-is proposed and not done.
+money can reach only the destinations fixed when the trade was created. On its
+own, this key can delay a provider's money and force a dispute, but it cannot
+move that money anywhere, as long as the provider checks that the rupiah arrived
+before releasing. It is the honest ceiling of this key **on its own**. It is not
+the ceiling of the keystore that holds it. The remedy is a fresh deploy with a
+new attestor key, after which the current escrow will be paused, which stops this
+key from marking deposits paid. It is proposed and not done.
 
 **The SEP-10 signing key.** It signs login challenges and nothing else. Every
 challenge is built with sequence number 0, which the network can never accept, so
@@ -410,21 +412,24 @@ that lost its race cannot emit a phantom event.
   SEP-24 interactive pages carry their own short-lived credential instead. They
   also need an active wallet link, and they do not work out a role. The SEP-24
   status page needs no credential at all, as described below. A provider's role
-  is read from its provider record on each request, so suspending or revoking a
-  provider takes effect on its next request: it gets no new orders and is no longer given
-  a user's bank account to pay. Its orders whose USDC lock has not been seen yet
-  are cancelled. If a withdrawal's lock lands after that, the order reopens. Only
-  a top-up lock that lands late is held back, and the order stays as it was,
-  unless a paid mark or a release for that trade then lands on chain. Where USDC
-  is already locked, the provider can still release a top-up that was paid. It can also mark any funded withdrawal as paid, whether or
-  not it paid the user, until that trade's confirmation deadline. The contract
-  does not check the provider's standing, and the service still builds that
-  transaction for a suspended or revoked provider. Once a withdrawal is marked paid, no
-  automatic refund applies. The user's remedy is a dispute, decided by the
-  resolver. The provider can also take back its stake, after the staking
-  contract's waiting time. A newly approved provider gets access without a new
-  token. The administrator and resolver roles come from the service's settings,
-  so changing either needs a settings change and a restart.
+  is read from its provider record on each request, and a newly approved
+  provider gets access without a new token. The administrator and resolver roles
+  come from the service's settings, so changing either needs a settings change
+  and a restart.
+- **Suspending or revoking a provider takes effect on its next request.** It gets
+  no new orders and is no longer given a user's bank account to pay. Its orders
+  whose USDC lock has not been seen yet are cancelled. If a withdrawal's lock
+  lands after that, the order reopens. If a deposit's USDC is locked after that,
+  the order is held back and left as it is, unless the trade is then marked paid
+  or released on chain. Where USDC is already locked, the provider can still
+  release a deposit that was paid. It can also mark any funded withdrawal as
+  paid, whether or not it paid the user, until that trade's confirmation
+  deadline. The contract does not check the provider's standing, and the service
+  still builds that transaction for a suspended or revoked provider. Once a
+  withdrawal is marked paid, no automatic refund applies. The user's remedy is a
+  dispute, decided by the resolver, or by the administrator if the resolver does
+  not act in time. The provider can also take back its stake, after the staking
+  contract's waiting time.
 - **The signature algorithm is pinned** everywhere a token is verified, rather
   than trusting the algorithm a token claims for itself.
 - **The app's login challenge is a self-verifying token** carrying its own HMAC,
@@ -551,8 +556,8 @@ Stated plainly rather than omitted.
   and resolver identities will be removed from the host keystore and from the
   host's local encrypted backups, which keep them for about 60 days. The evidence will be
   on chain: the deploy transactions signed by the administrator, and
-  `get_config` on both contracts. What stays on the host is a new attestor
-  key, which cannot move funds on its own but can mark a top-up paid, which stops the
+  `get_config` on both contracts. What will stay on the host is a new attestor
+  key, which cannot move funds on its own but can mark a deposit paid, which stops the
   escrow's permissionless refund (`refund`) and leaves the provider to recover the
   USDC through a dispute; and the refund fee payer and SEP-10 signing key, which
   no contract names. Moving keys off the host covers the administrator and the
