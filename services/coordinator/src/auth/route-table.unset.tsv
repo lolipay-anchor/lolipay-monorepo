@@ -66,6 +66,7 @@ POST /orders/:id/cancel	declared=user,lp,admin	admitted=admin,lp,user
 POST /orders/:id/confirm-receipt	declared=user,lp,admin	admitted=admin,lp,user
 POST /orders/:id/dispute	declared=user,lp,admin	admitted=admin,lp,user
 POST /orders/:id/dispute-evidence	declared=user,lp,admin	admitted=admin,lp,user
+POST /orders/:id/dispute-statement	declared=user,lp,admin	admitted=admin,lp,user
 POST /orders/:id/proof	declared=user,lp,admin	admitted=admin,lp,user
 POST /quotes	declared=-	admitted=admin,resolver,lp,user
 POST /sep24/interactive/:id/amount	declared=-	admitted=public

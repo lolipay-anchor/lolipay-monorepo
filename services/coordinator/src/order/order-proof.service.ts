@@ -24,6 +24,16 @@ import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidence
 import { serializeOrderBase } from './order.serialize';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { assertResolverMayRead } from '../auth/resolver-scope';
+import { disputeTimeFrom } from './order-status.service';
+import {
+  STATEMENT_ALREADY_SAVED,
+  STATEMENT_ANOTHER_ROUND,
+  STATEMENT_FILE_NOT_STORED,
+  STATEMENT_NO_LONGER,
+  STATEMENT_UNCONFIRMED,
+} from './dispute-statement.sentences';
+
+const ROUND_CLOCK_TOLERANCE_MS = 60_000;
 
 const EVIDENCE_LIMIT_SENTENCE =
   'You have already sent a file 10 times for this dispute, which is the limit, so nothing was sent now. Remove the file and submit your text without it.';
@@ -169,6 +179,7 @@ export class OrderProofService {
     orderId: string,
     callerAddress: string,
     role?: string,
+    statement?: 'user' | 'lp',
   ): Promise<{ key: string; contentType: string; ext: string }> {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
     if (!order) throw new NotFoundException('order not found');
@@ -185,6 +196,13 @@ export class OrderProofService {
       throw new ForbiddenException('not authorized to view this order’s dispute evidence');
     }
 
+    if (statement) {
+      const stored = statement === 'user' ? order.disputeUserStatementFile : order.disputeLpStatementFile;
+      if (!stored) throw new NotFoundException('no file was sent with this statement');
+      const sExt = stored.split('.').pop() ?? '';
+      return { key: stored, contentType: EXT_CONTENT_TYPE[sExt] ?? 'application/octet-stream', ext: sExt };
+    }
+
     if (!order.disputeEvidenceUrl) throw new NotFoundException('no dispute evidence uploaded for this order');
 
     const viewer = isAdmin ? 'admin' : isUser ? 'user' : isPartyLp ? 'lp' : undefined;
@@ -195,6 +213,65 @@ export class OrderProofService {
     const ext = order.disputeEvidenceUrl.split('.').pop() ?? '';
     const contentType = EXT_CONTENT_TYPE[ext] ?? 'application/octet-stream';
     return { key: order.disputeEvidenceUrl, contentType, ext };
+  }
+
+  async saveDisputeStatement(
+    orderId: string,
+    callerAddress: string,
+    note: string,
+    file: UploadedFileLike | undefined,
+  ): Promise<{ saved: true }> {
+    const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { lp: true } });
+    if (!order) throw new NotFoundException('order not found');
+    const isUser = order.userAddress === callerAddress;
+    if (!isUser && order.lp?.stellarAddress !== callerAddress) {
+      throw new ForbiddenException('only a trade party may add a statement to this dispute');
+    }
+    const side: 'user' | 'lp' = isUser ? 'user' : 'lp';
+    const textCol = side === 'user' ? 'disputeUserStatement' : 'disputeLpStatement';
+    const fileCol = side === 'user' ? 'disputeUserStatementFile' : 'disputeLpStatementFile';
+    if (order[textCol] != null) throw new ConflictException(STATEMENT_ALREADY_SAVED(orderId));
+
+    const unconfirmed = () => new ServiceUnavailableException(STATEMENT_UNCONFIRMED(orderId));
+    let onChain;
+    try {
+      onChain = await this.chain.getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId);
+    } catch {
+      throw unconfirmed();
+    }
+    if (!onChain || (onChain.status === 'DISPUTED' && !onChain.resolverDeadline)) throw unconfirmed();
+    if (onChain.status !== 'DISPUTED') throw new ConflictException(STATEMENT_NO_LONGER);
+    const chainAt = disputeTimeFrom(onChain).disputeAt;
+    if (!chainAt) throw unconfirmed();
+    if (order.disputeAt && chainAt.getTime() - order.disputeAt.getTime() > ROUND_CLOCK_TOLERANCE_MS) throw unconfirmed();
+    if (order.status !== 'DISPUTED') throw new ConflictException(STATEMENT_NO_LONGER);
+
+    let key: string | null = null;
+    if (file) {
+      const sniffed = this.sniffOrThrow(file);
+      key = newProofKey('evidence', sniffed.ext);
+      try {
+        await this.storage.putObject(key, file.buffer, sniffed.mime);
+      } catch {
+        throw new ServiceUnavailableException(STATEMENT_FILE_NOT_STORED);
+      }
+    }
+
+    const written = await this.prisma.order.updateMany({
+      where: { id: orderId, status: 'DISPUTED', disputeAt: order.disputeAt ?? null, [textCol]: null },
+      data: { [textCol]: note.trim(), [fileCol]: key },
+    });
+    if (written.count === 0) {
+      if (key) await this.storage.removeObject(key);
+      const now = await this.prisma.order.findUnique({ where: { id: orderId } });
+      if (!now || now.status !== 'DISPUTED') throw new ConflictException(STATEMENT_NO_LONGER);
+      if ((now.disputeAt?.getTime() ?? null) !== (order.disputeAt?.getTime() ?? null)) {
+        throw new ConflictException(STATEMENT_ANOTHER_ROUND);
+      }
+      if (now[textCol] != null) throw new ConflictException(STATEMENT_ALREADY_SAVED(orderId));
+      throw new ConflictException(STATEMENT_ANOTHER_ROUND);
+    }
+    return { saved: true };
   }
 
   async uploadDisputeEvidence(

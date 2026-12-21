@@ -42,10 +42,19 @@ describe('an order carries the hash of the transaction that settled it', () => {
     expect(serializeOrderBase({ ...order }).settlement_tx_hash).toBeNull();
   });
 
-  it('publishes exactly the keys it published before plus the settlement hash, the refund-opens-at instant and the settled status', () => {
+  it('publishes exactly the keys it published before plus the settlement hash, the refund-opens-at instant, the settled status and the four statement fields', () => {
     expect(KEYS_BEFORE).toHaveLength(34);
     expect(Object.keys(serializeOrderBase(order)).sort()).toEqual(
-      [...KEYS_BEFORE, 'settlement_tx_hash', 'refund_opens_at', 'settled_status'].sort(),
+      [
+        ...KEYS_BEFORE,
+        'settlement_tx_hash',
+        'refund_opens_at',
+        'settled_status',
+        'dispute_user_statement',
+        'dispute_user_statement_file',
+        'dispute_lp_statement',
+        'dispute_lp_statement_file',
+      ].sort(),
     );
   });
 });

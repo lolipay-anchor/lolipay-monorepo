@@ -149,13 +149,14 @@ describe('the routes counted by wallet are the routes the controllers really ser
     expect([...WALLET_COUNTED_ROUTES]).toEqual([routeOf(LpController, 'heartbeat')]);
   });
 
-  it('lists exactly the four order routes a party uses, each equal to the route built from its controller metadata', () => {
+  it('lists exactly the five order routes a party uses, each equal to the route built from its controller metadata', () => {
     expect([...PARTY_COUNTED_ROUTES].sort()).toEqual(
       [
         routeOf(OrderController, 'getOne'),
         routeOf(OrderController, 'raiseDisputeTx'),
         routeOf(OrderController, 'postDispute'),
         routeOf(OrderController, 'uploadDisputeEvidence'),
+        routeOf(OrderController, 'postDisputeStatement'),
       ].sort(),
     );
   });

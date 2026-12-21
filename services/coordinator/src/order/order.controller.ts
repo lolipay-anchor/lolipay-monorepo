@@ -24,6 +24,7 @@ import { OrderTxService } from './order-tx.service';
 import { OrderProofService } from './order-proof.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { PostDisputeDto } from './dto/post-dispute.dto';
+import { PostDisputeStatementDto } from './dto/post-dispute-statement.dto';
 import { UploadProofDto } from './dto/upload-proof.dto';
 import { UploadedFileLike } from './upload.util';
 import { ObjectStorageService } from '../storage/object-storage.service';
@@ -193,8 +194,21 @@ export class OrderController {
   @Get(':id/dispute-evidence')
   @Roles('user', 'lp', 'admin', 'resolver')
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- no @types/express in this lockfile (see main.ts)
-  async getDisputeEvidence(@Req() req: any, @Param('id') id: string, @Res({ passthrough: false }) res: any) {
-    const { key, contentType, ext } = await this.proofs.getDisputeEvidenceFile(id, req.user.address, req.user.role);
+  async getDisputeEvidence(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Query('statement') statement: string | undefined,
+    @Res({ passthrough: false }) res: any,
+  ) {
+    if (statement !== undefined && statement !== 'user' && statement !== 'lp') {
+      throw new BadRequestException('statement must be user or lp');
+    }
+    const { key, contentType, ext } = await this.proofs.getDisputeEvidenceFile(
+      id,
+      req.user.address,
+      req.user.role,
+      statement,
+    );
 
     const stream = await this.storage.getObjectStream(key);
     res.setHeader('Content-Type', contentType);
@@ -219,6 +233,20 @@ export class OrderController {
     @UploadedFile() file: UploadedFileLike | undefined,
   ) {
     return this.proofs.uploadDisputeEvidence(id, req.user.address, file);
+  }
+
+  @Post(':id/dispute-statement')
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @HttpCode(200)
+  @Roles('user', 'lp', 'admin')
+  @UseInterceptors(FileInterceptor('file', UPLOAD_OPTS))
+  async postDisputeStatement(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: PostDisputeStatementDto,
+    @UploadedFile() file: UploadedFileLike | undefined,
+  ) {
+    return this.proofs.saveDisputeStatement(id, req.user.address, dto.note, file);
   }
 
   @Post(':id/dispute')

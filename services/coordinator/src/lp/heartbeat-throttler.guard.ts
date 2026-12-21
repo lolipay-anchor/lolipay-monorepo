@@ -11,6 +11,7 @@ export const PARTY_COUNTED_ROUTES = new Set([
   'GET /orders/:id/tx/raise-dispute',
   'POST /orders/:id/dispute',
   'POST /orders/:id/dispute-evidence',
+  'POST /orders/:id/dispute-statement',
 ]);
 const SUBJECT = /^G[A-Z2-7]{55}$/;
 const verifier = new JwtService();

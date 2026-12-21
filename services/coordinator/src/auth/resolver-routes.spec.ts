@@ -107,7 +107,7 @@ describe('through the real guard, with RESOLVER_ADDRESS set', () => {
     await as(h.app, 'resolver').get(`/orders/${ID}/proof`);
     expect(h.proofs.getProofFile).toHaveBeenCalledWith(ID, 'GCALLER', 'resolver');
     await as(h.app, 'resolver').get(`/orders/${ID}/dispute-evidence`);
-    expect(h.proofs.getDisputeEvidenceFile).toHaveBeenCalledWith(ID, 'GCALLER', 'resolver');
+    expect(h.proofs.getDisputeEvidenceFile).toHaveBeenCalledWith(ID, 'GCALLER', 'resolver', undefined);
     await as(h.app, 'resolver').get(`/admin/orders/${ID}/risk`);
     expect(h.admin.getOrderRisk).toHaveBeenCalledWith(ID, who);
   });
