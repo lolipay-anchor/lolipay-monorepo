@@ -4,14 +4,15 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 SCANNER="$ROOT/.githooks/secret_scan.py"
 
-SWAPS="$(git diff --cached --name-only -z --diff-filter=ACMR | { grep -zE '(^|/)[^/]*\.sw[a-p]$' || true; } | tr '\0' '\n')"
+SWAPS="$(git diff --cached --name-only -z --diff-filter=ACMR | { grep -zE '(^|/)[^/]*\.sw[a-p]$' || [ "$?" -eq 1 ]; } | tr '\0' '\n')"
 if [ -n "$SWAPS" ]; then
   echo "pre-commit: refusing editor swap files. They are binary, so the secret scan cannot read them, and they can hold a copy of a secret:" >&2
   printf '%s\n' "$SWAPS" >&2
   exit 1
 fi
 
-ADDED="$(git diff --cached --no-color -U0 | grep -E '^\+' | grep -vE '^\+\+\+' || true)"
+DIFF="$(git diff --cached --no-color -U0)"
+ADDED="$(printf '%s\n' "$DIFF" | { grep -E '^\+' || [ "$?" -eq 1 ]; } | { grep -vE '^\+\+\+' || [ "$?" -eq 1 ]; })"
 
 [ -z "$ADDED" ] && exit 0
 
