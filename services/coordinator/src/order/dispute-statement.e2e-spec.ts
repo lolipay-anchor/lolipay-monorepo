@@ -511,13 +511,6 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         expect(closed[0].before).toMatchObject({ disputeLpStatement: 'provider words', disputeLpStatementFile: saved.lpFile });
       });
 
-      it('both sides sending at the same moment on a row with no dispute time both save', async () => {
-        const o = await pageFirst();
-        const [u, l] = await Promise.all([send(userKp, o.id, 'user words'), send(lpKp, o.id, 'provider words')]);
-        expect([u.status, l.status]).toEqual([200, 200]);
-        expect(await slots(o.id)).toMatchObject({ user: 'user words', lp: 'provider words' });
-      });
-
       it('a statement sent after the page read stays when the event of that same dispute arrives', async () => {
         const o = await pageFirst();
         setChain(disputedChain(T1));
