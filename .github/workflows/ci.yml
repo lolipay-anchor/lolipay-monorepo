@@ -167,6 +167,9 @@ jobs:
           IGNORE
           "$RUNNER_TEMP/gitleaks" git . --no-banner --redact -v -i "$RUNNER_TEMP"
 
+      - name: the secret scanner's own tests
+        run: python3 .githooks/test_secret_scan.py
+
       - name: the secret shapes this project's own scanner knows, across every commit
         run: |
           set -euo pipefail

@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+import base64, binascii, hashlib, io, os, random, runpy, string, subprocess, sys, time
+
+SCANNER = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_scan.py")
+
+
+def rc(line, enc="utf-8:surrogateescape"):
+    data = ("+" + line + "\n").encode("utf-8", "surrogateescape")
+    env = {**os.environ, "PYTHONIOENCODING": enc}
+    return subprocess.run([sys.executable, SCANNER], input=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env).returncode
+
+
+def strkey(version, body):
+    payload = bytes([version]) + body
+    return base64.b32encode(payload + binascii.crc_hqx(payload, 0).to_bytes(2, "little")).decode()
+
+
+def seed_spelling(word):
+    for i in range(10**7):
+        key = strkey(18 << 3, hashlib.sha256(str(i).encode()).digest())
+        if word in key[1:]:
+            return key
+
+
+SEED = strkey(18 << 3, bytes(range(32)))
+PUB = strkey(6 << 3, bytes(range(32)))
+TYPO = SEED[:-1] + ("A" if SEED[-1] != "A" else "B")
+PLACEHOLDER_SEED = seed_spelling("X" * 4)
+V91 = strkey(0x91, bytes(range(32)))
+SHAPE = "S" + "B" * 55
+AIZA = "AI" + "za" + "b" * 34
+SK = "s" + "k-" + "Q7r" * 8
+XOX = "xo" + "xb-"
+
+ROWS = [
+    ("aiza_alone", AIZA + "b", 1),
+    ("aiza_underscore_then_dash", "k=" + AIZA + "_-x", 1),
+    ("aiza_dash_then_alnum", "k=" + AIZA + "-x", 1),
+    ("aiza_dash_then_quote", 'k="' + AIZA + '-"', 1),
+    ("aiza_dash_then_alnum_upper", "k=AI" + "za" + "B" * 34 + "-x", 1),
+    ("aiza_decoy_alone", "AI" + "za" + "example" + "b" * 28, 0),
+    ("seed_alone", SEED, 1),
+    ("seed_quoted", '"' + SEED + '"', 1),
+    ("seed_x_before", "x" + SEED, 1),
+    ("seed_base32_before", "A" + SEED, 1),
+    ("seed_base32_after", SEED + "Z", 1),
+    ("seed_digit2_before", "2" + SEED, 1),
+    ("seed_pct3D_before", "secret%3D" + SEED, 1),
+    ("seed_pct22_around", "q=%22" + SEED + "%22", 1),
+    ("seed_pct0A_before", "x%0A" + SEED, 1),
+    ("seed_pubkey_then_seed", PUB + SEED, 1),
+    ("seed_then_pubkey", SEED + PUB, 1),
+    ("seed_json_newline", '"a\\n' + SEED + '\\n"', 1),
+    ("seed_spelling_placeholder", PLACEHOLDER_SEED, 1),
+    ("seed_spelling_placeholder_base32_before", "A" + PLACEHOLDER_SEED, 1),
+    ("pubkey_alone_not_seed", PUB, 0),
+    ("pubkey_base32_before_not_seed", "A" + PUB, 0),
+    ("version_0x91_base32_before_not_seed", "A" + V91, 0),
+    ("seed_typo_alone", TYPO, 1),
+    ("accepted_gap_seed_typo_base32_before", "A" + TYPO, 0),
+    ("shape_not_checksum_base32_before", "A" + SHAPE, 0),
+    ("clean_text", "hello world", 0),
+    ("sk_word_task", "id: task-" + "a1" * 11, 0),
+    ("sk_word_disk", "disk-" + "a1" * 11, 0),
+    ("sk_word_risk", "risk-" + "a1" * 11, 0),
+    ("sk_alone", SK, 1),
+    ("sk_quoted", '"' + SK + '"', 1),
+    ("sk_digit_before", "1" + SK, 1),
+    ("sk_underscore_before", "_" + SK, 1),
+    ("sk_one_letter_before", "x" + SK, 1),
+    ("sk_escaped_newline_before", 'v="\\n' + SK + '"', 1),
+    ("sk_escaped_tab_before", 'v="\\t' + SK + '"', 1),
+    ("sk_pct3D_before", "k%3D" + SK, 1),
+    ("sk_pct0A_before", "x%0A" + SK, 1),
+    ("sk_key_pct3D_before", "key%3D" + SK, 1),
+    ("sk_capital_letter_before", "Q" + SK, 1),
+    ("sk_space_before", " " + SK, 1),
+    ("sk_word_desk", "desk-" + "a1" * 11, 0),
+    ("sk_word_mask", "mask-" + "a1" * 11, 0),
+    ("accepted_gap_sk_two_letters_before", "key" + SK, 0),
+    ("akia_alone", "AK" + "IA" + "B" * 16, 1),
+    ("hex_key_alone", "0" + "x" + "ab" * 32, 1),
+    ("ghp_alone", "gh" + "p_" + "a" * 32, 1),
+    ("xox_alone", XOX + "1" * 12, 1),
+    ("credential_alone", "pass" + 'word = "q7Rz9wKp2m"', 1),
+    ("credential_placeholder_decoy", "pass" + 'word = "change' + 'me12"', 0),
+    ("sk_glued_decoy_digits_before", "s" + "k-example" + "1234567890123" + SK, 1),
+    ("sk_glued_decoy_letter_digit_before", "s" + "k-example" + "a1b2c3d4e5f6g" + SK, 1),
+    ("accepted_gap_sk_glued_decoy_letters_before", "s" + "k-example" + "abcdefghijklm" + SK, 0),
+    ("sk_placeholder_past_char_200_refused", "s" + "k-" + "a" * 250 + "example", 1),
+    ("xox_placeholder_past_char_200_refused", XOX + "a" * 250 + "example", 1),
+    ("xox_glued_decoy", "z" + XOX + "example-" + XOX + "1" * 12, 1),
+    ("aiza_glued_example_decoy", "k=" + "AI" + "za" + "example" + AIZA + "b", 1),
+    ("aiza_glued_dummy_decoy", "k=" + "AI" + "za" + "dummy_" + AIZA + "b", 1),
+    ("aiza_glued_x4_decoy", "k=" + "AI" + "za" + "X" * 4 + AIZA + "b", 1),
+]
+
+def load(path):
+    try:
+        main = runpy.run_path(path, run_name="gate").get("main")
+    except Exception as e:
+        print(f"gate: cannot load scanner: {e!r}")
+        sys.exit(2)
+    if not callable(main):
+        print("gate: scanner has no main()")
+        sys.exit(2)
+
+    def run(line):
+        saved = sys.stdin, sys.stderr
+        sys.stdin, sys.stderr = io.StringIO("+" + line + "\n"), io.StringIO()
+        try:
+            main()
+        except SystemExit as e:
+            return 0 if e.code is None else e.code
+        except Exception:
+            return 2
+        finally:
+            sys.stdin, sys.stderr = saved
+        return 0
+
+    return run
+
+
+R = random.Random(7)
+ALNUM = string.ascii_letters + string.digits
+
+
+def rs(n, alphabet=ALNUM):
+    return "".join(R.choice(alphabet) for _ in range(n))
+
+
+SHAPES = {
+    "seed": ("S", "EXAMPLE", strkey(18 << 3, hashlib.sha256(b"q").digest())),
+    "aiza": ("AI" + "za", "example", "AI" + "za" + rs(35, ALNUM + "_-")),
+    "aiza_dashend": ("AI" + "za", "example", "AI" + "za" + rs(34) + "-"),
+    "akia": ("AK" + "IA", "EXAMPLE", "AK" + "IA" + rs(16, string.ascii_uppercase + string.digits)),
+    "xox": ("xo" + "xb-", "example", "xo" + "xb-" + rs(30)),
+    "sk": ("s" + "k-", "example", "s" + "k-" + rs(40)),
+    "skproj": ("s" + "k-", "example", "s" + "k-proj-" + rs(40)),
+    "ghp": ("gh" + "p_", "example", "gh" + "p_" + rs(36)),
+    "hex": ("0" + "x", "example", "0" + "x" + rs(64, string.digits + "abcdef")),
+    "pem": ("-----BEGIN ", "example", "-----BEGIN " + "PRIVATE KEY-----"),
+}
+PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", "\\n", "\\t", "Bearer ", "key=", "task", "S", '{"k":"', "//", "\u00e9", "<decoy>", "<decoy-apart>"]
+SUFFIXES = ["", '"', "x", "Z", "-", "_", "-x", "\\n", "%22", ".", ",", "2", "S"]
+OWN_ALPHABET = "a fixed-length key followed by a character of its own alphabet reads as one longer string"
+ACCEPTED = [
+    ("skproj", "*", "*", "the sk- body stops at the dash after proj, so no sk-proj- key is ever matched", "852"),
+    ("sk", "task", "*", "two letters before sk- are let through so words like task and disk stay quiet", "852"),
+    ("sk", "<decoy>", "*", "a glued sk-example decoy puts two letters before the real key", "852"),
+    ("akia", "*", "Z", OWN_ALPHABET, "856"),
+    ("akia", "*", "2", OWN_ALPHABET, "856"),
+    ("akia", "*", "S", OWN_ALPHABET, "856"),
+    ("hex", "*", "2", OWN_ALPHABET, "856"),
+]
+
+fails = 0
+for name, line, want in ROWS:
+    got = rc(line)
+    fails += got != want
+    print(f"{name:42} rc={got} want={want} {'ok' if got == want else 'FAIL'}")
+got = rc("\udcff", enc="ascii")
+fails += got != 2
+print(f"{'crash_exits_2':42} rc={got} want=2 {'ok' if got == 2 else 'FAIL'}")
+print(f"{len(ROWS) + 1} rows, {fails} FAIL")
+
+scan = load(SCANNER)
+used = [0] * len(ACCEPTED)
+cells = misses = stale = 0
+for shape, (family, word, token) in SHAPES.items():
+    for pre in PREFIXES:
+        text = {"<decoy>": family + word, "<decoy-apart>": family + word + token[len(family + word):] + " "}.get(pre, pre)
+        for suf in SUFFIXES:
+            cells += 1
+            got = scan(text + token + suf)
+            hits = [i for i, a in enumerate(ACCEPTED) if all(x in ("*", y) for x, y in zip(a[:3], (shape, pre, suf)))]
+            for i in hits:
+                used[i] += 1
+            if hits and got != 0:
+                stale += 1
+                print(f"grid STALE accepted {shape} {pre!r} {suf!r} rc={got} row {ACCEPTED[hits[0]][4]}")
+            elif not hits and got != 1:
+                misses += 1
+                print(f"grid MISS {shape} {pre!r} {suf!r} rc={got}")
+unused = [a for a, n in zip(ACCEPTED, used) if n == 0]
+for a in unused:
+    print(f"grid UNUSED accepted {a[:3]} row {a[4]}")
+print(f"grid {cells} cells, {misses} unaccepted miss, {stale} stale accepted, {len(unused)} unused accepted")
+
+SLOW = [
+    ("xox_placeholder_20k_under_1s", ("xo" + "xb-") * 4000 + "example"),
+    ("sk_short_bodies_32k_under_1s", ("s" + "k-12345") * 4000 + "example"),
+]
+slow = 0
+for name, line in SLOW:
+    start = time.perf_counter()
+    got = scan(line)
+    took = time.perf_counter() - start
+    slow += took >= 1
+    print(f"{name:42} rc={got} {took:.3f}s {'ok' if took < 1 else 'FAIL'}")
+sys.exit(1 if fails or misses or stale or unused or slow else 0)
