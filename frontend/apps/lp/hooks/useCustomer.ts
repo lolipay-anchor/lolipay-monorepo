@@ -1,7 +1,7 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getCustomer, putCustomer } from '@lolipay/api-client'
+import { getCustomer, putCustomer, type CustomerRecord } from '@lolipay/api-client'
 import { client } from '@/lib/client'
 
 export const CUSTOMER_KEY = ['customer']
@@ -22,6 +22,7 @@ export function useSubmitCustomer(onSubmitted: () => void) {
   return useMutation({
     mutationFn: (fields: Record<string, string>) => putCustomer(client, fields),
     onSuccess: async () => {
+      queries.setQueryData<CustomerRecord>(CUSTOMER_KEY, (old) => old && { ...old, message: undefined }, { updatedAt: 0 })
       await queries.invalidateQueries({ queryKey: CUSTOMER_KEY })
       onSubmitted()
     },

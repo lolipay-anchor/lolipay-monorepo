@@ -2,21 +2,22 @@ import { HEARTBEAT_STALE_MS, providerIdentity } from '../matching/matching.servi
 import { MonitoringService, MONITORING_ALERT_SCOPE } from './monitoring.service';
 import { DiditRefusalsService } from './didit-refusals.service';
 import { byUrgencyFirst } from './alerts.service';
-import { ALERT_SAMPLE_LIMIT } from './monitoring.conditions';
+import { ALERT_SAMPLE_LIMIT, ALERT_TEXT_BUDGET } from './monitoring.conditions';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-function rows(prefix: string, n: number) {
+function rows(prefix: string, n: number, disputeAt: Date | null = new Date()) {
   return Array.from({ length: n }, (_, i) => ({
     id: `${prefix}${i}`,
     tradeId: `t${prefix}${i}`,
-    disputeAt: new Date(),
+    disputeAt,
     createdAt: new Date(),
   }));
 }
 
 function make(opts: {
   disputes: number;
+  disputeAt?: Date | null;
   releaseOverdue: number;
   fiatOverdue: number;
   indexerAgeMs: number | null;
@@ -42,7 +43,7 @@ function make(opts: {
         .mockResolvedValueOnce(opts.fiatOverdue),
       findMany: jest
         .fn()
-        .mockResolvedValueOnce(rows('d', opts.disputes))
+        .mockResolvedValueOnce(rows('d', opts.disputes, opts.disputeAt))
         .mockResolvedValueOnce(rows('r', opts.releaseOverdue))
         .mockResolvedValueOnce(rows('f', opts.fiatOverdue))
         .mockResolvedValue([]),
@@ -53,7 +54,7 @@ function make(opts: {
         opts.indexerAgeMs == null ? null : { updatedAt: new Date(Date.now() - opts.indexerAgeMs) },
       ),
     },
-    kycVerification: { count: jest.fn().mockResolvedValue(0) },
+    kycVerification: { count: jest.fn().mockResolvedValue(0), findFirst: jest.fn().mockResolvedValue(null) },
     adminAudit: { findMany: jest.fn().mockResolvedValue([]) },
     lp: {
       count:
@@ -176,6 +177,76 @@ describe('MonitoringService', () => {
   });
 });
 
+describe('open_dispute urgency', () => {
+  const HOUR = 60 * 60 * 1000;
+  const now = Date.UTC(2026, 11, 19, 12, 0, 0);
+  let spy: jest.SpyInstance;
+  beforeEach(() => {
+    spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+  });
+  afterEach(() => spy.mockRestore());
+
+  const raise = async (disputeAt: Date | null, createdAt?: Date) => {
+    const { svc, raised, prisma } = make({ disputes: 1, disputeAt, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    if (createdAt) {
+      prisma.order.findMany = jest
+        .fn()
+        .mockResolvedValueOnce([{ id: 'd0', tradeId: 'td0', disputeAt, createdAt }])
+        .mockResolvedValue([]);
+    }
+    await svc.checkAndAlert();
+    return raised[0].list.find((a: any) => a.key === 'open_dispute:d0');
+  };
+
+  it('stays routine for a dispute 23 hours old', async () => {
+    const a = await raise(new Date(now - 23 * HOUR));
+    expect(a.urgency).toBe('routine');
+    expect(a.fingerprint).toBe('open');
+  });
+
+  it('turns urgent for a dispute 25 hours old, and says how long and what is needed', async () => {
+    const a = await raise(new Date(now - 25 * HOUR));
+    expect(a.urgency).toBe('urgent');
+    expect(a.fingerprint).toBe('day');
+    expect(a.text).toContain('d0');
+    expect(a.text).toContain('td0');
+    expect(a.text).toContain('25 hours');
+    expect(a.text).toContain('nobody has resolved it');
+    expect(a.text).not.toContain('45 days');
+  });
+
+  it('gives the advice on the first overdue dispute only, so a crowd of them does not fill the message', async () => {
+    const { svc, raised } = make({ disputes: 3, disputeAt: new Date(now - 30 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    await svc.checkAndAlert();
+    const texts = raised[0].list.filter((x: any) => x.key.startsWith('open_dispute:')).map((x: any) => x.text);
+    expect(texts).toHaveLength(3);
+    expect(texts.filter((t: string) => t.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
+    expect(texts[0]).toContain(
+      'Ask the resolver first: can they decide? Ask any side that was not asked. Sign nothing against a side before it answers or its answer time ends. Then the contract admin signs only if the resolver cannot decide, or the signing time in the e-mail thread has passed. If the thread has none, add it now. If a stake payment is still possible, sign it right after the verdict. Steps: ADR 0061, decision 2.',
+    );
+    for (const t of texts) expect(t).toContain('nobody has resolved it');
+  });
+
+  it('turns urgent at exactly 24 hours', async () => {
+    const a = await raise(new Date(now - 24 * HOUR));
+    expect(a.urgency).toBe('urgent');
+  });
+
+  it('keeps the 30-day text and the stale fingerprint at 30 days', async () => {
+    const a = await raise(new Date(now - 30 * 24 * HOUR));
+    expect(a.urgency).toBe('urgent');
+    expect(a.fingerprint).toBe('stale');
+    expect(a.text).toContain('disputed for 30 days');
+    expect(a.text).toContain('45 days after its last write');
+  });
+
+  it('never uses the creation time for the 24-hour step when the dispute time is missing', async () => {
+    const a = await raise(null, new Date(now - 5 * 24 * HOUR));
+    expect(a.urgency).toBe('routine');
+    expect(a.fingerprint).toBe('open');
+  });
+});
+
 describe('an operator can tell an outage, a probe and a spending ceiling apart', () => {
   const keyOf = (raised: any[]) => raised.flatMap((r) => r.list.map((a: any) => a.key));
   const quiet = (over: { kycRequireAml?: boolean } = {}) =>
@@ -217,6 +288,7 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(raised[0].incomplete.has('didit_approval_overruled')).toBe(true);
     expect(raised[0].incomplete.has('didit_screening_unavailable')).toBe(true);
     expect(raised[0].incomplete.has('didit_refused_last_day')).toBe(true);
+    expect(raised[0].incomplete.has('didit_sanctions_match')).toBe(true);
   });
 
   it('reports customers whose screening the vendor could not run under its own key, apart from unreadable deliveries, so an outage at the vendor is never read as payload drift', async () => {
@@ -300,6 +372,68 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries')).toBeUndefined();
   });
 
+  it('raises a routine alert, from the database, when somebody was refused for a sanctions match in the last day, and names no session', async () => {
+    const { svc, raised, prisma } = quiet();
+    prisma.kycVerification.count = jest.fn(async ({ where }: any) => (where.rejectionReason === 'sanctions or watchlist match' ? 2 : 0));
+    prisma.kycVerification.findFirst = jest.fn(async () => ({ updatedAt: new Date('2026-12-19T10:00:00.000Z') }));
+    await svc.checkAndAlert();
+    const found = raised.flatMap((r) => r.list).filter((a: any) => a.key === 'didit_sanctions_match');
+    expect(found).toHaveLength(1);
+    expect(found[0].urgency).toBe('routine');
+    expect(found[0].fingerprint).toBe('2026-12-19T10:00:00.000Z');
+    expect(found[0].text).toBe(
+      'A sanctions or watchlist match was recorded for 2 customers in the last 24 hours. ' +
+        'Each of them is refused. Read the match in Didit before you do anything else about that person, and do not set the refusal back.',
+    );
+    expect(found[0].text).not.toMatch(/sess/i);
+  });
+
+  it('changes the fingerprint when a new match arrives while an old one leaves the window and the count stays the same', async () => {
+    const { svc, raised, prisma } = quiet();
+    prisma.kycVerification.count = jest.fn(async ({ where }: any) => (where.rejectionReason === 'sanctions or watchlist match' ? 1 : 0));
+    let newest = new Date('2026-12-19T10:00:00.000Z');
+    prisma.kycVerification.findFirst = jest.fn(async () => ({ updatedAt: newest }));
+    await svc.checkAndAlert();
+    const first = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_sanctions_match');
+    raised.length = 0;
+    newest = new Date('2026-12-19T11:30:00.000Z');
+    await svc.checkAndAlert();
+    const second = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_sanctions_match');
+    expect(first.text).toBe(second.text);
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+  });
+
+  it('asks for rows refused for the match and changed in the last 24 hours', async () => {
+    const { svc, prisma } = quiet();
+    const count = jest.fn(async () => 0);
+    prisma.kycVerification.count = count;
+    await svc.checkAndAlert();
+    const where = (count.mock.calls as any[]).map((c) => c[0].where).find((w: any) => w.rejectionReason === 'sanctions or watchlist match');
+    expect(where.status).toBe('REJECTED');
+    expect(where.updatedAt.gte).toBeInstanceOf(Date);
+  });
+
+  it('asks for the newest of the rows of the last 24 hours that were refused for the match', async () => {
+    const { svc, prisma } = quiet();
+    const now = Date.parse('2026-12-19T12:00:00.000Z');
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    prisma.kycVerification.count = jest.fn(async () => 1);
+    const findFirst = jest.fn(async () => ({ updatedAt: new Date(now) }));
+    prisma.kycVerification.findFirst = findFirst;
+    await svc.checkAndAlert();
+    clock.mockRestore();
+    const call = (findFirst.mock.calls as any[]).map((c) => c[0]).find((a: any) => a.where?.rejectionReason === 'sanctions or watchlist match');
+    expect(call.orderBy).toEqual({ updatedAt: 'desc' });
+    expect(call.where.status).toBe('REJECTED');
+    expect(call.where.updatedAt.gte.getTime()).toBe(now - 24 * 60 * 60 * 1000);
+  });
+
+  it('stays quiet when nobody was refused for the match', async () => {
+    const { svc, raised } = quiet();
+    await svc.checkAndAlert();
+    expect(raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_sanctions_match')).toBeUndefined();
+  });
+
   it('alerts on the first refusal dropped for naming a session this anchor cannot show it opened, because a stranger can name anybody', async () => {
     const { svc, raised, refusals } = quiet();
     refusals.droppedOutOfSession('a delivery named a session this anchor cannot show it opened', true);
@@ -310,8 +444,16 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     expect(dropped.text).toContain('1 refusal');
     expect(dropped.text).toContain('1 delivery in the last 24 hours was dropped');
     expect(dropped.text).not.toContain('late refusal lands');
-    expect(dropped.text).toContain('a replaced webhook secret needs action');
-    expect(dropped.text).toContain('a session from before signing began needs none');
+    expect(dropped.text).toContain(
+      'None of these was saved, so someone approved before may still trade. ' +
+      'Was the Didit webhook secret replaced after these sessions opened? If not, do nothing. ' +
+      'If so, find each in Didit. Act only if its vendor data is a wallet address, sometimes a colon and a number, then a dot and 64 characters: suspend the provider if that person is one. ' +
+      'A user cannot be refused from the console. ' +
+      '"none" names no session.',
+    );
+    expect(dropped.text).toContain('A user cannot be refused from the console.');
+    expect(dropped.text).not.toContain('None of them was a refusal');
+    expect(dropped.text).not.toContain('a session from before signing began needs none');
   });
 
   it('sends a new alert when a second refusal is dropped after the first, instead of waiting out the repeat window', async () => {
@@ -335,6 +477,32 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
     const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
     expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeGreaterThan(-1);
     expect(dropped.text.indexOf('7b1e0c2a-4f6d-4a1b-9c33-8ad5f0e21b47')).toBeLessThan(dropped.text.indexOf('sess-old'));
+  });
+
+  it('tells the operator no session has to be looked up when three drops were none of them a refusal', async () => {
+    const { svc, raised, refusals } = quiet();
+    for (let i = 0; i < 3; i++) refusals.droppedOutOfSession('x');
+    await svc.checkAndAlert();
+    const dropped = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_out_of_session_deliveries');
+    expect(dropped.text).toContain('None of them was a refusal, so no session has to be looked up.');
+    expect(dropped.text).not.toContain('webhook secret');
+  });
+
+  it('ends an urgent dispute alert with who may decide and what to do, in the words of the copy paper', async () => {
+    const HOUR = 60 * 60 * 1000;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 19, 12));
+    try {
+      const { svc, raised } = make({ disputes: 1, disputeAt: new Date(Date.UTC(2026, 11, 19, 12) - 25 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+      await svc.checkAndAlert();
+      const a = raised[0].list.find((x: any) => x.key === 'open_dispute:d0');
+      expect(a.text).toContain('and nobody has resolved it. Ask the resolver first: can they decide? Ask any side that was not asked.');
+      expect(a.text).not.toContain('needs a decision now');
+      expect(a.text.endsWith('Steps: ADR 0061, decision 2.')).toBe(true);
+      expect(a.text).not.toContain('can decide now');
+      expect(a.text).not.toContain('It is settled');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('keeps the threshold of three for drops that are not refusals', async () => {
@@ -435,10 +603,14 @@ describe('an operator can tell an outage, a probe and a spending ceiling apart',
 
   it('pages a spent budget as urgently as a provider outage, because no new customer can start verification either way', async () => {
     const { svc, raised, refusals } = quiet();
-    refusals.budgetExhausted('this anchor has already opened 200 verifications in the last day, which is its whole budget');
+    refusals.budgetExhausted('this anchor has used 200 of its 200 starts in the last day, counting attempts whose result is unknown');
     await svc.checkAndAlert();
     const alert = raised.flatMap((r) => r.list).find((a: any) => a.key === 'didit_budget_exhausted');
     expect(alert).toBeDefined();
+    expect(alert.text).toBe(
+      '1 customers were turned away because this anchor has used 200 of its 200 starts in the last day, counting attempts whose result is unknown. ' +
+        'This is the ceiling this anchor was configured with.',
+    );
     expect(alert.urgency).toBe('urgent');
   });
 });
@@ -826,5 +998,114 @@ describe('a funded order past its deadline is described without claiming the fia
     expect(notice.text).toBe(
       `at least ${ALERT_SAMPLE_LIMIT} orders still FUNDED past their deadline — the list is truncated and nothing in this family will be reported as cleared until it is not`,
     );
+  });
+});
+
+describe('dispute alerts follow the hearing rule', () => {
+  const PASSED = ' It is settled, and no stake payment is possible any more: that ended on 23 Dec 2026, 10:33 UTC at the latest. A verdict is still needed, but it moves no USDC.';
+  const HOUR = 60 * 60 * 1000;
+  const now = Date.UTC(2026, 11, 19, 12);
+  const SETTLED = new Date(Date.UTC(2026, 11, 19, 10, 33, 20));
+  const sec = (ms: number) => BigInt(Math.floor(ms / 1000));
+  let spy: jest.SpyInstance;
+  beforeEach(() => { spy = jest.spyOn(Date, 'now').mockReturnValue(now); });
+  afterEach(() => spy.mockRestore());
+
+  const raise = async (extra: Record<string, unknown>, disputeAt: Date | null, count = 1) => {
+    const { svc, raised, prisma } = make({ disputes: count, disputeAt, releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    prisma.order.findMany = jest
+      .fn()
+      .mockResolvedValueOnce(Array.from({ length: count }, (_, i) => ({ id: `d${i}`, tradeId: `td${i}`, disputeAt, createdAt: new Date(now), ...extra })))
+      .mockResolvedValue([]);
+    await svc.checkAndAlert();
+    return { alerts: raised[0].list.filter((a: any) => a.key.startsWith('open_dispute:')), prisma };
+  };
+
+  const ROUTINE = 'order d0 (trade td0) is disputed. Ask both sides now, unless the e-mail thread shows it was done. Write the answer time there.';
+
+  it('asks for both sides on every routine line, and adds no date for an unsettled order', async () => {
+    const { alerts } = await raise({ settledAt: null, postSettleDeadline: null }, new Date(now - HOUR));
+    expect(alerts[0].text).toBe(ROUTINE);
+  });
+
+  it('names the contract ceiling, post-settle deadline plus 72 hours, to the minute in UTC', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) }, new Date(now - HOUR));
+    expect(alerts[0].text).toBe(`${ROUTINE} It is settled: if the provider has the USDC, a stake payment is possible until 23 Dec 2026, 10:33 UTC at the latest.`);
+  });
+
+  it('gives an earlier date when the trade window was shorter than 24 hours', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 6 * HOUR) }, new Date(now - HOUR));
+    expect(alerts[0].text).toContain('until 22 Dec 2026, 16:33 UTC at the latest.');
+  });
+
+  it('falls back to settlement plus 96 hours only when the post-settle deadline is empty', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: null }, new Date(now - HOUR));
+    expect(alerts[0].text).toContain('until 23 Dec 2026, 10:33 UTC at the latest.');
+  });
+
+  it('writes no date sentence when both are empty', async () => {
+    const { alerts } = await raise({ settledAt: null, postSettleDeadline: null }, new Date(now - HOUR));
+    expect(alerts[0].text).not.toContain('settled');
+  });
+
+  it('puts the settled sentence on every overdue dispute and the advice once, after the first line', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) }, new Date(now - 30 * HOUR), 3);
+    const settled = 'It is settled: if the provider has the USDC, a stake payment is possible until 23 Dec 2026, 10:33 UTC at the latest.';
+    for (const a of alerts) expect(a.text).toContain(`nobody has resolved it. ${settled}`);
+    expect(alerts.filter((a: any) => a.text.includes('Steps: ADR 0061, decision 2.'))).toHaveLength(1);
+    expect(alerts[0].text).toContain(`${settled} Ask the resolver first:`);
+  });
+
+  const CEILING = SETTLED.getTime() + 24 * HOUR + 72 * 1000 * 60 * 60;
+  const settledRow = { settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) };
+
+  it('says the time has passed one millisecond after the limit', async () => {
+    spy.mockReturnValue(CEILING + 1);
+    const { alerts } = await raise(settledRow, new Date(CEILING - 50 * HOUR));
+    expect(alerts[0].text).toContain(PASSED);
+    expect(alerts[0].text).not.toContain('is possible until');
+  });
+
+  it('still says the old sentence exactly at the limit', async () => {
+    spy.mockReturnValue(CEILING);
+    const { alerts } = await raise(settledRow, new Date(CEILING - 50 * HOUR));
+    expect(alerts[0].text).toContain('is possible until 23 Dec 2026, 10:33 UTC at the latest.');
+    expect(alerts[0].text).not.toContain(PASSED);
+  });
+
+  it('judges each dispute by its own limit in one batch', async () => {
+    spy.mockReturnValue(CEILING + 1);
+    const { svc, raised, prisma } = make({ disputes: 2, disputeAt: new Date(CEILING - 50 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    const later = new Date(SETTLED.getTime() + 10 * HOUR);
+    const row = (i: number, settledAt: Date) => ({ id: `d${i}`, tradeId: `td${i}`, disputeAt: new Date(CEILING - 50 * HOUR), createdAt: new Date(now), settledAt, postSettleDeadline: sec(settledAt.getTime() + 24 * HOUR) });
+    prisma.order.findMany = jest.fn().mockResolvedValueOnce([row(0, SETTLED), row(1, later)]).mockResolvedValue([]);
+    await svc.checkAndAlert();
+    const [first, second] = raised[0].list.filter((a: any) => a.key.startsWith('open_dispute:'));
+    expect(first.text).toContain('no stake payment is possible any more');
+    expect(second.text).toContain('a stake payment is possible until 23 Dec 2026, 20:33 UTC at the latest.');
+  });
+
+  it('carries no date on the 30-day line', async () => {
+    const { alerts } = await raise({ settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) }, new Date(now - 30 * 24 * HOUR));
+    expect(alerts[0].text).toContain('disputed for 30 days');
+    expect(alerts[0].text).not.toContain('It is settled');
+    expect(alerts[0].text).not.toContain('UTC');
+  });
+
+  it('keeps two settled urgent disputes inside the alert text budget', async () => {
+    const { svc, raised, prisma } = make({ disputes: 2, disputeAt: new Date(now - 30 * HOUR), releaseOverdue: 0, fiatOverdue: 0, indexerAgeMs: 1000 });
+    const row = (i: number) => ({ id: `${i}`.repeat(36).slice(0, 36), tradeId: `${i}`.repeat(64).slice(0, 64), disputeAt: new Date(now - 30 * HOUR), createdAt: new Date(now), settledAt: SETTLED, postSettleDeadline: sec(SETTLED.getTime() + 24 * HOUR) });
+    prisma.order.findMany = jest.fn().mockResolvedValueOnce([row(1), row(2)]).mockResolvedValue([]);
+    await svc.checkAndAlert();
+    const length = raised[0].list.filter((a: any) => a.key.startsWith('open_dispute:')).map((a: any) => a.text).join(' · ').length;
+    expect(length).toBeGreaterThan(900);
+    expect(length).toBeLessThan(ALERT_TEXT_BUDGET)
+  });
+
+  it('asks the database for both fields', async () => {
+    const { prisma } = await raise({}, new Date(now - HOUR));
+    const select = (prisma.order.findMany as jest.Mock).mock.calls[0][0].select;
+    expect(select.settledAt).toBe(true);
+    expect(select.postSettleDeadline).toBe(true);
   });
 });

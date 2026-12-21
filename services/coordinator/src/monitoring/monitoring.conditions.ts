@@ -4,6 +4,7 @@ import type { AuditAction } from '../admin/admin-audit';
 export const ALERT_SAMPLE_LIMIT = 500;
 export const ALERT_TEXT_BUDGET = 1800;
 export const DISPUTE_STALE_DAYS = 30;
+export const DISPUTE_URGENT_HOURS = 24;
 export const SLASH_SCAN_LIMIT = 100;
 export const ATTESTATION_AUDIT_ACTION: AuditAction = 'order.attestFiatPaid';
 export const ATTESTATION_FAILURE_WINDOW_MS = 60 * 60 * 1000;

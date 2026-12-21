@@ -483,6 +483,29 @@ describe('the identity form says what to type and sends what it shows', () => {
     expect(screen.queryByText(/could not read the result/)).toBeNull()
   })
 
+  it('drops the old server message when a send succeeds and the read after it fails, so the old message is not read as the new result', async () => {
+    let sent = false
+    mockRequest.mockImplementation(async (method: string) => {
+      if (method === 'PUT') {
+        sent = true
+        return { id: 'GDCP' }
+      }
+      if (sent) throw new Error('network down')
+      return DID_NOT_COMPLETE
+    })
+    mount({ identityAccepted: false })
+    await screen.findByTestId('identity-form')
+    expect(screen.getByTestId('identity-message').textContent).toContain('did not complete')
+    await fill()
+    fireEvent.click(screen.getByRole('button', { name: 'Start verification' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Your details were sent, but this page could not read the result. Reload this page before you send them again.',
+      ),
+    )
+    expect(screen.queryByText(/did not complete/)).toBeNull()
+  })
+
   it('says the page could not read the result when the read after the send fails', async () => {
     let sent = false
     mockRequest.mockImplementation(async (method: string) => {

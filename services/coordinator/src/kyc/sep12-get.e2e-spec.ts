@@ -4,6 +4,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { bootAuthApp, anchorToken, sessionToken } from '../auth/auth-test-helpers';
 import { PrismaService } from '../prisma/prisma.service';
 import { KYC_FIELD_DESCRIPTORS } from './kyc-provider';
+import { IDENTITY_REFUSED_SENTENCE } from '../sep24/interactive-sentence';
 
 describe('GET /customer tells a caller where their verification stands', () => {
   let app: INestApplication;
@@ -230,7 +231,8 @@ describe('GET /customer tells a caller where their verification stands', () => {
       .expect(200);
 
     expect(res.body.status).toBe('REJECTED');
-    expect(res.body.message).toBe('sanctions or watchlist match');
+    expect(res.body.message).toBe(IDENTITY_REFUSED_SENTENCE);
+    expect(JSON.stringify(res.body)).not.toContain('sanctions');
     expect(res.body.fields).toBeUndefined();
   });
 

@@ -1,7 +1,8 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { interactiveSentenceOf } from '../sep24/interactive-sentence';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { customerTag } from './didit-signature';
-import { DIDIT_SESSION_URL, DIDIT_WORKFLOWS_URL, DiditKycProvider } from './didit-kyc-provider';
+import { DIDIT_SESSION_URL, DIDIT_WORKFLOWS_URL, DiditKycProvider, TOO_MANY_SESSIONS_SENTENCE } from './didit-kyc-provider';
 
 const REF = 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ';
 const fields = {
@@ -156,9 +157,68 @@ describe('opening a verification a customer can actually complete', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(refusals.state().overBudget).toBe(1);
     expect(refusals.state().budgetReason).toBe(
-      'this anchor has already opened 2 verifications in the last day, which is its whole budget',
+      'this anchor has used 2 of its 2 starts in the last day, counting attempts whose result is unknown',
     );
     expect(refusals.state().providerFailures).toBe(0);
+  });
+
+  it('refuses the sixth session of one wallet account in a day, also with another memo, while another account still gets one', async () => {
+    const { p, fetcher, refusals } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) await p.start(`${REF}:${i}`, fields);
+    await expect(p.start(`${REF}:99`, fields)).rejects.toMatchObject({ status: 429, message: TOO_MANY_SESSIONS_SENTENCE });
+    await expect(p.start(REF, fields)).rejects.toMatchObject({ status: 429 });
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(refusals.state().overBudget).toBe(0);
+    expect(refusals.state().providerFailures).toBe(0);
+    await p.start('GOTHERACCOUNT', fields);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+
+  it('says the limit sentence word for word', () => {
+    expect(TOO_MANY_SESSIONS_SENTENCE).toBe(
+      'Five identity checks were started for this wallet account in the last 24 hours, which is the limit. Wait 24 hours, then try again.',
+    );
+  });
+
+  it('carries the sentence for the popup, so the page does not blame the internet connection', async () => {
+    const { p } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) await p.start(REF, fields);
+    const refused = await p.start(REF, fields).catch((e) => e);
+    expect(interactiveSentenceOf(refused)).toBe(TOO_MANY_SESSIONS_SENTENCE);
+  });
+
+  it('lets only five of fourteen simultaneous starts for one account reach the vendor, and still serves another account', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const results = await Promise.allSettled(Array.from({ length: 14 }, (_, i) => p.start(`${REF}:${i}`, fields)));
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(5);
+    expect(results.filter((r) => r.status === 'rejected' && (r.reason as any).status === 429)).toHaveLength(9);
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    await p.start('GOTHERACCOUNT', fields);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+
+  it('does not count a session the provider failed to open toward the five', async () => {
+    const { p, fetcher } = provider({ status: 502, body: {} });
+    for (let i = 0; i < 6; i++) await expect(p.start(REF, fields)).rejects.toThrow(ServiceUnavailableException);
+    expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+
+  it('counts a muxed address as the account under it', async () => {
+    const muxed = 'MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAABQHF6OU';
+    const { p } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) await p.start(REF, fields);
+    await expect(p.start(muxed, fields)).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('lets the account start again once a day has passed', async () => {
+    const { p } = provider({ status: 201, body: created });
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    for (let i = 0; i < 5; i++) await p.start(REF, fields);
+    await expect(p.start(REF, fields)).rejects.toMatchObject({ status: 429 });
+    clock.mockReturnValue(now + 86_400_001);
+    await expect(p.start(REF, fields)).resolves.toMatchObject({ status: 'PROCESSING' });
+    clock.mockRestore();
   });
 
   it('says the plain partner sentence, not a wait of a day, when the budget is zero', async () => {
@@ -226,6 +286,8 @@ describe('a provider that cannot be reached is a refusal the operator hears abou
   it.each([
     ['a refused connection', refused],
     ['a name that does not resolve', unresolved],
+    ['a name lookup that failed for now', () => failed('EAI_AGAIN')],
+    ['a network that cannot be reached', () => failed('ENETUNREACH')],
   ])('gives the budget slot back when the connection was never made: %s', async (_n, make) => {
     const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 1 });
     fetcher.mockRejectedValueOnce(make());
@@ -255,6 +317,56 @@ describe('a provider that cannot be reached is a refusal the operator hears abou
     fetcher.mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({}) });
     await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
     await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+  });
+
+  const unreadable2xx = () => ({ ok: true, status: 201, json: async () => { throw new SyntaxError('x'); } });
+  const noSession2xx = () => ({ ok: true, status: 201, json: async () => ({}) });
+
+  it.each([
+    ['a refused connection', () => refused(), true],
+    ['a timeout', () => timeout(), true],
+    ['a connection reset after the request left', () => failed('ECONNRESET'), true],
+    ['a 2xx answer that cannot be read', unreadable2xx, false],
+    ['a 2xx answer that names no session', noSession2xx, false],
+  ])('does not count a start that failed toward the five for the account: %s', async (_n, make, rejects) => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    for (let i = 0; i < 5; i++) {
+      if (rejects) fetcher.mockRejectedValueOnce(make());
+      else fetcher.mockResolvedValueOnce(make());
+      await expect(p.start(`${REF}:${i}`, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    }
+    await expect(p.start(REF, fields)).resolves.toMatchObject({ status: 'PROCESSING' });
+  });
+
+  it('removes exactly the entry of the failed start, not the newest, when starts run together', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created });
+    const HOUR = 3_600_000;
+    const t0 = Date.now();
+    const clock = jest.spyOn(Date, 'now');
+    const settle: Array<(v: any) => void> = [];
+    for (let i = 0; i < 5; i++) fetcher.mockImplementationOnce(() => new Promise((res, rej) => { settle[i] = i === 0 ? rej : res; }));
+    const offsets = [0, HOUR, HOUR, HOUR, 2 * HOUR];
+    const running = offsets.map((o, i) => {
+      clock.mockReturnValue(t0 + o);
+      return p.start(`${REF}:${i}`, fields).catch((e) => e);
+    });
+    settle[0](timeout());
+    for (let i = 1; i < 5; i++) settle[i]({ ok: true, status: 201, json: async () => created });
+    await Promise.all(running);
+    clock.mockReturnValue(t0 + 24 * HOUR + 1);
+    await expect(p.start(REF, fields)).resolves.toMatchObject({ status: 'PROCESSING' });
+    await expect(p.start(REF, fields)).rejects.toMatchObject({ status: 429 });
+    clock.mockRestore();
+  });
+
+  it('still counts the failed start against the whole anchor budget when the session may exist, so timeouts cannot buy unlimited vendor calls', async () => {
+    const { p, fetcher } = provider({ status: 201, body: created }, { diditDailySessionBudget: 3 });
+    for (let i = 0; i < 3; i++) {
+      fetcher.mockRejectedValueOnce(timeout());
+      await expect(p.start(REF, fields)).rejects.toThrow(PARTNER_SENTENCE);
+    }
+    await expect(p.start(REF, fields)).rejects.toThrow(BUDGET_SENTENCE);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
   it('logs the error name and code for the operator and never the message, which can carry the key', async () => {

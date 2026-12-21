@@ -9,6 +9,7 @@ const OPTED_IN: Array<[string, string, number, string]> = [
   ['order/order.service.ts', "new ServiceUnavailableException('the matched provider is no longer available')", 1, 'NO_PROVIDER_SENTENCE'],
   ['order/order.service.ts', 'new BadRequestException(sentence)', 1, 'sentence'],
   ['kyc/sep12.service.ts', "new ForbiddenException('this identity was refused and cannot be resubmitted here')", 2, 'IDENTITY_REFUSED_SENTENCE'],
+  ['kyc/didit-kyc-provider.ts', 'new HttpException(TOO_MANY_SESSIONS_SENTENCE, HttpStatus.TOO_MANY_REQUESTS)', 1, 'TOO_MANY_SESSIONS_SENTENCE'],
   ['sep24/sep24.service.ts', "new ServiceUnavailableException('this deposit has no provider on file to notify of the claim right now')", 1, 'CLAIM_HAS_NO_PROVIDER_TO_NOTIFY_SENTENCE'],
 ];
 
@@ -69,7 +70,8 @@ describe('every refusal opted in carries its marker at the throw, and the rows b
   it('builds the one page it ever builds under the title the status chose, so no opt-in can reach the popup chrome', () => {
     const filter = flattened('sep24/interactive-error.filter.ts');
     expect(filter.split('page(').length - 1).toBe(1);
-    expect(filter).toContain('page(told.title, ');
+    expect(filter).toContain('page(title, ');
+    expect(filter).toContain("? TOO_MANY_IDENTITY_CHECKS_TITLE : told.title");
   });
 
   it('reads the source, so it proves the marker is written at the throw and not that it survives at runtime', () => {
