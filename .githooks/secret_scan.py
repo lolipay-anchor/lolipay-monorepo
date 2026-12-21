@@ -13,7 +13,7 @@ PATTERNS = [
     (re.compile(r"AKIA[0-9A-Z]{16}(?![0-9A-Z])"), "AWS access key id"),
     (re.compile(r"AIza[0-9A-Za-z_\-]{35}"), "Google API key"),
     (re.compile(r"xox[baprs]-[0-9A-Za-z-]{10,}"), "Slack token"),
-    (re.compile(r"sk-[A-Za-z0-9]{20,}"), "generic sk- key"),
+    (re.compile(r"(?<![A-Za-z])sk-[A-Za-z0-9]{20,}"), "generic sk- key"),
     (re.compile(r"ghp_[A-Za-z0-9]{30,}"), "GitHub token"),
     (re.compile(r"(?i)(secret|private[_-]?key|seed|mnemonic|api[_-]?key|apikey|access[_-]?token|password|passwd|client[_-]?secret)\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"), "hardcoded credential"),
 ]
