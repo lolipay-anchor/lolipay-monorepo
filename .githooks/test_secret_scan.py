@@ -125,6 +125,12 @@ ROWS = [
     ("sk_dashed_two_letters_before", "ta" + "sk-ant-api03-" + "Q7r" * 31, 1),
     ("sk_dashed_glued_decoy_letters_before", "s" + "k-exampleabc" + "s" + "k-proj-" + "Q7r" * 20, 1),
     ("xox_real_dash_then_example", XOX + "1" * 12 + "-" + "2" * 12 + "-" + "Q7r" * 8 + "-example", 1),
+    ("xox_dash_inside_window", XOX + "12345-67890-abc", 1),
+    ("xoxp_alone", "xo" + "xp-" + "1" * 12, 1),
+    ("sk_dashed_underscore_in_first_20", SKD + "ant-ab_" + "Q7r" * 10, 1),
+    ("ghp_underscore_body_of_exactly_30", GHP + B[:5] + "_" + B[:24], 1),
+    ("github_pat_body_of_40", PAT + B[:40], 1),
+    ("github_pat_body_of_39_quiet", PAT + B[:39], 0),
     ("xox_window_6_then_xxxx_quiet", XOX + B[:6] + "xxxx", 0),
     ("xox_window_7_then_xxxx_refused", XOX + B[:7] + "xxxx", 1),
     ("credential_lt_x_lt_gt_not_placeholder", LT_PASS + "<x<>abcdefgh" + '"', 1),
@@ -241,7 +247,7 @@ for a in unused:
 print(f"grid {cells} cells, {misses} unaccepted miss, {stale} stale accepted, {len(unused)} unused accepted")
 
 SLOW = [
-    ("xox_placeholder_20k_under_1s", ("xo" + "xb-") * 4000 + "example"),
+    ("xox_placeholder_200k_under_1s", ("xo" + "xb-xxxx") * 22223),
     ("sk_short_bodies_32k_under_1s", ("s" + "k-12345") * 4000 + "example"),
     ("credential_lt_160k_under_1s", LT_PASS + "<" * 160000 + '"'),
     ("credential_lt_160k_example_under_1s", LT_PASS + "<" * 160000 + 'example"'),
