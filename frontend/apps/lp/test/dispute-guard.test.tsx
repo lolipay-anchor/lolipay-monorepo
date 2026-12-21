@@ -59,8 +59,9 @@ const ENDING_DECIDED = 'A dispute was opened on it before, by you or by someone 
 const ENDING_OTHER = 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
 const stoppedPress = (ending: string) => `${LABEL} has changed, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. ${ending}`
 const stoppedSigned = (ending: string) => `${LABEL} changed while your wallet was open. You signed, but the dispute was not sent to the network, so this press did not open one. ${ending}`
-const COULD_NOT_CHECK_SIGNED = `We could not check ${LABEL} after you signed, so your press was stopped. Your signature was not sent to the network or kept by this app, and this press did not open a dispute. Press Open dispute again: the order is checked again before your wallet opens.`
-const COULD_NOT_CHECK = `We could not check ${LABEL}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. Try again.`
+const CHECK_BEFORE_AGAIN = 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
+const COULD_NOT_CHECK_SIGNED = `We could not check ${LABEL} after you signed, so your press was stopped. Your signature was not sent to the network or kept by this app, and this press did not open a dispute. ${CHECK_BEFORE_AGAIN}`
+const COULD_NOT_CHECK = `We could not check ${LABEL}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. ${CHECK_BEFORE_AGAIN}`
 const FIXED_LINE = 'A dispute was opened on this order before, by you or by someone else, and it has been decided. If you open a dispute now, it is a new one.'
 const unconfirmed = (tail: string) =>
   `The dispute on ${LABEL} has not been confirmed yet. It may already be open, or may still open${tail}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through, and once it is decided, another press opens a new dispute. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
