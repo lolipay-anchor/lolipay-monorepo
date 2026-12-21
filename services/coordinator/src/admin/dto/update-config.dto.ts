@@ -18,8 +18,6 @@ import {
 } from '../../config/contract-limits';
 import { TIER_LEVELS } from '../../reputation/user-reputation.service';
 
-const MAX_DISPUTE_WINDOW_SECS = 604800;
-
 const MAX_DAILY_LIMIT_USDC = 10_000_000;
 const POSITIVE_INT_STRING = /^[1-9]\d*$/;
 
@@ -92,12 +90,6 @@ export class UpdateConfigDto {
   @IsDailyLimitByTier()
   @ValidateIf((o: UpdateConfigDto) => o.dailyLimitByTier !== undefined)
   dailyLimitByTier?: Record<string, number>;
-
-  @IsInt()
-  @Min(1)
-  @Max(MAX_DISPUTE_WINDOW_SECS)
-  @IsOptional()
-  postSettleDisputeWindowSecs?: number;
 
   @IsInt()
   @Min(MIN_USABLE_PAY_WINDOW_SECS)

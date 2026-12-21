@@ -29,3 +29,4 @@ Thumbs.db
 .vscode/
 services/coordinator/src/generated
 **/sep-config.local.json
+*.sw[a-p]

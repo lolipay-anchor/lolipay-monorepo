@@ -6,6 +6,7 @@ import { getAssignments } from '@lolipay/api-client'
 import type { Order } from '@lolipay/api-client'
 import { client } from '@/lib/client'
 import { AssignmentCard } from '@/app/assignments/page'
+import { DisputeNotes, useDisputeNotes } from '@/components/DisputeNotes'
 import { Announce } from '@/components/Announce'
 import { useListStale } from '@/hooks/useListStale'
 import { announcement } from '@/lib/order-notice'
@@ -24,10 +25,12 @@ export function StoodDownOrders() {
   const failed = isError || fetchStatus === 'paused' || (data === undefined && errorUpdateCount > 0)
   const stale = useListStale(data !== undefined, dataUpdatedAt, failed)
   const open = (data ?? []).filter((a) => !PRE_CHAIN.includes(a.order.status))
+  const disputeNotes = useDisputeNotes(data?.map((a) => a.order))
 
   return (
     <div className="w-full space-y-4">
       <Announce text={announcement(open, stale, clock())} testId="stood-down-orders-announce" />
+      <DisputeNotes notes={disputeNotes.notes} />
       {failed && (
         <p className="text-center text-sm text-lp-danger" role="alert">
           Assignments could not be loaded. This page tries again by itself.
@@ -43,6 +46,7 @@ export function StoodDownOrders() {
           key={a.order.id}
           assignment={a}
           stale={stale}
+          notes={disputeNotes.api}
           onRefetch={() => qc.invalidateQueries({ queryKey: ['stoodDownAssignments'] })}
         />
       ))}

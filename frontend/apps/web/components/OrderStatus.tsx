@@ -35,10 +35,14 @@ import { EscrowLocked } from '@/components/EscrowLocked'
 import { LpReputationCard } from '@/components/LpReputationCard'
 import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
+import { DISPUTE_GONE_PAGE_DECIDED, gonePageText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
+import { DISPUTE_DECIDED_LINE, DISPUTE_DECIDED_SENTENCE, disputeFormKey, disputePhase, settledWithDispute } from '@lolipay/api-client'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
+
+export { disputePhase }
 
 const RAIL_WORDS: Record<Rail, string> = {
   BANK: 'bank account',
@@ -131,6 +135,18 @@ export function OrderStatus({ id, submitFn }: Props) {
   const toast = useToast()
   const [sheetOpen, setSheetOpen] = React.useState(false)
   const [disputeOpen, setDisputeOpen] = React.useState(false)
+  const [seenPhase, setSeenPhase] = React.useState<string | null>(null)
+  const [disputeGone, setDisputeGone] = React.useState<{ reply: GoneOrder | null } | false>(false)
+  const currentKey = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    currentKey.current = seenPhase
+  }, [seenPhase])
+  const latestForm = React.useRef<string | null>(null)
+  const openDispute = () => {
+    latestForm.current = formKey
+    setDisputeGone(false)
+    setDisputeOpen(true)
+  }
 
   const lockTx = useSignOrderTx(getCreateTradeTx, submitFn)
   const releaseTx = useSignOrderTx(getConfirmReleaseTx, submitFn)
@@ -202,6 +218,12 @@ export function OrderStatus({ id, submitFn }: Props) {
   const fiatAmount = parseInt(order.fiat_amount, 10)
   const effectiveRate = effectiveIdrPerUsdc(fiatAmount, order.usdc_amount)
 
+  const formKey = disputeFormKey(order)
+  if (seenPhase !== formKey) {
+    setSeenPhase(formKey)
+    setDisputeOpen(false)
+  }
+
   const lpPaysFiat = order.flow !== 'TOP_UP'
   const steps = stepsFor(order.status, order.flow)
   const pill = pillFor(order.status, order.flow)
@@ -214,6 +236,13 @@ export function OrderStatus({ id, submitFn }: Props) {
     (order.flow === 'WITHDRAW' && order.status === 'RELEASED' && order.resolution === 'refunded')
   const canPostSettleDispute =
     postSettleDeadlineMs != null && !isPast(postSettleDeadlineMs) && !decidedForUser
+  const sayingDecidedAlready = disputeGone && gonePageText(order, disputeGone.reply) === DISPUTE_GONE_PAGE_DECIDED
+  const decidedLine =
+    settledWithDispute(order) && !sayingDecidedAlready ? (
+      <p className="text-[12px] text-lp-ink-soft" data-testid="dispute-decided-line">
+        {canPostSettleDispute ? DISPUTE_DECIDED_LINE : DISPUTE_DECIDED_SENTENCE}
+      </p>
+    ) : null
 
   const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
   const cannotRefresh =
@@ -226,6 +255,15 @@ export function OrderStatus({ id, submitFn }: Props) {
   return (
     <div className="flex min-h-screen flex-col bg-lp-paper pb-28">
       <main className="flex flex-1 flex-col gap-3.5 px-[18px] pt-4 animate-lp-rise">
+        {disputeGone && (
+          <p
+            className="text-center text-sm text-lp-ink-soft"
+            role="status"
+            data-testid="dispute-gone"
+          >
+            {gonePageText(order, disputeGone.reply)}
+          </p>
+        )}
         {cannotRefresh && !dangerousStale && (
           <p role="status" className="text-[13px] text-lp-ink" data-testid="refresh-failed">
             We could not refresh this order. What you see may be out of date.
@@ -451,7 +489,7 @@ export function OrderStatus({ id, submitFn }: Props) {
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={openDispute}
             >
               Open dispute
             </button>
@@ -465,17 +503,22 @@ export function OrderStatus({ id, submitFn }: Props) {
               <p className="text-center text-[13px] text-lp-muted">
                 Lock your USDC in escrow to start the sale.
               </p>
-              {lockTx.error && (
+              {lockTx.error && lockTx.isUnconfirmed && (
+                <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="lock-unconfirmed">
+                  {submitErrorText('lock', lockTx.error)}
+                </p>
+              )}
+              {lockTx.error && !lockTx.isUnconfirmed && (
                 <p className="text-center text-sm text-lp-danger" role="alert">
-                  {lockTx.error.message}
+                  {submitErrorText('lock', lockTx.error)}
                 </p>
               )}
               <button
                 type="button"
-                disabled={lockTx.isPending}
+                disabled={lockTx.isPending || lockTx.isUnconfirmed}
                 data-testid="lock-usdc"
                 onClick={() => {
-                  lockTx.submit(order.id).then(invalidate).catch(() => {})
+                  lockTx.submit(order.id).catch(() => {}).finally(invalidate)
                 }}
                 className="w-full rounded-lp-cta bg-lp-accent py-4 font-geist text-[15px] font-semibold text-white shadow-lp-cta transition disabled:cursor-not-allowed disabled:opacity-60"
               >
@@ -525,24 +568,29 @@ export function OrderStatus({ id, submitFn }: Props) {
             <p className="text-[13px] text-lp-ink">
               {`Release only after ${formatIDR(fiatAmount)} has actually arrived in your bank.`}
             </p>
-            {releaseTx.error && (
+            {releaseTx.error && releaseTx.isUnconfirmed && (
+              <p className="text-center text-sm text-lp-ink-soft" role="status" data-testid="release-unconfirmed">
+                {submitErrorText('release', releaseTx.error)}
+              </p>
+            )}
+            {releaseTx.error && !releaseTx.isUnconfirmed && (
               <p className="text-center text-sm text-lp-danger" role="alert">
-                {releaseTx.error.message}
+                {submitErrorText('release', releaseTx.error)}
               </p>
             )}
             {}
             <div data-testid="confirm-release">
               <HoldToRelease
                 label={releaseTx.isPending ? 'Releasing…' : 'Hold to release USDC'}
-                onComplete={() => releaseTx.submit(order.id).then(invalidate).catch(() => {})}
-                disabled={releaseTx.isPending || releaseTx.isSuccess}
+                onComplete={() => releaseTx.submit(order.id).catch(() => {}).finally(invalidate)}
+                disabled={releaseTx.isPending || releaseTx.isSuccess || releaseTx.isUnconfirmed}
               />
             </div>
             <button
               type="button"
               className="w-full py-1 text-center text-[13px] font-semibold text-lp-danger underline"
               data-testid="open-dispute"
-              onClick={() => setDisputeOpen(true)}
+              onClick={openDispute}
             >
               Didn&apos;t receive it? Open dispute
             </button>
@@ -581,17 +629,18 @@ export function OrderStatus({ id, submitFn }: Props) {
                   : 'The USDC went back to the provider.'}
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
+            {decidedLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={openDispute}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
                 </button>
-                {order.flow === 'TOP_UP' ? (
+                {order.flow === 'TOP_UP' && !settledWithDispute(order) ? (
                   <p className="text-[11px] text-lp-ink-soft" data-testid="post-settle-dispute-line">
                     Sent the rupiah and got no USDC? You can open a dispute until{' '}
                     {formatDeadline(postSettleDeadlineMs!)}, with your transfer receipt attached.
@@ -629,12 +678,13 @@ export function OrderStatus({ id, submitFn }: Props) {
                 : 'Settled on-chain — this order is complete.'}
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
+            {decidedLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button
                   type="button"
                   data-testid="open-dispute"
-                  onClick={() => setDisputeOpen(true)}
+                  onClick={openDispute}
                   className="text-[13px] font-semibold text-lp-danger underline"
                 >
                   Something wrong? Open a dispute
@@ -683,12 +733,20 @@ export function OrderStatus({ id, submitFn }: Props) {
       <DisputeForm
         orderId={order.id}
         flow={order.flow}
+        key={formKey}
+        phaseKey={formKey}
+        onGone={(reply) => {
+          if (latestForm.current === formKey) setDisputeGone({ reply })
+        }}
         open={disputeOpen}
         onClose={() => setDisputeOpen(false)}
         onSubmitted={() => {
-          setDisputeOpen(false)
           invalidate()
+          if (currentKey.current !== formKey) return
+          setDisputeGone(false)
+          setDisputeOpen(false)
         }}
+        onUnconfirmed={invalidate}
         submitFn={submitFn}
       />
     </div>

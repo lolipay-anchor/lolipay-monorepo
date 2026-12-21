@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
+import { noteServerTime, resetClock } from '@/lib/clock'
 import type { Order } from '@lolipay/api-client'
 
 vi.mock('@/lib/wallet-kit', () => ({ getDefaultKit: vi.fn(() => ({})) }))
@@ -41,6 +42,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
     getConfirmReleaseTx: vi.fn(),
     getMarkPaidTx: vi.fn(),
     getRaiseDisputeTx: vi.fn(),
+    getOrder: vi.fn(),
     getConfirmReceiptMessage: vi.fn(),
     confirmReceipt: vi.fn(),
 
@@ -1004,6 +1006,7 @@ describe('AssignmentCard — Open dispute (WITHDRAW FIAT_PAID)', () => {
   })
 
   function mountFiatPaidWithdrawal() {
+    vi.mocked(apiClient.getOrder).mockResolvedValue(makeOrder({ flow: 'WITHDRAW', status: 'FIAT_PAID' }))
     return render(
       <TestProviders kit={fakeKit}>
         <AssignmentCard
@@ -1317,6 +1320,7 @@ const RELEASE_CONFIRMED =
   'Release confirmed on the network: the USDC has been sent to the buyer. This card changes to RELEASED by itself.'
 const NOT_CONFIRMED =
   'This has not been confirmed yet. It may already have gone through, or may still: if so, this card updates by itself. If nothing has changed, try again now. It cannot happen twice.'
+const DISPUTE_NOT_CONFIRMED = `The dispute on Order #RDER-1 (99.50 USDC, Rp 1.500.000) has not been confirmed yet. It may already be open, or may still open until ${local(RETRY_AT)}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
 const CAPPED_MAX_TIME = 1_790_000_030
 
 const exactText = (text: string) => (_: string, el: Element | null) => el?.textContent === text
@@ -1357,7 +1361,10 @@ describe('AssignmentCard — the release waits for the ledger, and is not offere
     queryClient.clear()
     vi.clearAllMocks()
   })
-  afterEach(drainMocks)
+  afterEach(() => {
+    drainMocks()
+    resetClock()
+  })
 
   it('keeps the sheet open and does not refetch until the release is on the ledger, not when the network merely accepted it', async () => {
     queueReleaseTx()
@@ -1401,6 +1408,23 @@ describe('AssignmentCard — the release waits for the ledger, and is not offere
     expect(screen.getByText('Completed')).toBeTruthy()
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.queryByRole('button', { name: CARD_BUTTON })).toBeNull()
+  })
+
+  it('once the release landed, the clock line over the top-up card is gone with the button', async () => {
+    const sent = Date.now()
+    noteServerTime(new Date(sent - 600_000).toUTCString(), sent, sent)
+    queueStatement()
+    queueReceiptRecorded()
+    queueReleaseTx()
+    const submit = vi.fn().mockResolvedValue({ status: 'SUCCESS', hash: 'deadbeef' })
+    mountCard('FUNDED', submit)
+    expect(screen.getByText(/The clock on this device is about 10 min fast/)).toBeTruthy()
+
+    openSheetAndTick()
+    fireEvent.click(screen.getByRole('button', { name: SIGN_TWICE_LABEL }))
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(RELEASE_CONFIRMED))
+    expect(screen.queryByText(/The clock on this device/)).toBeNull()
   })
 
   it('on a card still reading FUNDED after the release landed, the status line replaces the check-your-account paragraph and the button', async () => {
@@ -1700,11 +1724,14 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
   })
   afterEach(drainMocks)
 
-  const card = (order: Order) => (
-    <TestProviders kit={fakeKit}>
-      <AssignmentCard assignment={{ order }} onRefetch={vi.fn()} />
-    </TestProviders>
-  )
+  const card = (order: Order) => {
+    vi.mocked(apiClient.getOrder).mockResolvedValue(order)
+    return (
+      <TestProviders kit={fakeKit}>
+        <AssignmentCard assignment={{ order }} onRefetch={vi.fn()} />
+      </TestProviders>
+    )
+  }
   const withdrawalToPay = () =>
     makeOrder({ refund_opens_at: nowSecs() + 3600, status: 'FUNDED', flow: 'WITHDRAW', payment_instructions: 'BCA 999 a/n Seller' })
 
@@ -1793,14 +1820,14 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
     expect(screen.getByRole('alert')).toHaveClass('text-lp-danger')
   })
 
-  it('Open dispute whose outcome is unknown says the same sentence, in ink rather than red', async () => {
+  it('Open dispute whose outcome is unknown says its own sentence, in ink rather than red', async () => {
     vi.mocked(apiClient.getRaiseDisputeTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP })
     mockNetwork(async () => ({ status: 'NOT_FOUND' }))
     render(card(makeOrder({ flow: 'WITHDRAW', status: 'FIAT_PAID' })))
 
     fireEvent.click(screen.getByTestId('lp-open-dispute'))
 
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NOT_CONFIRMED))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(DISPUTE_NOT_CONFIRMED))
     expect(screen.getByRole('alert')).not.toHaveClass('text-lp-danger')
   })
 
@@ -1815,11 +1842,11 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
     const view = render(card(order))
 
     fireEvent.click(screen.getByTestId('lp-open-dispute'))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NOT_CONFIRMED))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(DISPUTE_NOT_CONFIRMED))
 
     view.rerender(card({ ...order, status: 'RELEASED' }))
     expect(screen.getByTestId('lp-open-dispute')).toBeTruthy()
-    expect(screen.queryByText(NOT_CONFIRMED)).toBeNull()
+    expect(screen.queryByText(DISPUTE_NOT_CONFIRMED)).toBeNull()
   })
 
   it('an Open dispute pressed at FIAT_PAID whose outcome arrives after the card reads RELEASED leaves nothing under the post-settlement link', async () => {
@@ -1900,6 +1927,7 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
       order: () => makeOrder({ status: 'MATCHED' }),
       queueTx: () => vi.mocked(apiClient.getCreateTradeTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP }),
       press: () => fireEvent.click(screen.getByRole('button', { name: 'Lock USDC' })),
+      unknownText: NOT_CONFIRMED,
     },
     {
       slot: 'Mark fiat paid',
@@ -1910,25 +1938,27 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
         if (!tick.checked) fireEvent.click(tick)
         fireEvent.click(screen.getByRole('button', { name: 'Mark fiat paid — sign' }))
       },
+      unknownText: NOT_CONFIRMED,
     },
     {
       slot: 'Open dispute',
       order: () => makeOrder({ flow: 'WITHDRAW', status: 'FIAT_PAID' }),
       queueTx: () => vi.mocked(apiClient.getRaiseDisputeTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP }),
       press: () => fireEvent.click(screen.getByTestId('lp-open-dispute')),
+      unknownText: DISPUTE_NOT_CONFIRMED,
     },
   ]
 
   it.each(slots)(
     'after an unknown $slot outcome, a definite failure on the next press shows in red',
-    async ({ order, queueTx, press }) => {
+    async ({ order, queueTx, press, unknownText }) => {
       queueTx()
       queueTx()
       mockNetwork(async () => ({ status: 'NOT_FOUND' }))
       render(card(order()))
 
       press()
-      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(NOT_CONFIRMED))
+      await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(unknownText))
 
       vi.mocked(fakeKit.signTransaction).mockRejectedValueOnce(new Error('User rejected transaction'))
       press()

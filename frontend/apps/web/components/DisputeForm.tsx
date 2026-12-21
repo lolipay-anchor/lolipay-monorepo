@@ -3,7 +3,9 @@
 import * as React from 'react'
 import { BottomSheet } from '@lolipay/ui'
 import { isTooManyAttempts, TOO_MANY_ATTEMPTS, type DisputeReason, type Flow } from '@lolipay/api-client'
-import { useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
+import { goneFormText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
+import { OutcomeUnknown } from '@/hooks/useSignOrderTx'
+import { DisputeFormGone, useDisputeSubmit, type SubmitFn } from '@/hooks/useDisputeSubmit'
 
 const NOTE_MAX_LEN = 500
 
@@ -32,27 +34,20 @@ interface Props {
   open: boolean
   onClose: () => void
   onSubmitted: () => void
+  onUnconfirmed?: () => void
+  phaseKey?: string
+  onGone?: (order: GoneOrder | null) => void
 
   submitFn?: SubmitFn
 }
 
-export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitFn }: Props) {
+export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, onUnconfirmed, phaseKey, onGone, submitFn }: Props) {
   const [reason, setReason] = React.useState<DisputeReason | null>(null)
   const [note, setNote] = React.useState('')
   const [file, setFile] = React.useState<File | null>(null)
   const [fileError, setFileError] = React.useState<string | null>(null)
   const fileInputRef = React.useRef<HTMLInputElement>(null)
-  const { submit, isPending, error, reset } = useDisputeSubmit(submitFn)
-
-  React.useEffect(() => {
-    if (open) {
-      setReason(null)
-      setNote('')
-      setFile(null)
-      setFileError(null)
-      reset()
-    }
-  }, [open, reset])
+  const { submit, isPending, error, isUnconfirmed, reset } = useDisputeSubmit(submitFn, phaseKey, onGone)
 
   const reasons = reasonsFor(flow)
   const trimmedNote = note.trim()
@@ -91,8 +86,14 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
     if (!reason) return
     try {
       await submit({ orderId, reason, note: trimmedNote, file })
+      setReason(null)
+      setNote('')
+      setFile(null)
+      setFileError(null)
+      reset()
       onSubmitted()
-    } catch {
+    } catch (e) {
+      if (e instanceof OutcomeUnknown) onUnconfirmed?.()
     }
   }
 
@@ -170,9 +171,14 @@ export function DisputeForm({ orderId, flow, open, onClose, onSubmitted, submitF
         </p>
       )}
 
-      {error && (
+      {error && isUnconfirmed && (
+        <p className="mb-3 text-sm text-lp-ink-soft" role="status" data-testid="dispute-unconfirmed">
+          {submitErrorText('dispute', error)}
+        </p>
+      )}
+      {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : error.message}
+          {error instanceof DisputeFormGone ? goneFormText(error.order) : isTooManyAttempts(error) ? TOO_MANY_ATTEMPTS : submitErrorText('dispute', error)}
         </p>
       )}
 

@@ -99,14 +99,25 @@ post-deadline refund of such a dispute, which needs no attestor — and again on
 is closed on the deployed contract: its `early_release_providers` list is empty,
 so that function refuses every provider.
 
-**What the attestor can do, stated because it is the part that matters.** Marking
-fiat paid moves a trade out of the funded state, and the permissionless refund
-applies only to a funded trade. A compromised attestor *key* therefore cannot
-take anyone's money and cannot send it anywhere, but it can take a deposit off
-the automatic refund path and make the provider's recovery depend on a dispute
-and a resolver instead. That is a liveness cost rather than a custody one, and it
-is the honest ceiling of this key **on its own**. It is not the ceiling of the
-keystore that holds it.
+**What the attestor can do, stated because it is the part that matters.** We
+treat the current escrow's attestor key as exposed. The contract cannot replace
+it, so only new contracts remove it. While the escrow is not paused, this key can
+mark a funded deposit paid, inside that trade's deadline. That moves the trade out
+of the funded state, and the permissionless refund applies only to a funded
+trade. So the key can take a deposit off the automatic refund path and make the
+provider's recovery depend on a dispute and a resolver instead. It moves no money
+and names no destination. Whenever this key co-signs a payment out of escrow,
+someone else must sign too: the resolver; the administrator, if the resolver has
+not acted in time; or the provider, through early release. Early release is closed today only because its list is empty, and the
+administrator can reopen it. After the key marks a deposit paid, the money moves
+only when the provider releases it or a dispute is decided. In every case the
+money can reach only the destinations fixed when the trade was created. On its
+own, this key can delay a provider's money and force a dispute, but it cannot
+move that money anywhere, as long as the provider checks that the rupiah arrived
+before releasing. It is the honest ceiling of this key **on its own**. It is not
+the ceiling of the keystore that holds it. The remedy is a fresh deploy with a
+new attestor key, after which the current escrow will be paused, which stops this
+key from marking deposits paid. It is proposed and not done.
 
 **The SEP-10 signing key.** It signs login challenges and nothing else. Every
 challenge is built with sequence number 0, which the network can never accept, so
@@ -125,9 +136,11 @@ fourth secret"). `src/scripts/sep24-fixtures.ts` and
 and are reachable only from a shell on the host, not from the running service.
 On this host that keystore includes the administrator and resolver identities, so
 a shell on the host is a shell that can sign as either. A grep for
-`Keypair.fromSecret` finds five sites — the three service keys above and these
-two scripts. No queue item exists for this yet; it is named here so that it is
-not discovered.
+`Keypair.fromSecret` in the coordinator's non-test source finds six sites: the
+three service keys above, these two scripts, and a start-up check in
+`src/config/resolver-setting.ts` that derives public keys to compare them with
+the resolver address. That check signs nothing. No queue item exists for this
+yet; it is named here so that it is not discovered.
 
 **No key can name a destination — not the service's, and not an operator's.** No
 function that moves funds out of escrow takes a destination argument. The
@@ -393,14 +406,30 @@ that lost its race cannot emit a phantom event.
 
 ## Authentication and authorisation
 
-- **Roles are re-derived from the database on every authenticated request.** The
-  role claim inside a token is deliberately ignored, so suspending a provider
-  takes effect on its next request: it gets no new orders and is no longer given
-  a user's bank account to pay. Its orders with no USDC locked yet are cancelled.
-  Where USDC is already locked, it can still release a top-up that was paid, or
-  mark as paid a withdrawal it has already paid. It can also take back its stake,
-  after the staking contract's waiting time. A newly approved provider gets access
-  without a new token.
+- **Each HTTP request made with a token works out its role again.** The role
+  claim inside a token is deliberately ignored. Every such request needs an
+  active wallet link, and a SEP-10 token always gets the plain user role. The
+  SEP-24 interactive pages carry their own short-lived credential instead. They
+  also need an active wallet link, and they do not work out a role. The SEP-24
+  status page needs no credential at all, as described below. A provider's role
+  is read from its provider record on each request, and a newly approved
+  provider gets access without a new token. The administrator and resolver roles
+  come from the service's settings, so changing either needs a settings change
+  and a restart.
+- **Suspending or revoking a provider takes effect on its next request.** It gets
+  no new orders and is no longer given a user's bank account to pay. Its orders
+  whose USDC lock has not been seen yet are cancelled. If a withdrawal's lock
+  lands after that, the order reopens. If a deposit's USDC is locked after that,
+  the order is held back and left as it is, unless the trade is then marked paid
+  or released on chain. Where USDC is already locked, the provider can still
+  release a deposit that was paid. It can also mark any funded withdrawal as
+  paid, whether or not it paid the user, until that trade's confirmation
+  deadline. The contract does not check the provider's standing, and the service
+  still builds that transaction for a suspended or revoked provider. Once a
+  withdrawal is marked paid, no automatic refund applies. The user's remedy is a
+  dispute, decided by the resolver, or by the administrator if the resolver does
+  not act in time. The provider can also take back its stake, after the staking
+  contract's waiting time.
 - **The signature algorithm is pinned** everywhere a token is verified, rather
   than trusting the algorithm a token claims for itself.
 - **The app's login challenge is a self-verifying token** carrying its own HMAC,
@@ -506,31 +535,33 @@ Stated plainly rather than omitted.
   signer the service cannot reach — is a mainnet precondition, and the finding is
   open as internal queue item 514.
 
-  **Planned remedy.** Stellar's test network resets on 16 December 2026
-  (developers.stellar.org/docs/learn/fundamentals/networks), which removes this
-  deployment. Both contracts will then be deployed again with the administrator
-  and the resolver set in the constructor to two separate wallets, both held by
-  one person off the host, so no key on the host holds either role on the new
-  deployment. As the entry on administrator and resolver below says, one person
+  **Planned remedy.** A test network reset expected on 16 December 2026 did not
+  happen, and the current contracts are still live. The plan is now a fresh
+  deploy without a reset. It is proposed and not done. Both contracts will be
+  deployed again with the administrator and the resolver set in the constructor
+  to two separate wallets, both held by one person off the host, so no key on the
+  host holds either role on the new deployment. The old contracts will then be
+  paused. Once every trade on the old escrow has settled and every dispute has
+  its verdict, the old role accounts will be locked on chain so that those
+  accounts can no longer sign. As the entry on administrator and resolver below says, one person
   holding both is still one party. This moves the keys off the host, it does not
   separate control. The escrow
   constructor requires the administrator's signature and refuses any two of the
-  administrator, resolver and attestor being equal (`:43-62`). The staking
-  constructor requires the administrator's signature
-  (`contracts/staking/src/lib.rs:29-38`) but does not refuse an administrator
-  equal to the resolver, so the new deployment will keep them distinct by choice
-  of addresses, not by a check. The contract code will be built off the host
+  administrator, resolver and attestor being equal. The staking constructor
+  requires the administrator's signature, but its current source does not refuse
+  an administrator equal to the resolver, so the deploy checks must keep them
+  distinct. The contract code will be built off the host
   from a tagged commit, with its hash published beside the deploy transactions.
   The administrator will get an offline backup signer, and the old administrator
   and resolver identities will be removed from the host keystore and from the
-  local and off-site backups that hold them. The evidence will be
+  host's local encrypted backups, which keep them for about 60 days. The evidence will be
   on chain: the deploy transactions signed by the administrator, and
-  `get_config` on both contracts. What stays on the host is the attestor, which
-  cannot move funds on its own but can mark a top-up paid, which stops the
-  escrow's permissionless refund (`refund`, `:376-380`) and leaves the provider to recover the
+  `get_config` on both contracts. What will stay on the host is a new attestor
+  key, which cannot move funds on its own but can mark a deposit paid, which stops the
+  escrow's permissionless refund (`refund`) and leaves the provider to recover the
   USDC through a dispute; and the refund fee payer and SEP-10 signing key, which
-  no contract names. This addresses the administrator and the resolver only. The
-  resolver stays a single key, not a multisig, so the dispute-resolution entry
+  no contract names. Moving keys off the host covers the administrator and the
+  resolver only. The resolver stays a single key, not a multisig, so the dispute-resolution entry
   below is unchanged, and the rest of the mainnet precondition above (queue item
   514) stays open. Until the redeploy, everything above in this bullet remains
   true.

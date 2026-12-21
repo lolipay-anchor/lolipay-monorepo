@@ -2,13 +2,12 @@
 
 import * as React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { rpc, TransactionBuilder } from '@stellar/stellar-sdk'
 import { useWallet } from '@lolipay/wallet'
 import { checkUsdcTrustline, buildChangeTrustXdr, networkPassphrase } from '@/lib/trustline'
 import { USDC_CODE } from '@/lib/usdcAsset'
 import { useToast } from '@/components/Toast'
-
-const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL ?? 'https://soroban-testnet.stellar.org'
+import { submitErrorText } from '@/lib/submit-text'
+import { defaultSubmit, OutcomeUnknown } from '@/hooks/useSignOrderTx'
 
 export function TrustlineNotice() {
   const wallet = useWallet()
@@ -17,6 +16,7 @@ export function TrustlineNotice() {
   const address = wallet.address
   const [busy, setBusy] = React.useState(false)
   const [err, setErr] = React.useState<string | null>(null)
+  const [unconfirmed, setUnconfirmed] = React.useState(false)
 
   const { data: state } = useQuery({
     queryKey: ['trustline', address],
@@ -41,21 +41,19 @@ export function TrustlineNotice() {
 
   const addTrustline = async () => {
     setErr(null)
+    setUnconfirmed(false)
     setBusy(true)
     try {
       const xdr = await buildChangeTrustXdr(address)
       const signed = await wallet.signTransaction(xdr, networkPassphrase)
-      const server = new rpc.Server(RPC_URL)
-      const tx = TransactionBuilder.fromXDR(signed, networkPassphrase)
-      const res = await server.sendTransaction(tx)
-      if (res.status !== 'PENDING') throw new Error(`Submission failed (${res.status})`)
-      await new Promise((r) => setTimeout(r, 4000))
-      await qc.invalidateQueries({ queryKey: ['trustline', address] })
+      await defaultSubmit(signed, networkPassphrase)
+      qc.setQueryData(['trustline', address], 'ok')
       toast(`${USDC_CODE} enabled — you can now receive USDC`, 'success')
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Failed to add trustline'
+      const msg = e instanceof Error ? submitErrorText('trustline', e) : 'Failed to add trustline'
       setErr(msg)
-      toast(msg, 'error')
+      setUnconfirmed(e instanceof OutcomeUnknown)
+      if (!(e instanceof OutcomeUnknown)) toast(msg, 'error')
     } finally {
       setBusy(false)
     }
@@ -71,7 +69,11 @@ export function TrustlineNotice() {
         </p>
       </div>
       {err && (
-        <p className="text-xs text-lp-danger" role="alert">
+        <p
+          className={unconfirmed ? 'text-xs text-lp-ink-soft' : 'text-xs text-lp-danger'}
+          role={unconfirmed ? 'status' : 'alert'}
+          data-testid={unconfirmed ? 'trustline-unconfirmed' : undefined}
+        >
           {err}
         </p>
       )}

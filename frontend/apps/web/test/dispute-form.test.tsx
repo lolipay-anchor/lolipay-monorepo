@@ -200,7 +200,7 @@ describe('DisputeForm', () => {
     })
   })
 
-  it('re-opening the sheet resets reason/note/file/error', () => {
+  it('re-opening the sheet keeps reason and note until a dispute is sent or the order changes phase', () => {
     const { rerender } = render(
       <TestProviders>
         <DisputeForm orderId="ord-d1" flow="TOP_UP" open onClose={vi.fn()} onSubmitted={vi.fn()} />
@@ -220,8 +220,8 @@ describe('DisputeForm', () => {
       </TestProviders>,
     )
 
-    expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('')
-    expect(screen.getByTestId('dispute-reason-OTHER')).toHaveAttribute('aria-pressed', 'false')
+    expect((screen.getByTestId('dispute-note') as HTMLTextAreaElement).value).toBe('draft note')
+    expect(screen.getByTestId('dispute-reason-OTHER')).toHaveAttribute('aria-pressed', 'true')
   })
   describe('evidence file', () => {
     const LIMIT_TEXT =
@@ -360,7 +360,7 @@ describe('DisputeForm', () => {
       expect(mockPostDispute).toHaveBeenLastCalledWith(expect.anything(), 'ord-d1', expect.objectContaining({ evidenceUrl: 'evidence/two.png' }))
     })
 
-    it('reopening the form forgets earlier uploads, so the same file object uploads again', async () => {
+    it('reopening the form keeps the earlier upload, so the same file object is not uploaded again', async () => {
       mockUploadDisputeEvidence.mockResolvedValue({ evidence_url: 'evidence/one.png' })
       const submitFn = vi.fn().mockRejectedValue(new Error('wallet cancelled'))
       const f = png()
@@ -381,9 +381,10 @@ describe('DisputeForm', () => {
 
       rerender(ui(false))
       rerender(ui(true))
-      fill()
       fireEvent.click(screen.getByTestId('dispute-submit'))
-      await waitFor(() => expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(submitFn).toHaveBeenCalledTimes(2))
+      expect(mockUploadDisputeEvidence).toHaveBeenCalledTimes(1)
+      expect(mockPostDispute.mock.calls[1][2].evidenceUrl).toBe('evidence/one.png')
     })
 
     it('a 429 shows the too-many-attempts sentence, not the raw throttler text', async () => {

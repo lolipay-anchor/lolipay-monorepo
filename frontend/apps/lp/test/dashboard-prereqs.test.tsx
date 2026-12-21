@@ -3,6 +3,7 @@ import { render, screen, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestProviders, fakeKit } from './helpers'
 import { queryClient } from '@/app/providers'
+import { noteServerTime, resetClock } from '@/lib/clock'
 import { PrereqCard } from '@/components/PrereqCard'
 import type { Eligibility, LpMe, PaymentMethod } from '@lolipay/api-client'
 
@@ -200,5 +201,42 @@ describe('the dashboard shows the three prerequisites with honest ticks', () => 
   it('floors the printed age to whole seconds rather than rounding it up', () => {
     mount(provider({ lastHeartbeatAt: new Date(T0 - 119_600).toISOString() }), ready)
     expect(screen.getByText('last seen 119 s ago')).toBeTruthy()
+  })
+})
+
+const serverIs = (deltaMs: number) => {
+  const sent = Date.now()
+  noteServerTime(new Date(sent + deltaMs).toUTCString(), sent, sent)
+}
+
+describe('the heartbeat the server stamped is read in device time', () => {
+  beforeEach(() => {
+    queryClient.clear()
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+  })
+  afterEach(() => {
+    resetClock()
+    vi.useRealTimers()
+  })
+
+  it('a device an hour fast prints 6 seconds for a beat the server stamped 5 seconds ago, the one second being the margin of the offset', () => {
+    serverIs(-3_600_000)
+    mount(provider({ lastHeartbeatAt: new Date(T0 - 3_600_000 - 5_000).toISOString() }), ready)
+    expect(screen.getByText('last seen 6 s ago')).toBeTruthy()
+  })
+
+  it('says not yet for a provider who never checked in, also on a device an hour fast', () => {
+    serverIs(-3_600_000)
+    mount(provider({ lastHeartbeatAt: null, online: true, matchable: false }), ready)
+    expect(screen.getByText('not yet')).toBeTruthy()
+    expect(tick('heartbeat')).toBe('false')
+  })
+
+  it('the keeper\'s own beat stays in device time', () => {
+    serverIs(-3_600_000)
+    queryClient.setQueryData(['lpLastBeat'], T0 - 7_000)
+    mount(provider({ lastHeartbeatAt: null }), ready)
+    expect(screen.getByText('last seen 7 s ago')).toBeTruthy()
   })
 })

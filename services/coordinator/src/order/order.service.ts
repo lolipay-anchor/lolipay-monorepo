@@ -554,7 +554,7 @@ export class OrderService {
     const config = await this.getConfig();
     if (!canDispute(currentOrder)) {
       throw new ConflictException(
-        'A dispute cannot be opened on this order now. Reload the page to see its status.',
+        `A dispute cannot be opened on this order now. One may already be open on it, or the time for it may be over. Reload the page to check. If you do not find the order there, write to support@lolipay.app and name case #${orderId.slice(-6).toUpperCase()}.`,
       );
     }
 

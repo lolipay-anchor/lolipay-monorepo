@@ -72,7 +72,6 @@ type EditableFields = {
   disputeWindowSecs: number
   requireProof: boolean
   autoRefund: boolean
-  postSettleDisputeWindowSecs: number
   dailyLimitByTier: DailyLimits
 }
 
@@ -90,7 +89,6 @@ function configToForm(cfg: AdminConfig): EditableFields {
     disputeWindowSecs: cfg.disputeWindowSecs,
     requireProof: cfg.requireProof,
     autoRefund: cfg.autoRefund,
-    postSettleDisputeWindowSecs: cfg.postSettleDisputeWindowSecs,
     dailyLimitByTier: limitsFromConfig(cfg.dailyLimitByTier),
   }
 }
@@ -236,10 +234,6 @@ function ConfigForm({ initial }: { initial: AdminConfig }) {
   const payWindowErr = validatePayWindow(form.payWindowSecs)
   const confirmWindowErr = validatePositiveInt(form.confirmWindowSecs, 'confirmWindowSecs')
   const disputeWindowErr = validatePositiveInt(form.disputeWindowSecs, 'disputeWindowSecs')
-  const postSettleWindowErr = validatePositiveInt(
-    form.postSettleDisputeWindowSecs,
-    'postSettleDisputeWindowSecs',
-  )
   const dailyLimitFloorUsdc = dailyLimitFloor(minOrderErr ? initial.minOrder : form.minOrder)
   const dailyLimitErr = validateDailyLimits(form.dailyLimitByTier, dailyLimitFloorUsdc)
 
@@ -254,7 +248,6 @@ function ConfigForm({ initial }: { initial: AdminConfig }) {
     !!payWindowErr ||
     !!confirmWindowErr ||
     !!disputeWindowErr ||
-    !!postSettleWindowErr ||
     !!dailyLimitErr
 
   const original = React.useMemo(() => configToForm(initial), [initial])
@@ -388,18 +381,6 @@ function ConfigForm({ initial }: { initial: AdminConfig }) {
           hint={form.autoRefund ? 'Expired orders auto-refund via the server-signed cron' : 'Manual resolution only'}
           testId="auto-refund-toggle"
         />
-
-        <div className="h-px bg-lp-line-2" />
-
-        <NumberField
-          label="Post-settlement dispute window (seconds)"
-          value={form.postSettleDisputeWindowSecs}
-          onChange={(v) => set('postSettleDisputeWindowSecs', v)}
-          disabled={mutation.isPending}
-          min={1}
-          hint="How long after release/refund either party may still open a dispute."
-        />
-        {postSettleWindowErr && <p className="text-xs text-lp-danger">{postSettleWindowErr}</p>}
       </section>
 
       {}
@@ -446,11 +427,12 @@ function ConfigForm({ initial }: { initial: AdminConfig }) {
         {confirmWindowErr && <p className="text-xs text-lp-danger">{confirmWindowErr}</p>}
 
         <NumberField
-          label="Dispute window (seconds)"
+          label="Resolver dispute window, deposits only (seconds)"
           value={form.disputeWindowSecs}
           onChange={(v) => set('disputeWindowSecs', v)}
           disabled={mutation.isPending}
           min={1}
+          hint="If a deposit is not marked as paid, the resolver can open a dispute while the USDC is still locked, until this many seconds after the confirm window ends. This does not set the time for a dispute after settlement: the escrow contract sets that. A change applies only to new orders."
         />
         {disputeWindowErr && <p className="text-xs text-lp-danger">{disputeWindowErr}</p>}
       </section>

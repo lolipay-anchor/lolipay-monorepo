@@ -404,7 +404,7 @@ describe('endpoints', () => {
       platformWallet: 'GPLATFORM', minOrder: '10000000', maxOrder: '100000000000',
       payWindowSecs: 3600, confirmWindowSecs: 7200, disputeWindowSecs: 86400,
       paused: false, updatedAt: '2026-06-01T00:00:00Z',
-      requireProof: false, autoRefund: false, postSettleDisputeWindowSecs: 3600,
+      requireProof: false, autoRefund: false,
     }
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => mockConfig })
 
@@ -428,7 +428,7 @@ describe('endpoints', () => {
       platformWallet: 'GPLATFORM', minOrder: '10000000', maxOrder: '100000000000',
       payWindowSecs: 3600, confirmWindowSecs: 7200, disputeWindowSecs: 86400,
       paused: false, updatedAt: '2026-07-01T00:00:00Z',
-      requireProof: false, autoRefund: false, postSettleDisputeWindowSecs: 3600,
+      requireProof: false, autoRefund: false,
     }
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => mockConfig })
 
@@ -450,14 +450,13 @@ describe('endpoints', () => {
       platformWallet: 'GPLATFORM', minOrder: '20000000', maxOrder: '200000000000',
       payWindowSecs: 1800, confirmWindowSecs: 3600, disputeWindowSecs: 43200,
       paused: false, updatedAt: '2026-07-08T00:00:00Z',
-      requireProof: true, autoRefund: true, postSettleDisputeWindowSecs: 1800,
+      requireProof: true, autoRefund: true,
     }
     fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => mockConfig })
 
     const patch = {
       requireProof: true,
       autoRefund: true,
-      postSettleDisputeWindowSecs: 1800,
       payWindowSecs: 1800,
       confirmWindowSecs: 3600,
       disputeWindowSecs: 43200,
@@ -473,7 +472,6 @@ describe('endpoints', () => {
     expect(sentBody).toEqual(patch)
     expect(result.requireProof).toBe(true)
     expect(result.autoRefund).toBe(true)
-    expect(result.postSettleDisputeWindowSecs).toBe(1800)
   })
 
   it('getAdminOrders: GETs /admin/orders with optional status filter', async () => {
@@ -798,6 +796,14 @@ describe('endpoints', () => {
     await getLpEligibility(client)
     expect(fetchMock.mock.calls[0][1].cache).toBe('no-store')
     expect('cache' in fetchMock.mock.calls[1][1]).toBe(false)
+  })
+
+  it('a 204 answer returns undefined without reading a body', async () => {
+    const { client, fetchMock } = makeClient()
+    const json = vi.fn(async () => { throw new Error('no body') })
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 204, json })
+    await expect(client.request('DELETE', '/x')).resolves.toBeUndefined()
+    expect(json).not.toHaveBeenCalled()
   })
 
   it('getAssignments does not call the callback when the read fails', async () => {

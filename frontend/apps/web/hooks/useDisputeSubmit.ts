@@ -1,12 +1,14 @@
 'use client'
 
 import * as React from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, postDispute, uploadDisputeEvidence } from '@lolipay/api-client'
-import type { DisputeReason } from '@lolipay/api-client'
+import type { DisputeReason, Order } from '@lolipay/api-client'
 import { useWallet } from '@lolipay/wallet'
 import { client } from '@/lib/client'
-import { defaultSubmit, type SubmitFn } from '@/hooks/useSignOrderTx'
+import { disputeFormKey } from '@lolipay/api-client'
+import type { GoneOrder } from '@/lib/submit-text'
+import { defaultSubmit, OutcomeUnknown, type SubmitFn } from '@/hooks/useSignOrderTx'
 
 export type { SubmitFn }
 
@@ -18,9 +20,15 @@ export interface DisputeInput {
   file?: File | null
 }
 
-export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
-  const wallet = useWallet()
+export class DisputeFormGone extends Error {
+  constructor(readonly order: GoneOrder | null = null) {
+    super('DisputeFormGone')
+  }
+}
 
+export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit, phaseKey?: string, onGone?: (order: GoneOrder | null) => void) {
+  const wallet = useWallet()
+  const queryClient = useQueryClient()
   const uploaded = React.useRef<{ file: File; evidenceUrl: string } | null>(null)
 
   const { mutateAsync, isPending, error, reset: resetMutation } = useMutation({
@@ -45,7 +53,25 @@ export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
         throw e
       }
       const { dispute_tx } = dispute
+      const moved = () => {
+        const now = queryClient.getQueryData<Order>(['order', orderId])
+        return phaseKey !== undefined && !!now && disputeFormKey(now) !== phaseKey
+      }
+      if (phaseKey !== undefined && disputeFormKey(dispute.order) !== phaseKey) {
+        queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+        onGone?.(dispute.order)
+        throw new DisputeFormGone(dispute.order)
+      }
+      if (moved()) {
+        onGone?.(null)
+        throw new DisputeFormGone()
+      }
       const signedXdr = await wallet.signTransaction(dispute_tx.xdr, dispute_tx.networkPassphrase)
+      if (moved()) {
+        queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+        onGone?.(null)
+        throw new DisputeFormGone()
+      }
       return submitFn(signedXdr, dispute_tx.networkPassphrase)
     },
   })
@@ -59,6 +85,7 @@ export function useDisputeSubmit(submitFn: SubmitFn = defaultSubmit) {
     submit: mutateAsync,
     isPending,
     error: error as Error | null,
+    isUnconfirmed: error instanceof OutcomeUnknown,
     reset,
   }
 }

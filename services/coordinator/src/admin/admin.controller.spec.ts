@@ -508,7 +508,6 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
       'dailyLimitByTier at the ten-million ceiling itself',
       { dailyLimitByTier: { BRONZE: 10000000, SILVER: 10000000, TRUSTED: 10000000, GOLD: 10000000 } },
     ],
-    ['postSettleDisputeWindowSecs', { postSettleDisputeWindowSecs: 1800 }],
     ['payWindowSecs at the usable floor, twice the on-chain minimum', { payWindowSecs: 1200 }],
     ['confirmWindowSecs', { confirmWindowSecs: 900 }],
     ['disputeWindowSecs', { disputeWindowSecs: 3600 }],
@@ -549,8 +548,7 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
       'dailyLimitByTier beyond the safe-integer range, where the enforced value is not the typed one',
       { dailyLimitByTier: { BRONZE: 1e21, SILVER: 333, TRUSTED: 666, GOLD: 2222 } },
     ],
-    ['postSettleDisputeWindowSecs zero', { postSettleDisputeWindowSecs: 0 }],
-    ['postSettleDisputeWindowSecs over the 7-day cap', { postSettleDisputeWindowSecs: 604801 }],
+    ['disputeWindowSecs one over the 30-day cap', { disputeWindowSecs: 2_592_001 }],
     ['payWindowSecs below the usable floor', { payWindowSecs: 599 }],
     ['payWindowSecs at the contract floor, which leaves zero seconds to sign', { payWindowSecs: 600 }],
     ['confirmWindowSecs zero', { confirmWindowSecs: 0 }],
@@ -656,6 +654,14 @@ describe('AdminController LP status routes — UUID validation (L1)', () => {
       .expect(409);
 
     expect(res.body.message).toBe(CONFIG_WRITE_CONFLICT_SENTENCE);
+  });
+
+  it('PATCH /admin/config refuses postSettleDisputeWindowSecs, which no longer decides anything', async () => {
+    await request(app.getHttpServer())
+      .patch('/admin/config')
+      .send({ postSettleDisputeWindowSecs: 1800 })
+      .expect(400);
+    expect(mockAdminService.updateConfigTransactional).not.toHaveBeenCalled();
   });
 
   it('PATCH /admin/config still rejects an unknown field (forbidNonWhitelisted)', async () => {
