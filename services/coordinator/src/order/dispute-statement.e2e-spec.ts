@@ -523,6 +523,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
       it('the event of the same dispute fills the time in between: the statement is still saved, with its file, because it is the same round', async () => {
         const o = await pageFirst();
         setChain(disputedChain(T1));
+        const before = await keys();
         const spy = injectAtStore(async () => {
           await indexer.applyEvent(disputedEv(o, userKp.publicKey(), 1, T1));
         });
@@ -537,6 +538,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
         const saved = await slots(o.id);
         expect(saved.lp).toBe('provider words');
         expect(saved.lpFile).toBeTruthy();
+        expect((await keys()).filter((k: string) => !before.includes(k))).toEqual([saved.lpFile]);
       });
     });
 
