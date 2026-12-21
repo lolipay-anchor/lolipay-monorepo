@@ -95,7 +95,7 @@ ROWS = [
     ("credential_placeholder_decoy", "pass" + 'word = "change' + 'me12"', 0),
     ("sk_glued_decoy_digits_before", "s" + "k-example" + "1234567890123" + SK, 1),
     ("sk_glued_decoy_letter_digit_before", "s" + "k-example" + "a1b2c3d4e5f6g" + SK, 1),
-    ("accepted_gap_sk_glued_decoy_letters_before", "s" + "k-example" + "abcdefghijklm" + SK, 0),
+    ("sk_glued_decoy_letters_before", "s" + "k-example" + "abcdefghijklm" + SK, 1),
     ("sk_placeholder_past_char_200_refused", "s" + "k-" + "a" * 250 + "example", 1),
     ("xox_placeholder_past_char_200_refused", XOX + "a" * 250 + "example", 1),
     ("xox_glued_decoy", "z" + XOX + "example-" + XOX + "1" * 12, 1),
@@ -156,7 +156,6 @@ OWN_ALPHABET = "a fixed-length key followed by a character of its own alphabet r
 ACCEPTED = [
     ("skproj", "*", "*", "the sk- body stops at the dash after proj, so no sk-proj- key is ever matched", "852"),
     ("sk", "task", "*", "two letters before sk- are let through so words like task and disk stay quiet", "852"),
-    ("sk", "<decoy>", "*", "a glued sk-example decoy puts two letters before the real key", "852"),
     ("akia", "*", "Z", OWN_ALPHABET, "856"),
     ("akia", "*", "2", OWN_ALPHABET, "856"),
     ("akia", "*", "S", OWN_ALPHABET, "856"),
@@ -202,6 +201,7 @@ SLOW = [
     ("credential_lt_160k_under_1s", LT_PASS + "<" * 160000 + '"'),
     ("credential_lt_160k_example_under_1s", LT_PASS + "<" * 160000 + 'example"'),
     ("ghp_short_bodies_165k_under_1s", (GHP + "a" * 29) * 5000 + "example"),
+    ("sk_run_of_sk_160k_under_1s", "s" + "k-" + "sk" * 80000 + "example"),
 ]
 slow = 0
 for name, line in SLOW:
