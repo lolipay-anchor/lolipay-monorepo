@@ -31,6 +31,9 @@ SHAPE = "S" + "B" * 55
 AIZA = "AI" + "za" + "b" * 34
 SK = "s" + "k-" + "Q7r" * 8
 XOX = "xo" + "xb-"
+GHP = "gh" + "p_"
+GHP_REAL = GHP + "Q7r" * 12
+LT_PASS = "pass" + 'word = "'
 
 ROWS = [
     ("aiza_alone", AIZA + "b", 1),
@@ -81,6 +84,12 @@ ROWS = [
     ("akia_alone", "AK" + "IA" + "B" * 16, 1),
     ("hex_key_alone", "0" + "x" + "ab" * 32, 1),
     ("ghp_alone", "gh" + "p_" + "a" * 32, 1),
+    ("ghp_glued_decoy_digits_before", GHP + "example" + "1" * 20 + GHP_REAL, 1),
+    ("ghp_glued_digits_then_example_after", GHP_REAL + "1" * 20 + "example", 1),
+    ("ghp_placeholder_past_char_200_refused", GHP + "a" * 250 + "example", 1),
+    ("ghp_decoy_short_stays_quiet", GHP + "example" + "1" * 23, 0),
+    ("credential_lt_lt_gt_not_placeholder", LT_PASS + "<<>q7Rz9wKp" + '"', 1),
+    ("credential_angle_placeholder_quiet", LT_PASS + "<your token>" + '"', 0),
     ("xox_alone", XOX + "1" * 12, 1),
     ("credential_alone", "pass" + 'word = "q7Rz9wKp2m"', 1),
     ("credential_placeholder_decoy", "pass" + 'word = "change' + 'me12"', 0),
@@ -141,7 +150,7 @@ SHAPES = {
     "hex": ("0" + "x", "example", "0" + "x" + rs(64, string.digits + "abcdef")),
     "pem": ("-----BEGIN ", "example", "-----BEGIN " + "PRIVATE KEY-----"),
 }
-PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", "\\n", "\\t", "Bearer ", "key=", "task", "S", '{"k":"', "//", "\u00e9", "<decoy>", "<decoy-apart>"]
+PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", "\\n", "\\t", "Bearer ", "key=", "task", "S", '{"k":"', "//", "\u00e9", "<decoy>", "<decoy-apart>", "<decoy-long>"]
 SUFFIXES = ["", '"', "x", "Z", "-", "_", "-x", "\\n", "%22", ".", ",", "2", "S"]
 OWN_ALPHABET = "a fixed-length key followed by a character of its own alphabet reads as one longer string"
 ACCEPTED = [
@@ -169,7 +178,7 @@ used = [0] * len(ACCEPTED)
 cells = misses = stale = 0
 for shape, (family, word, token) in SHAPES.items():
     for pre in PREFIXES:
-        text = {"<decoy>": family + word, "<decoy-apart>": family + word + token[len(family + word):] + " "}.get(pre, pre)
+        text = {"<decoy>": family + word, "<decoy-long>": family + word + "1" * 30, "<decoy-apart>": family + word + token[len(family + word):] + " "}.get(pre, pre)
         for suf in SUFFIXES:
             cells += 1
             got = scan(text + token + suf)
@@ -190,6 +199,9 @@ print(f"grid {cells} cells, {misses} unaccepted miss, {stale} stale accepted, {l
 SLOW = [
     ("xox_placeholder_20k_under_1s", ("xo" + "xb-") * 4000 + "example"),
     ("sk_short_bodies_32k_under_1s", ("s" + "k-12345") * 4000 + "example"),
+    ("credential_lt_160k_under_1s", LT_PASS + "<" * 160000 + '"'),
+    ("credential_lt_160k_example_under_1s", LT_PASS + "<" * 160000 + 'example"'),
+    ("ghp_short_bodies_165k_under_1s", (GHP + "a" * 29) * 5000 + "example"),
 ]
 slow = 0
 for name, line in SLOW:

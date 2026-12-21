@@ -2,7 +2,7 @@
 import sys, re, base64, binascii, traceback
 
 PLACEHOLDER = re.compile(
-    r"your[_-]?|example|sample|dummy|placeholder|changeme|<[^>]+>|xxxx|test[_-]?key|redacted|\.\.\.",
+    r"your[_-]?|example|sample|dummy|placeholder|changeme|<[^<>]+>|xxxx|test[_-]?key|redacted|\.\.\.",
     re.IGNORECASE,
 )
 
@@ -14,7 +14,7 @@ PATTERNS = [
     (re.compile(r"(?=(AIza[0-9A-Za-z_\-]{35}))"), "Google API key"),
     (re.compile(r"(?=(xox[baprs]-[0-9A-Za-z-]{10,200}))"), "Slack token"),
     (re.compile(r"(?=((?<![A-Za-z]{2})sk-[A-Za-z0-9]{20,200}))"), "generic sk- key"),
-    (re.compile(r"ghp_[A-Za-z0-9]{30,}"), "GitHub token"),
+    (re.compile(r"(?=(ghp_[A-Za-z0-9]{30,36}))"), "GitHub token"),
     (re.compile(r"(?i)(?:secret|private[_-]?key|seed|mnemonic|api[_-]?key|apikey|access[_-]?token|password|passwd|client[_-]?secret)\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"), "hardcoded credential"),
 ]
 
