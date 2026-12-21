@@ -77,6 +77,7 @@ export function validatePaymentDestination(raw: unknown): string {
   );
 }
 
+export const SLASH_DEADLINE_READ_MS = 2000;
 const FUNDED_OR_LATER = ['FUNDED', 'FIAT_PAID', 'RELEASED', 'REFUNDED', 'DISPUTED'];
 const OPEN_STATUSES = [...PRE_CHAIN_STATUSES, 'FUNDED', 'FIAT_PAID', 'DISPUTED'];
 
@@ -423,12 +424,22 @@ export class OrderService {
 
   private async slashDeadlineFor(order: any): Promise<number | null> {
     if (!order.resolution) return null;
+    let timer: NodeJS.Timeout | undefined;
+    const gaveUp = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), SLASH_DEADLINE_READ_MS);
+    });
+    const read = this.stellar
+      .getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId)
+      .then((onChain) => {
+        if (!onChain || onChain.status === 'DISPUTED') return null;
+        const deadline = onChain.slashDeadline ?? 0n;
+        return deadline > 0n ? Number(deadline) : null;
+      })
+      .catch(() => null);
     try {
-      const onChain = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId);
-      const deadline = onChain?.slashDeadline ?? 0n;
-      return deadline > 0n ? Number(deadline) : null;
-    } catch {
-      return null;
+      return await Promise.race([read, gaveUp]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
