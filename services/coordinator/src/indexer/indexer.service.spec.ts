@@ -512,6 +512,23 @@ describe('IndexerService.applyEvent', () => {
     expect(data.settledAt).toEqual(new Date(1_700_000_000 * 1000));
   });
 
+  it('hands the notice writer the settlement it just wrote, so the notice can read the dispute deadline', async () => {
+    const { svc, notifications, stellar } = make('FIAT_PAID', { orderOverrides: { settledAt: null, postSettleDeadline: null } });
+    stellar.getTradeStatusStrict.mockResolvedValue({
+      status: 'RELEASED',
+      settledAt: 1_700_000_000,
+      postSettleDeadline: 1_700_003_600n,
+    });
+    await svc.applyEvent({
+      topic: [TOPIC_RELEASED, tradeIdTopic(TRADE_ID_A)],
+      value: VALUE_EMPTY,
+      contractId: 'CXXX',
+    });
+    const passed = notifications.writeOrderStatus.mock.calls[0][1];
+    expect(passed.postSettleDeadline).toBe(1_700_003_600n);
+    expect(passed.settledAt).toEqual(new Date(1_700_000_000 * 1000));
+  });
+
   it('does not persist a zero deadline, which only ever means not yet settled', async () => {
     const { svc, prisma, stellar } = make('FIAT_PAID');
     stellar.getTradeStatusStrict.mockResolvedValue({

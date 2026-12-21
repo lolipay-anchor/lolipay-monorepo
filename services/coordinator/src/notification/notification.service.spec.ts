@@ -1,4 +1,5 @@
 import { NotificationService } from './notification.service';
+import { formatDeadline } from '../sep24/interactive-page';
 
 describe('NotificationService', () => {
   function make(
@@ -472,11 +473,83 @@ describe('NotificationService', () => {
   describe('RELEASED: the holder of the USDC is told the dispute window is still open', () => {
     it('WITHDRAW/lp: the provider who received the USDC is told the user may still dispute and that a lost dispute can cost their stake', async () => {
       const { svc, prisma } = make();
-      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'RELEASED');
+      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW', settledAt: new Date(Date.now() - 60_000) }, 'RELEASED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GL').body).toBe(
         'The USDC was released to you. Trade complete. The user may still open a dispute on this order for a short time. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.',
       );
+    });
+  });
+
+  describe('the provider notice reads the dispute deadline', () => {
+    const DAY = 86_400_000;
+    const TAIL = 'If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.';
+    const send = async (flow: string, status: string, over: Record<string, unknown>, who: string) => {
+      const { svc, prisma } = make();
+      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow, ...over } as any, status);
+      return prisma.notification.createMany.mock.calls[0][0].data.find((r: any) => r.address === who).body as string;
+    };
+    const future = { settledAt: new Date(Date.now() - DAY), postSettleDeadline: BigInt(Math.floor((Date.now() + DAY) / 1000)) };
+    const past = { settledAt: new Date(Date.now() - 3 * DAY), postSettleDeadline: BigInt(Math.floor((Date.now() - DAY) / 1000)) };
+    const pastNoLatch = { settledAt: new Date(Date.now() - 400 * DAY) };
+
+    it('WITHDRAW RELEASED/lp, deadline ahead: names the date', async () => {
+      const body = await send('WITHDRAW', 'RELEASED', future, 'GL');
+      expect(body).toMatch(/^The USDC was released to you\. Trade complete\. The user may still open a dispute on this order until \d{1,2} \w+ \d{4}(, | at )\d{2}:\d{2} WIB\. /);
+      expect(body).toContain(`until ${formatDeadline(future.postSettleDeadline)}. `);
+      expect(body.endsWith(TAIL)).toBe(true);
+    });
+    it('WITHDRAW RELEASED/lp, deadline passed: no dispute warning', async () => {
+      expect(await send('WITHDRAW', 'RELEASED', past, 'GL')).toBe('The USDC was released to you. Trade complete.');
+    });
+    it('WITHDRAW RELEASED/lp, deadline derived from settledAt and long gone: no dispute warning', async () => {
+      expect(await send('WITHDRAW', 'RELEASED', pastNoLatch, 'GL')).toBe('The USDC was released to you. Trade complete.');
+    });
+    it('TOP_UP REFUNDED/lp, deadline ahead: names the date', async () => {
+      const body = await send('TOP_UP', 'REFUNDED', future, 'GL');
+      expect(body).toMatch(/^The USDC you locked was returned to your wallet in full\. The user may still open a dispute on this order until .+ WIB\. /);
+      expect(body.endsWith(TAIL)).toBe(true);
+    });
+    it('the latched deadline wins over the one derived from settledAt', async () => {
+      const latched = BigInt(Math.floor((Date.now() + 5 * DAY) / 1000));
+      expect(await send('WITHDRAW', 'RELEASED', { settledAt: future.settledAt, postSettleDeadline: latched }, 'GL')).toContain(`until ${formatDeadline(latched)}. `);
+    });
+    it('TOP_UP REFUNDED/lp, deadline passed: no dispute warning', async () => {
+      expect(await send('TOP_UP', 'REFUNDED', past, 'GL')).toBe('The USDC you locked was returned to your wallet in full.');
+    });
+    it('WITHDRAW REFUNDED/lp, deadline passed: points to support, not to a dispute', async () => {
+      expect(await send('WITHDRAW', 'REFUNDED', past, 'GL')).toBe(
+        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, write to support@lolipay.app and name case #O1.',
+      );
+    });
+    it('WITHDRAW REFUNDED/lp, latched deadline ahead: names the date and the Assignments route', async () => {
+      expect(await send('WITHDRAW', 'REFUNDED', future, 'GL')).toBe(
+        `The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, you can open a dispute on it until ${formatDeadline(future.postSettleDeadline)}, on Assignments in the provider app. It cannot bring the USDC back: lolipay has no step that does that.`,
+      );
+    });
+    describe('derived ceiling prints no date, and an order with neither is closed', () => {
+      const derivedOpen = { settledAt: new Date(Date.now() - 60_000) };
+      it('WITHDRAW RELEASED/lp, derived open: "for a short time", no date', async () => {
+        const body = await send('WITHDRAW', 'RELEASED', derivedOpen, 'GL');
+        expect(body).toBe(`The USDC was released to you. Trade complete. The user may still open a dispute on this order for a short time. ${TAIL}`);
+        expect(body).not.toContain('WIB');
+      });
+      it('TOP_UP REFUNDED/lp, derived open: "for a short time", no date', async () => {
+        expect(await send('TOP_UP', 'REFUNDED', derivedOpen, 'GL')).toBe(
+          `The USDC you locked was returned to your wallet in full. The user may still open a dispute on this order for a short time. ${TAIL}`,
+        );
+      });
+      it('WITHDRAW REFUNDED/lp, neither latched nor settledAt: the support route', async () => {
+        expect(await send('WITHDRAW', 'REFUNDED', {}, 'GL')).toBe(
+          'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, write to support@lolipay.app and name case #O1.',
+        );
+      });
+      it('WITHDRAW RELEASED/lp, neither: no dispute warning', async () => {
+        expect(await send('WITHDRAW', 'RELEASED', {}, 'GL')).toBe('The USDC was released to you. Trade complete.');
+      });
+      it('TOP_UP REFUNDED/lp, neither: no dispute warning', async () => {
+        expect(await send('TOP_UP', 'REFUNDED', {}, 'GL')).toBe('The USDC you locked was returned to your wallet in full.');
+      });
     });
   });
 
@@ -492,7 +565,7 @@ describe('NotificationService', () => {
 
     it('TOP_UP/lp: the provider who locked the USDC is told it came back to their own wallet, that the user may still dispute, and that a lost dispute can cost their stake', async () => {
       const { svc, prisma } = make();
-      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'TOP_UP' }, 'REFUNDED');
+      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'TOP_UP', settledAt: new Date(Date.now() - 60_000) }, 'REFUNDED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GL').body).toBe(
         'The USDC you locked was returned to your wallet in full. The user may still open a dispute on this order for a short time. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.',
@@ -508,12 +581,12 @@ describe('NotificationService', () => {
       );
     });
 
-    it('WITHDRAW/lp: the provider who never locked anything is told it went to the seller, not to them, and that a dispute is still open if the rupiah was already sent', async () => {
+    it('WITHDRAW/lp, derived window open: told it went to the seller, may dispute for a short time, on Assignments', async () => {
       const { svc, prisma } = make();
-      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'REFUNDED');
+      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW', settledAt: new Date(Date.now() - 60_000) }, 'REFUNDED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GL').body).toBe(
-        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.',
+        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, you can open a dispute on it for a short time, on Assignments in the provider app. It cannot bring the USDC back: lolipay has no step that does that.',
       );
     });
   });
