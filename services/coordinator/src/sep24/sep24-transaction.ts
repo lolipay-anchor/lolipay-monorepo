@@ -140,7 +140,7 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
 }
 
 const DEPOSIT_HELD_MESSAGE =
-  'Do not send rupiah for this deposit now. There is no account to pay into at the moment. Look at this deposit again later to see if that has changed. ' +
+  'Do not send rupiah for this deposit now. There is no account to show you at the moment. Look at this deposit again later to see if that has changed. ' +
   'If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in with this same wallet at app.lolipay.app.';
 
 function userAction(withdrawing: boolean, order: Sep24Order, held = false): { by?: bigint; message: string } | null {

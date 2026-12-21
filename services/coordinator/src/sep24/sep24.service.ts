@@ -351,7 +351,7 @@ export class Sep24Service {
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml(IDENTITY_REFUSED_SENTENCE)}</p>${withdrawing && (row.order as any)?.personId === row.personId && !(row.order as any)?.settledAt && ['FUNDED', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}${!withdrawing && (row.order as any)?.personId === row.personId && (row.order as any)?.status === 'FUNDED' ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}`);
+      return page('Verification refused', `<p>${escapeHtml(IDENTITY_REFUSED_SENTENCE)}</p>${withdrawing && (row.order as any)?.personId === row.personId && !(row.order as any)?.settledAt && ['FUNDED', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}${!withdrawing && (row.order as any)?.personId === row.personId && (row.order as any)?.status !== 'RELEASED' ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
@@ -379,7 +379,7 @@ export class Sep24Service {
         const ownOrder = row.order && (row.order as any).personId === row.personId ? (row.order as any) : null;
         return page(
           'Your identity check cannot continue right now',
-          `<p>The problem is with us or our verification partner, not with the details you sent. We have no refusal of your identity on record.</p>${withdrawing && ownOrder ? (!ownOrder.settledAt && ownOrder.status === 'FUNDED' ? `<p>This page last saw the USDC you locked in escrow. You can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : '') : ownOrder ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}<p>There is nothing you need to do for this identity check now. This page refreshes itself. When there is a next step, you see it here, for example a button to go on with the check, or the form to send your details again.</p><p>You can close this page and come back later from your wallet. If you need help, write to support@lolipay.app.</p>`,
+          `<p>The problem is with us or our verification partner, not with the details you sent. We have no refusal of your identity on record.</p>${withdrawing && ownOrder ? (!ownOrder.settledAt && ownOrder.status === 'FUNDED' ? `<p>This page last saw the USDC you locked in escrow. You can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : '') : ownOrder && ownOrder.status !== 'RELEASED' ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}<p>There is nothing you need to do for this identity check now. This page refreshes itself. When there is a next step, you see it here, for example a button to go on with the check, or the form to send your details again.</p><p>You can close this page and come back later from your wallet. If you need help, write to support@lolipay.app.</p>`,
           10,
         );
       }

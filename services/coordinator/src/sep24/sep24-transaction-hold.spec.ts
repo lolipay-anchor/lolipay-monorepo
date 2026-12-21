@@ -6,7 +6,7 @@ const BASE = {
   usdcIssuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
 };
 const HOLD =
-  'Do not send rupiah for this deposit now. There is no account to pay into at the moment. Look at this deposit again later to see if that has changed. If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in with this same wallet at app.lolipay.app.';
+  'Do not send rupiah for this deposit now. There is no account to show you at the moment. Look at this deposit again later to see if that has changed. If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in with this same wallet at app.lolipay.app.';
 
 const record = (over: Partial<Sep24Record> = {}, orderOver: Record<string, unknown> = {}): Sep24Record => ({
   id: '7a1f0c9e-0000-4000-8000-000000000001',

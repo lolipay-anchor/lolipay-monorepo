@@ -208,11 +208,16 @@ describe('the identity-check page says what to do about an order the person alre
     expect(html).not.toContain('last saw the USDC');
   });
 
-  it.each(['FUNDED', 'REFUNDED', 'RELEASED', 'MATCHED'])('a deposit at %s gets the receipt paragraph and no status link', async (status) => {
+  it.each(['FUNDED', 'REFUNDED', 'EXPIRED', 'MATCHED'])('a deposit at %s gets the receipt paragraph and no status link', async (status) => {
     const html = await popup(withOrder('TOP_UP', status));
     expect(html).toContain(`<p>${POPUP_P1}</p>${ORDER_C}<p>${POPUP_P2}</p>`);
     expect(html).not.toContain('more-info');
     expect(html).not.toContain('last saw the USDC');
+  });
+
+  it('a settled deposit at RELEASED gets no receipt paragraph', async () => {
+    const html = await popup(withOrder('TOP_UP', 'RELEASED'));
+    expect(html).not.toContain('You already have an order');
   });
 
   it('no order gets neither paragraph', async () => {

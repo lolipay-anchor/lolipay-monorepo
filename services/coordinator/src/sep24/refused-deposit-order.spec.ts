@@ -48,7 +48,12 @@ describe('a refused depositor whose deposit is already funded is told what to do
     expect(html).toContain(RECEIPT);
   });
 
-  it.each([['no order', null], ['a deposit at MATCHED', order({ status: 'MATCHED' })], ['an order of another person', order({ personId: 'someone-else' })]])(
+  it.each(['REFUNDED', 'EXPIRED', 'MATCHED'])('shows it for a deposit at %s', async (status) => {
+    const html = await render('TOP_UP', order({ status }));
+    expect(html).toContain(RECEIPT);
+  });
+
+  it.each([['no order', null], ['a deposit at RELEASED', order({ status: 'RELEASED' })], ['an order of another person', order({ personId: 'someone-else' })]])(
     'does not show it for %s',
     async (_n, o) => {
       const html = await render('TOP_UP', o);
