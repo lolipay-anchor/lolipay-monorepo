@@ -57,7 +57,7 @@ describe('sending the same filing again', () => {
     const stellar = {
       buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'X', networkPassphrase: 'p' }),
       getTradeStatus: jest.fn().mockResolvedValue(null),
-      getTradeStatusStrict: jest.fn().mockResolvedValue(null),
+      getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }),
     } as any;
     const cfg = { platformWallet: 'GP', escrowContractId: 'CTEST', escrowContractIdsExtra: [], adminAddresses: [] } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;

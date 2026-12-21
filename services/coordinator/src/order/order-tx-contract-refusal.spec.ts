@@ -69,7 +69,7 @@ function makeMockStellar(overrides: any = {}): any {
     buildSlashTx: jest.fn(),
     readDisputeSigners: jest.fn().mockResolvedValue({ resolver: 'GADMIN', admin: 'GADMIN' }),
     getTradeStatus: jest.fn().mockResolvedValue(null),
-    getTradeStatusStrict: jest.fn().mockResolvedValue(null),
+    getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }),
     getSlashedSoFar: jest.fn().mockResolvedValue(0n),
     evictTradeStatus: jest.fn(),
     ...overrides,

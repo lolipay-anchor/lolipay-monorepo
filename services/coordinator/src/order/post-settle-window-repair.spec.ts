@@ -137,14 +137,14 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
 
   it('a row that already has its deadline is not read from the chain again', async () => {
     const row = settledRow({ status, postSettleDeadline: BigInt(NOW + 1000) });
-    const h = make(row, async () => null);
+    const h = make(row, chainWith(row, BigInt(NOW + 1000)));
     await h.tx.buildRaiseDisputeTx('order-1', who);
-    expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+    expect(h.stellar.getTradeStatusStrict).toHaveBeenCalledTimes(1);
   });
 
   it('our own setting never closes it: a stored deadline later than settledAt plus our setting still allows a dispute', async () => {
     const row = settledRow({ status, postSettleDeadline: BigInt(NOW + DAY - 4900) });
-    const res = await make(row, async () => null, 60).tx.buildRaiseDisputeTx('order-1', who);
+    const res = await make(row, chainWith(row, BigInt(NOW + DAY - 4900)), 60).tx.buildRaiseDisputeTx('order-1', who);
     expect(res.xdr).toBe('raise-xdr');
   });
 });

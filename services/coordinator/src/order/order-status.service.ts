@@ -72,6 +72,13 @@ export function chainWriteWhere(id: string, status: string, onChain: TradeOnChai
   return { id, status, disputeAt: { lte: new Date(raisedAt * 1000) } };
 }
 
+export function disputeUnchecked(orderId: string): HttpException {
+  return new HttpException(
+    `We could not check if a dispute can still be opened on this order, so none was opened and nothing was signed. Try once more now, because the time for it may be short. If you see this message again, write to support@lolipay.app right away and name case ${caseOf(orderId)}.`,
+    HttpStatus.SERVICE_UNAVAILABLE,
+  );
+}
+
 @Injectable()
 export class OrderStatusService {
   private readonly log = new Logger('OrderStatusService');
@@ -127,11 +134,7 @@ export class OrderStatusService {
   async withPostSettleDeadline(order: any): Promise<any> {
     if ((order.status !== 'RELEASED' && order.status !== 'REFUNDED') || order.postSettleDeadline) return order;
     if (order.settledAt && order.settledAt.getTime() + MAX_DISPUTE_WINDOW_SECS * 1000 < Date.now()) return order;
-    const unchecked = () =>
-      new HttpException(
-        `We could not check if a dispute can still be opened on this order, so none was opened and nothing was signed. Try once more now, because the time for it may be short. If you see this message again, write to support@lolipay.app right away and name case ${caseOf(order.id)}.`,
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
+    const unchecked = () => disputeUnchecked(order.id);
     let onChain;
     try {
       onChain = await this.stellar.getTradeStatusStrict(this.contractIdFor(order), order.tradeId);

@@ -105,7 +105,9 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       const row = await prisma.order.findUnique({ where: { tradeId } });
       return row && (row.status === 'RELEASED' || row.status === 'REFUNDED')
         ? { status: row.status, settledAt: 0, postSettleDeadline: BigInt(Math.floor(Date.now() / 1000) + 23 * 3600) }
-        : null;
+        : row
+          ? { status: row.status, settledAt: 0 }
+          : null;
     });
   });
 

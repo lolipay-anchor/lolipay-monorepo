@@ -53,6 +53,7 @@ function isNotFound(err: unknown): boolean {
 }
 
 const USE_UPGRADED_SOROBAN_AUTH = false;
+const RAISE_DISPUTE_TX_LIFETIME_SECS = 60;
 
 const STELLAR_ADDRESS_RE = /^[GCM][A-Z2-7]{55}$/;
 
@@ -438,7 +439,7 @@ export class StellarReadService {
           ],
         }),
       )
-      .setTimeout(300)
+      .setTimeout(RAISE_DISPUTE_TX_LIFETIME_SECS)
       .build();
     let preparedTx;
     try {

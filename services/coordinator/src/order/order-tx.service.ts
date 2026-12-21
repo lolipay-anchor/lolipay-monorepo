@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RecoveredFigureMovedError, StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ConfigCache } from '../config/config-cache';
-import { OrderStatusService } from './order-status.service';
+import { OrderStatusService, disputeUnchecked } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute, holderOf } from './dispute.util';
@@ -218,8 +218,17 @@ export class OrderTxService {
       );
     }
     const callerRole = callerAddress === order.userAddress ? 'user' : callerAddress === order.lp?.stellarAddress ? 'lp' : null;
-    if (callerRole && holderOf(currentOrder) === callerRole) {
-      throw new ConflictException(DISPUTE_HOLDER(orderId));
+    if (callerRole) {
+      let live;
+      try {
+        live = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(currentOrder), currentOrder.tradeId);
+      } catch {
+        throw disputeUnchecked(orderId);
+      }
+      if (!live) throw disputeUnchecked(orderId);
+      if (holderOf(currentOrder) === callerRole || holderOf({ flow: currentOrder.flow, status: live.status }) === callerRole) {
+        throw new ConflictException(DISPUTE_HOLDER(orderId));
+      }
     }
     try {
       return await this.stellar.buildRaiseDisputeTx(

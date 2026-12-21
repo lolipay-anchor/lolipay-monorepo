@@ -100,7 +100,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     const stellar = {
       buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'DISPUTE_XDR', networkPassphrase: 'p' }),
       getTradeStatus: jest.fn().mockResolvedValue(null),
-      getTradeStatusStrict: jest.fn().mockResolvedValue(null),
+      getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }),
     } as any;
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: 'CTEST', escrowContractIdsExtra: [], adminAddresses: ['GADMIN'] } as any;
@@ -197,6 +197,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     const stellar = {
       buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'DISPUTE_XDR', networkPassphrase: 'p' }),
       getTradeStatus: jest.fn().mockResolvedValue(null),
+      getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }),
     } as any;
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: 'CTEST', escrowContractIdsExtra: [], adminAddresses: [] } as any;

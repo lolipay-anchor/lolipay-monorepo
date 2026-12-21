@@ -105,7 +105,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       getTradeStatusStrict: jest.fn().mockImplementation(async () =>
         current.settledAt && (current.status === 'RELEASED' || current.status === 'REFUNDED')
           ? { status: current.status, settledAt: 0, postSettleDeadline: BigInt(Math.floor(current.settledAt.getTime() / 1000) + MAX_DISPUTE_WINDOW_SECS) }
-          : null,
+          : { status: current.status, settledAt: 0 },
       ),
       ...opts.stellarOverrides,
     } as any;

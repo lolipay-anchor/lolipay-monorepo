@@ -58,7 +58,7 @@ describe('OrderService — Phase 5A per-order contractId cutover', () => {
       buildResolveTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'p' }),
       readDisputeSigners: jest.fn().mockResolvedValue({ resolver: LP_ADDR, admin: LP_ADDR }),
       getTradeStatus: jest.fn().mockResolvedValue(null),
-      getTradeStatusStrict: jest.fn().mockResolvedValue(null),
+      getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 }),
       ...stellarOverrides,
     } as any;
 

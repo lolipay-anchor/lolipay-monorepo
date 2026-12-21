@@ -123,7 +123,7 @@ describe('dispute rounds on the real database (build paper, file A)', () => {
 
   beforeEach(() => {
     stellar.getTradeStatus.mockReset().mockResolvedValue(null);
-    stellar.getTradeStatusStrict.mockReset().mockResolvedValue(null);
+    stellar.getTradeStatusStrict.mockReset().mockResolvedValue({ status: 'FIAT_PAID', settledAt: 0 });
     stellar.buildRaiseDisputeTx.mockReset().mockResolvedValue({ xdr: 'raise-dispute-xdr', networkPassphrase: PASSPHRASE });
     stellar.readEscrowResolver.mockReset().mockResolvedValue(resolverKp.publicKey());
   });
