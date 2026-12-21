@@ -78,19 +78,20 @@ function make(row: any, chain: () => Promise<any>, windowSecs = 3600) {
 const chainWith = (row: any, postSettleDeadline: bigint | undefined) => async () =>
   onChainTradeFor(row, row.status, { settledAt: NOW - 4900, postSettleDeadline });
 
-const CALLERS: Array<[string, (h: ReturnType<typeof make>) => Promise<unknown>, (r: any) => void]> = [
-  ['buildRaiseDisputeTx', (h) => h.tx.buildRaiseDisputeTx('order-1', USER), (r) => expect(r.xdr).toBe('raise-xdr')],
-  ['postDispute', (h) => h.svc.postDispute('order-1', USER, 'USDC_NOT_RELEASED', 'not received', undefined), (r) => expect(r.dispute_tx.xdr).toBe('raise-xdr')],
+const CALLERS: Array<[string, (h: ReturnType<typeof make>, who: string) => Promise<unknown>, (r: any) => void]> = [
+  ['buildRaiseDisputeTx', (h, who) => h.tx.buildRaiseDisputeTx('order-1', who), (r) => expect(r.xdr).toBe('raise-xdr')],
+  ['postDispute', (h, who) => h.svc.postDispute('order-1', who, 'USDC_NOT_RELEASED', 'not received', undefined), (r) => expect(r.dispute_tx.xdr).toBe('raise-xdr')],
   ['uploadDisputeEvidence', (h) => h.proof.uploadDisputeEvidence('order-1', USER, jpgFile() as any), (r) => expect(r.evidence_url).toMatch(/^evidence\/order-1-user/)],
 ];
 
 describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadline is repaired from the chain before a dispute is refused (row 813)', (status) => {
   const base = () => settledRow({ status });
+  const who = status === 'RELEASED' ? 'GLP' : USER;
 
   it.each(CALLERS)('%s: the chain says the window is still open past our old hour, so the row is repaired from the order contract and the dispute goes on', async (_n, run, check) => {
     const row = base();
     const h = make(row, chainWith(row, BigInt(NOW - 4900 + DAY)));
-    check(await run(h));
+    check(await run(h, who));
     expect(h.row().postSettleDeadline).toBe(BigInt(NOW - 4900 + DAY));
     expect(h.stellar.getTradeStatusStrict).toHaveBeenCalledWith(ORDER_CONTRACT, row.tradeId);
     expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalledWith(CURRENT_CONTRACT, expect.anything());
@@ -99,7 +100,7 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
 
   it.each(CALLERS)('%s: the chain says the window really closed, so the answer is that the dispute cannot be opened', async (_n, run) => {
     const row = base();
-    await expect(run(make(row, chainWith(row, BigInt(NOW - 60))))).rejects.toThrow(/cannot be opened on this order now|can only be uploaded while/);
+    await expect(run(make(row, chainWith(row, BigInt(NOW - 60))), who)).rejects.toThrow(/cannot be opened on this order now|can only be uploaded while/);
   });
 
   it.each([
@@ -110,7 +111,7 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
   ])('%s: every caller says it could not check, with the case number, never that the window is closed', async (_l, chain) => {
     const h = make(base(), chain);
     for (const [, run] of CALLERS) {
-      const err: any = await run(h).catch((e) => e);
+      const err: any = await run(h, who).catch((e) => e);
       expect(err).toBeInstanceOf(HttpException);
       expect(err.getStatus()).toBe(503);
       expect(String(err.message)).toMatch(/We could not check if a dispute can still be opened on this order, so none was opened and nothing was signed/);
@@ -123,27 +124,27 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
   it('settled 25 hours ago with no deadline: 409 and no chain call', async () => {
     const row = settledRow({ status, settledAt: new Date((NOW - 25 * 3600) * 1000) });
     const h = make(row, chainWith(row, BigInt(NOW + 1000)));
-    await expect(h.tx.buildRaiseDisputeTx('order-1', USER)).rejects.toThrow('A dispute cannot be opened on this order now');
+    await expect(h.tx.buildRaiseDisputeTx('order-1', who)).rejects.toThrow('A dispute cannot be opened on this order now');
     expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalled();
   });
 
   it('settled 23 hours ago and the contract has no field: 503, not 409', async () => {
     const row = settledRow({ status, settledAt: new Date((NOW - 23 * 3600) * 1000) });
     const h = make(row, async () => onChainTradeFor(row, status, { settledAt: NOW - 23 * 3600, postSettleDeadline: undefined }));
-    const err: any = await h.tx.buildRaiseDisputeTx('order-1', USER).catch((e) => e);
+    const err: any = await h.tx.buildRaiseDisputeTx('order-1', who).catch((e) => e);
     expect(err.getStatus()).toBe(503);
   });
 
   it('a row that already has its deadline is not read from the chain again', async () => {
     const row = settledRow({ status, postSettleDeadline: BigInt(NOW + 1000) });
     const h = make(row, async () => null);
-    await h.tx.buildRaiseDisputeTx('order-1', USER);
+    await h.tx.buildRaiseDisputeTx('order-1', who);
     expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalled();
   });
 
   it('our own setting never closes it: a stored deadline later than settledAt plus our setting still allows a dispute', async () => {
     const row = settledRow({ status, postSettleDeadline: BigInt(NOW + DAY - 4900) });
-    const res = await make(row, async () => null, 60).tx.buildRaiseDisputeTx('order-1', USER);
+    const res = await make(row, async () => null, 60).tx.buildRaiseDisputeTx('order-1', who);
     expect(res.xdr).toBe('raise-xdr');
   });
 });

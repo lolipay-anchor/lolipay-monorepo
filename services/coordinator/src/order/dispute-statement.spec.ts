@@ -1,6 +1,8 @@
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
+import { BadRequestException } from '@nestjs/common';
 import { holderOf } from './dispute.util';
+import { OrderController } from './order.controller';
 import { PostDisputeStatementDto } from './dto/post-dispute-statement.dto';
 
 const problems = async (note: unknown) =>
@@ -36,5 +38,16 @@ describe('the statement text', () => {
 
   it.each([[''], ['   '], [undefined], [42]])('refuses %j as empty with one message', async (text) => {
     expect(await problems(text)).toHaveLength(1);
+  });
+});
+
+describe('GET dispute-evidence?statement=', () => {
+  it.each(['bogus', '', 'USER', 'lp,user'])('refuses %j with 400 before any file is looked up', async (value) => {
+    const proofs = { getDisputeEvidenceFile: jest.fn() };
+    const ctl = new OrderController({} as any, {} as any, proofs as any, {} as any);
+    await expect(ctl.getDisputeEvidence({ user: { address: 'G', role: 'user' } }, 'o1', value, {})).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(proofs.getDisputeEvidenceFile).not.toHaveBeenCalled();
   });
 });

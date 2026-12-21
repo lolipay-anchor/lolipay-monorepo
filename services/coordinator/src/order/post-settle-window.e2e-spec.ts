@@ -131,7 +131,7 @@ describe('a settled order keeps the contract\'s dispute window whatever our own 
     expect(settled.settledAt!.getTime()).toBeLessThan(Date.now() - 7_000_000);
 
     stellar.getTradeStatusStrict.mockImplementation(chainDeadline(order, 7200));
-    const built = await txs.buildRaiseDisputeTx(order.id, userKp.publicKey());
+    const built = await txs.buildRaiseDisputeTx(order.id, lpKp.publicKey());
     expect(built.xdr).toBe('raise-xdr');
     const repaired = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(repaired.postSettleDeadline).toBe(BigInt(Math.floor(ago(7200).getTime() / 1000) + 86_400));
@@ -142,7 +142,7 @@ describe('a settled order keeps the contract\'s dispute window whatever our own 
     stellar.getTradeStatusStrict.mockRejectedValue(new Error('rpc down'));
     await indexer.applyEvent(releasedEvent(order.tradeId, 25 * 3600));
     stellar.getTradeStatusStrict.mockClear();
-    await expect(txs.buildRaiseDisputeTx(order.id, userKp.publicKey())).rejects.toThrow(/cannot be opened on this order now/);
+    await expect(txs.buildRaiseDisputeTx(order.id, lpKp.publicKey())).rejects.toThrow(/cannot be opened on this order now/);
     expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
     const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
     expect(row.postSettleDeadline).toBeNull();
