@@ -104,7 +104,7 @@ function moreInfoService(who: 'plain' | 'screened' | 'refused', order: Record<st
   return new Sep24Service(prisma, cfg, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, { isConfigured: false } as any);
 }
 
-const MI0 = '<p>Do not send rupiah for this deposit. This anchor has refused the identity behind it, so this page does not show an account to pay.</p>';
+const MI0 = '<p>Do not send rupiah for this deposit. This page does not show an account to pay.</p>';
 const MI1 = '<p>If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 const FOOTER = '<p>If something is wrong with this deposit, write to support@lolipay.app.</p>';
 
@@ -115,6 +115,7 @@ describe('the more-info page for a refused depositor', () => {
     expect(html).toContain(MI1);
     expect(html).not.toContain('ACCT-SECRET-999');
     expect(html).not.toContain('sign in as described below');
+    expect(html).not.toMatch(/refus|identity|verif/i);
   });
 
   it('ends with support, not the app, on every deposit status', async () => {
@@ -123,6 +124,7 @@ describe('the more-info page for a refused depositor', () => {
       expect(html).toContain(FOOTER);
       expect(html).not.toContain('app.lolipay.app');
       expect(html).not.toContain('sign in');
+      expect(html).not.toMatch(/refus|identity|verif/i);
     }
   });
 

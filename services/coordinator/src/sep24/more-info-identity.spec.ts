@@ -3,7 +3,7 @@ import { Sep24Service } from './sep24.service';
 const P1 = '<p>Do not send rupiah for this deposit now. This page has no account to show you at the moment. Open it again later to see if that has changed.</p>';
 const P2 = '<p>If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in as described below.</p>';
 
-const R1 = '<p>Do not send rupiah for this deposit. This anchor has refused the identity behind it, so this page does not show an account to pay.</p>';
+const R1 = '<p>Do not send rupiah for this deposit. This page does not show an account to pay.</p>';
 const R2 = '<p>If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 
 const funded = {
@@ -56,6 +56,7 @@ describe('the public more-info page of a funded deposit shows the account only t
     expect(html).not.toContain('BCA 1234567890');
     expect(html).not.toContain('Send the rupiah to the provider account');
     expect(html).not.toContain('app.lolipay.app');
+    expect(html).not.toMatch(/refus|identity|verif/i);
   });
 
   it.each([

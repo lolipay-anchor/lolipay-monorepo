@@ -55,7 +55,7 @@ const CLOSE_WINDOW_PARAGRAPH = '<p>You may close this window.</p>';
 const DEPOSIT_RELEASED_REFUSED_PARAGRAPH = '<p>This deposit completed: the escrow released the USDC to this wallet. This refusal did not move it.</p>';
 
 export const PAYMENT_HIDDEN_REFUSED_PARAGRAPHS = [
-  'Do not send rupiah for this deposit. This anchor has refused the identity behind it, so this page does not show an account to pay.',
+  'Do not send rupiah for this deposit. This page does not show an account to pay.',
   'If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.',
 ] as const;
 
