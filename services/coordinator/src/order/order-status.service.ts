@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -11,6 +11,8 @@ import { MAX_DISPUTE_WINDOW_SECS, RESOLVER_WINDOW_SECS } from '../config/contrac
 import { notYetBoundOnChain } from './trade-binding';
 import { providerStoodDown } from '../lp/lp-standing';
 import { Prisma } from '../generated/prisma/client';
+import { holderOf } from './dispute.util';
+import { DISPUTE_CANNOT_OPEN, DISPUTE_HOLDER } from './dispute-statement.sentences';
 
 export const REFRESH_FROM_CHAIN_STATUSES = [
   'MATCHED',
@@ -79,18 +81,6 @@ export function disputeUnchecked(orderId: string): HttpException {
   );
 }
 
-const REFRESH_NOT_WRITTEN = Symbol('refreshNotWritten');
-
-export function assertRefreshed<T>(row: T): T {
-  if ((row as any)?.[REFRESH_NOT_WRITTEN]) {
-    throw new HttpException(
-      'We could not confirm the current state of this order with the chain, so nothing was done and nothing was signed. Try again in a moment.',
-      HttpStatus.SERVICE_UNAVAILABLE,
-    );
-  }
-  return row;
-}
-
 @Injectable()
 export class OrderStatusService {
   private readonly log = new Logger('OrderStatusService');
@@ -116,6 +106,23 @@ export class OrderStatusService {
 
   contractIdFor(order: { contractId?: string | null }): string {
     return contractIdFor(order, this.cfg);
+  }
+
+  async assertCallerMayRaise(order: any, role: 'user' | 'lp', opts?: { attempts: number }): Promise<TradeOnChain> {
+    let live;
+    try {
+      live = await this.stellar.getTradeStatusStrict(this.contractIdFor(order), order.tradeId, opts);
+    } catch {
+      throw disputeUnchecked(order.id);
+    }
+    if (!live) throw disputeUnchecked(order.id);
+    if (holderOf(order) === role || holderOf({ flow: order.flow, status: live.status }) === role) {
+      throw new ConflictException(DISPUTE_HOLDER(order.id));
+    }
+    if (live.status === 'DISPUTED') {
+      throw new ConflictException(DISPUTE_CANNOT_OPEN(order.id));
+    }
+    return live;
   }
 
   async tradeBindsToOrder(onChain: TradeOnChain, order: any): Promise<boolean> {
@@ -190,7 +197,7 @@ export class OrderStatusService {
         this.log.warn(
           `status refresh of order ${id} to ${onChain.status} failed and was not written: ${err instanceof Error ? err.message : String(err)}`,
         );
-        return { ...order, [REFRESH_NOT_WRITTEN]: true };
+        return order;
       }
       const updated = await this.prisma.order.findUnique({
         where: { id },

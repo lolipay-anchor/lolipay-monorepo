@@ -11,7 +11,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
-import { OrderStatusService, assertRefreshed } from './order-status.service';
+import { OrderStatusService, REFRESH_FROM_CHAIN_STATUSES, PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
+import { PROOF_NOT_RECORDED, PROOF_NOT_WAITING, PROOF_UNCHECKED } from './proof-upload.sentences';
 import { requireLp } from './order.params';
 import {
   sniffFileType,
@@ -80,9 +81,26 @@ export class OrderProofService {
       );
     }
 
-    const currentOrder = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
+    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    if (!REFRESH_FROM_CHAIN_STATUSES.includes(currentOrder.status)) {
+      throw new ConflictException(PROOF_NOT_WAITING(orderId));
+    }
+    let live;
+    try {
+      live = await this.chain.getTradeStatusStrict(this.status.contractIdFor(currentOrder), currentOrder.tradeId);
+    } catch {
+      throw new ServiceUnavailableException(PROOF_UNCHECKED(orderId));
+    }
+    if (!live) {
+      throw PRE_CHAIN_STATUSES.includes(currentOrder.status)
+        ? new ConflictException(PROOF_NOT_WAITING(orderId))
+        : new ServiceUnavailableException(PROOF_UNCHECKED(orderId));
+    }
+    if (live.status !== 'FUNDED') {
+      throw new ConflictException(PROOF_NOT_WAITING(orderId));
+    }
     if (currentOrder.status !== 'FUNDED') {
-      throw new ConflictException('order must be FUNDED to upload payment proof');
+      throw new ConflictException(PROOF_NOT_RECORDED(orderId));
     }
 
     const rrn = meta.rrn ? meta.rrn.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null : null;
@@ -296,15 +314,19 @@ export class OrderProofService {
       throw new ForbiddenException('only a trade party may upload dispute evidence for this order');
     }
 
-    const currentOrder = await this.status.withPostSettleDeadline(assertRefreshed(await this.status.refreshOrderStatus(orderId, order)));
+    const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
+    const refreshed = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
+    const live = await this.status.assertCallerMayRaise(refreshed, role);
+    const currentOrder = await this.status.withPostSettleDeadline({
+      ...refreshed,
+      status: live.status,
+      ...settlementFieldsFrom(live),
+    });
     if (!canDispute(currentOrder)) {
       throw new ConflictException(
         'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window',
       );
     }
-
-    const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
-    if (holderOf(currentOrder) === role) throw new ConflictException(DISPUTE_HOLDER(orderId));
     const closedAt = currentOrder.disputeClosedAt ?? null;
     let existing: string[];
     try {

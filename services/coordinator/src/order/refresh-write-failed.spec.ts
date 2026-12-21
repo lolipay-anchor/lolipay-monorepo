@@ -1,12 +1,14 @@
 import { HttpException } from '@nestjs/common';
 import { FakeObjectStorage } from '../storage/object-storage.fake';
 import { DISPUTE_HOLDER } from './dispute-statement.sentences';
-import { onChainTradeFor, orderProofFor, orderTxFor, verifiedCustomerStub } from './test-helpers';
+import { disputeUnchecked } from './order-status.service';
+import { PROOF_NOT_RECORDED, PROOF_NOT_WAITING, PROOF_UNCHECKED } from './proof-upload.sentences';
+import { OrderService } from './order.service';
+import { makeUserReputationStub, onChainTradeFor, orderProofFor, orderStatusFor, orderTxFor, verifiedCustomerStub } from './test-helpers';
 
 const NOW = Math.floor(Date.now() / 1000);
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(16, 0)]);
 const jpgFile = () => ({ buffer: JPG, mimetype: 'image/jpeg', size: JPG.length });
-const UNCONFIRMED = 'We could not confirm the current state of this order with the chain, so nothing was done and nothing was signed. Try again in a moment.';
 
 function row(overrides: Record<string, any> = {}): any {
   return {
@@ -36,11 +38,14 @@ function row(overrides: Record<string, any> = {}): any {
   };
 }
 
-function make(stale: any, chainStatus: string, txFails: boolean) {
+type Read = 'throw' | null | { status: string; extra?: Record<string, any> };
+
+function make(stale: any, nonStrict: Read, strict: Read, writeFails: boolean) {
   let current = stale;
   const prisma: any = {
     kycVerification: verifiedCustomerStub(),
     lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
+    config: { upsert: jest.fn().mockResolvedValue({ requireProof: true, postSettleDisputeWindowSecs: 3600 }) },
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
       updateMany: jest.fn().mockImplementation(async ({ data }: any) => {
@@ -49,23 +54,33 @@ function make(stale: any, chainStatus: string, txFails: boolean) {
       }),
     },
   };
-  prisma.$transaction = jest.fn((cb: any) => (txFails ? Promise.reject(new Error('db down')) : cb(prisma)));
-  const trade = onChainTradeFor(stale, chainStatus, { settledAt: NOW - 100, postSettleDeadline: BigInt(NOW + 3600) });
+  let txCalls = 0;
+  prisma.$transaction = jest.fn((cb: any) => (writeFails && txCalls++ === 0 ? Promise.reject(new Error('db down')) : cb(prisma)));
+  const tradeOf = (r: Exclude<Read, 'throw' | null>) =>
+    onChainTradeFor(stale, r.status, {
+      settledAt: NOW - 100,
+      postSettleDeadline: BigInt(NOW + 3600),
+      resolverDeadline: BigInt(NOW + 86400),
+      liabilityEstablished: true,
+      slashDeadline: BigInt(NOW + 3600),
+      ...r.extra,
+    });
+  const reader = (r: Read) => jest.fn().mockImplementation(async () => (r === 'throw' ? Promise.reject(new Error('rpc down')) : r === null ? null : tradeOf(r)));
   const stellar: any = {
-    getTradeStatus: jest.fn().mockResolvedValue(trade),
-    getTradeStatusStrict: jest.fn().mockResolvedValue(trade),
-    buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'np' }),
+    getTradeStatus: reader(nonStrict),
+    getTradeStatusStrict: reader(strict),
+    readDisputeSigners: jest.fn().mockResolvedValue({ resolver: 'GRESOLVER', admin: 'GADMIN' }),
+    getSlashedSoFar: jest.fn().mockResolvedValue(0n),
+    buildRaiseDisputeTx: jest.fn().mockResolvedValue({ xdr: 'RAISE_XDR', networkPassphrase: 'np' }),
+    buildSlashTx: jest.fn().mockResolvedValue({ xdr: 'SLASH_XDR', networkPassphrase: 'np' }),
     buildMarkFiatPaidTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'np' }),
     buildConfirmReleaseTx: jest.fn().mockResolvedValue({ xdr: 'x', networkPassphrase: 'np' }),
   };
-  const cfg: any = { platformWallet: 'GPLATFORM', escrowContractId: 'CESCROW' };
+  const cfg: any = { platformWallet: 'GPLATFORM', escrowContractId: 'CESCROW', stakingContractId: 'CSTAKING', adminAddresses: ['GADMIN'] };
   const storage = new FakeObjectStorage();
-  return {
-    proof: orderProofFor(prisma, stellar, cfg, storage),
-    tx: orderTxFor(prisma, stellar, cfg),
-    storage,
-    stellar,
-  };
+  const tx = orderTxFor(prisma, stellar, cfg);
+  const svc = new OrderService(prisma, stellar, { pickLp: jest.fn() } as any, cfg, {} as any, {} as any, storage as any, makeUserReputationStub(), orderStatusFor(prisma, stellar, cfg), tx);
+  return { proof: orderProofFor(prisma, stellar, cfg, storage), tx, svc, prisma, storage, stellar, rowNow: () => current };
 }
 
 const refusal = async (p: Promise<unknown>) => {
@@ -74,34 +89,171 @@ const refusal = async (p: Promise<unknown>) => {
   return e as HttpException;
 };
 
-describe('a status refresh that could not be written fails closed', () => {
-  it('control: when the write lands, the USDC holder is refused as the holder, 409', async () => {
-    const { proof, storage } = make(row(), 'RELEASED', false);
-    const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
-    expect(e.getStatus()).toBe(409);
-    expect(e.message).toBe(DISPUTE_HOLDER('order-1'));
-    expect(await storage.listKeys('evidence/')).toEqual([]);
+const RELEASED: Read = { status: 'RELEASED' };
+
+describe('a status refresh that could not be written no longer decides on the stale row', () => {
+  describe('raise: the holder is decided by the strict read, not by the failed write', () => {
+    it('T1a: LP on a chain-RELEASED TOP_UP is built', async () => {
+      const { tx, stellar } = make(row(), RELEASED, RELEASED, true);
+      const out = await tx.buildRaiseDisputeTx('order-1', 'GLP');
+      expect(out.xdr).toBe('RAISE_XDR');
+      expect(stellar.buildRaiseDisputeTx).toHaveBeenCalled();
+    });
+
+    it('T1b: LP on a chain-REFUNDED WITHDRAW is built', async () => {
+      const { tx, stellar } = make(row({ flow: 'WITHDRAW' }), { status: 'REFUNDED' }, { status: 'REFUNDED' }, true);
+      const out = await tx.buildRaiseDisputeTx('order-1', 'GLP');
+      expect(out.xdr).toBe('RAISE_XDR');
+      expect(stellar.buildRaiseDisputeTx).toHaveBeenCalled();
+    });
+
+    it('T1c: the USDC holder is refused as the holder, 409', async () => {
+      const { tx, stellar } = make(row(), RELEASED, RELEASED, true);
+      const e = await refusal(tx.buildRaiseDisputeTx('order-1', 'GUSER'));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(DISPUTE_HOLDER('order-1'));
+      expect(stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
+    });
   });
 
-  it('the holder dispute evidence is refused 503 and nothing is stored when the write failed on a chain-RELEASED TOP_UP', async () => {
-    const { proof, storage } = make(row(), 'RELEASED', true);
-    const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
-    expect(e.getStatus()).toBe(503);
-    expect(e.message).toBe(UNCONFIRMED);
-    expect(await storage.listKeys('evidence/')).toEqual([]);
+  it('T2: postDispute by the LP non-holder returns the dispute tx and saves the filing', async () => {
+    const { svc, prisma } = make(row(), RELEASED, RELEASED, true);
+    const out = await svc.postDispute('order-1', 'GLP', 'USDC_NOT_RELEASED', 'note', undefined);
+    expect(out.dispute_tx.xdr).toBe('RAISE_XDR');
+    expect(prisma.order.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ disputeBy: 'lp' }) }),
+    );
   });
 
-  it('payment proof is refused 503 when the write failed and the chain is already past FUNDED', async () => {
-    const { proof } = make(row({ flow: 'WITHDRAW', status: 'FUNDED', userAddress: 'GUSER' }), 'FIAT_PAID', true);
-    const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
-    expect(e.getStatus()).toBe(503);
-    expect(e.message).toBe(UNCONFIRMED);
+  it('T3: a slash on a row stuck at DISPUTED whose chain is REFUNDED TOP_UP is built', async () => {
+    const { tx, stellar } = make(row({ status: 'DISPUTED', disputeAt: new Date((NOW - 1000) * 1000) }), { status: 'REFUNDED' }, { status: 'REFUNDED' }, true);
+    const out = await tx.buildSlashTx('order-1', 'GADMIN', 1n, 'admin', 0n);
+    expect(out.xdr).toBe('SLASH_XDR');
+    expect(stellar.buildSlashTx).toHaveBeenCalled();
   });
 
-  it('building a confirm-release is refused 503, not built on a stale FIAT_PAID, when the write failed', async () => {
-    const { tx, stellar } = make(row(), 'RELEASED', true);
-    const e = await refusal(tx.buildConfirmReleaseTx('order-1', 'GLP'));
-    expect(e.getStatus()).toBe(503);
-    expect(stellar.buildConfirmReleaseTx).not.toHaveBeenCalled();
+  describe('dispute evidence is decided on the live trade before anything is stored', () => {
+    it('control: when the write lands, the USDC holder is refused as the holder, 409', async () => {
+      const { proof, storage } = make(row(), RELEASED, RELEASED, false);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(DISPUTE_HOLDER('order-1'));
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T4: the write failed on a chain-RELEASED TOP_UP: the holder is refused 409, not 503, and nothing is stored', async () => {
+      const { proof, storage } = make(row(), RELEASED, RELEASED, true);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(DISPUTE_HOLDER('order-1'));
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T5: the plain read is null and the strict read says RELEASED: 409 holder, nothing stored', async () => {
+      const { proof, storage } = make(row(), null, RELEASED, true);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(DISPUTE_HOLDER('order-1'));
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T6: the plain read still says FIAT_PAID (cache) and the strict read says RELEASED: 409 holder', async () => {
+      const { proof, storage } = make(row(), { status: 'FIAT_PAID' }, RELEASED, true);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(DISPUTE_HOLDER('order-1'));
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it.each([
+      ['T7: the strict read throws', 'throw' as Read],
+      ['T8: the strict read is null', null as Read],
+    ])('%s: 503 with the could-not-check sentence, nothing stored', async (_n, strict) => {
+      const { proof, storage } = make(row(), RELEASED, strict, true);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(503);
+      expect(e.message).toBe(disputeUnchecked('order-1').message);
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T9: a non-holder whose post-settlement window has passed on the live trade is refused 409, row still FIAT_PAID', async () => {
+      const { proof, storage } = make(row(), RELEASED, { status: 'RELEASED', extra: { postSettleDeadline: BigInt(NOW - 10) } }, true);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe('dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window');
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T10: admit control: a non-holder inside the live window is stored', async () => {
+      const { proof, storage } = make(row(), RELEASED, RELEASED, true);
+      const out = await proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile());
+      expect(out.evidence_url).toMatch(/^evidence\//);
+      expect((await storage.listKeys('evidence/')).length).toBe(1);
+    });
+  });
+
+  describe('payment proof is decided on the live trade before anything is stored', () => {
+    const withdraw = () => row({ flow: 'WITHDRAW', status: 'FUNDED', userAddress: 'GUSER', proofUrl: 'proofs/old.jpg' });
+    const seed = async (storage: FakeObjectStorage) => storage.putObject('proofs/old.jpg', JPG, 'image/jpeg');
+
+    it('T11: the plain read is null and the strict read says FIAT_PAID: 409 not-waiting, the old proof is kept and nothing is added', async () => {
+      const { proof, storage, rowNow } = make(withdraw(), null, { status: 'FIAT_PAID' }, true);
+      await seed(storage);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
+      expect(await storage.listKeys('proofs/')).toEqual(['proofs/old.jpg']);
+      expect(rowNow().proofUrl).toBe('proofs/old.jpg');
+    });
+
+    it.each([
+      ['T12: the strict read throws', 'throw' as Read],
+      ['T13: the strict read is null', null as Read],
+    ])('%s: 503 with the could-not-check sentence, nothing stored, the old proof intact', async (_n, strict) => {
+      const { proof, storage, rowNow } = make(withdraw(), null, strict, true);
+      await seed(storage);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(503);
+      expect(e.message).toBe(PROOF_UNCHECKED('order-1'));
+      expect(await storage.listKeys('proofs/')).toEqual(['proofs/old.jpg']);
+      expect(rowNow().proofUrl).toBe('proofs/old.jpg');
+    });
+
+    it('T14: the write failed and the chain is already past FUNDED: 409 not-waiting, not 503', async () => {
+      const { proof } = make(row({ flow: 'WITHDRAW', status: 'FUNDED', userAddress: 'GUSER' }), { status: 'FIAT_PAID' }, { status: 'FIAT_PAID' }, true);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
+    });
+
+    it('T15: admit control: the strict read says FUNDED and the row is FUNDED: the proof is saved', async () => {
+      const { proof, storage, rowNow } = make(row({ flow: 'WITHDRAW', status: 'FUNDED', userAddress: 'GUSER' }), { status: 'FUNDED' }, { status: 'FUNDED' }, false);
+      await proof.uploadProof('order-1', 'GLP', jpgFile());
+      expect((await storage.listKeys('proofs/')).length).toBe(1);
+      expect(rowNow().proofUrl).toMatch(/^proofs\//);
+    });
+
+    it('T16: the chain is FUNDED and the row is behind and cannot be written: 409 not-recorded, nothing stored', async () => {
+      const { proof, storage } = make(row({ flow: 'WITHDRAW', status: 'AWAITING_ONCHAIN', userAddress: 'GUSER' }), { status: 'FUNDED' }, { status: 'FUNDED' }, true);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_RECORDED('order-1'));
+      expect(await storage.listKeys('proofs/')).toEqual([]);
+    });
+
+    it('T17: a pre-chain row with no trade on the chain yet: 409 not-waiting, not 503', async () => {
+      const { proof } = make(row({ flow: 'WITHDRAW', status: 'MATCHED', userAddress: 'GUSER' }), null, null, false);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
+    });
+
+    it('T18: a settled row needs no chain read: 409 not-waiting', async () => {
+      const { proof, stellar } = make(row({ flow: 'WITHDRAW', status: 'RELEASED', userAddress: 'GUSER' }), null, 'throw', false);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
+      expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+    });
   });
 });
