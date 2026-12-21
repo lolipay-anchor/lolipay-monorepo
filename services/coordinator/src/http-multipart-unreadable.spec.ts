@@ -6,6 +6,7 @@ import request from 'supertest';
 import { AppConfigService } from './config/app-config.service';
 import { configureHttp } from './http-setup';
 import { OrderController } from './order/order.controller';
+import { STATEMENT_TOO_LONG } from './order/dispute-statement.sentences';
 import { RolesGuard } from './auth/roles.guard';
 import { Sep24Controller } from './sep24/sep24.controller';
 import { Sep24AuthGuard } from './sep24/sep24-auth.guard';
@@ -47,6 +48,7 @@ describe('a multipart header the parser cannot read', () => {
   it.each([
     '/orders/o1/proof',
     '/orders/o1/dispute-evidence',
+    '/orders/o1/dispute-statement',
     '/sep24/transactions/deposit/interactive',
     '/sep24/transactions/withdraw/interactive',
   ])('%s answers 400 for a boundary with spaces around the equals sign, not 500', async (path) => {
@@ -55,9 +57,16 @@ describe('a multipart header the parser cannot read', () => {
     expect(res.body.message).toBe('this multipart header cannot be read');
   });
 
-  it.each(['/orders/o1/proof', '/orders/o1/dispute-evidence'])('%s keeps its own message for a second file', async (path) => {
+  it.each(['/orders/o1/proof', '/orders/o1/dispute-evidence', '/orders/o1/dispute-statement'])('%s keeps its own message for a second file', async (path) => {
     const res = await request(app.getHttpServer()).post(path).set('content-type', 'multipart/form-data; boundary=x').send(twoFiles);
     expect(res.status).toBe(400);
     expect(res.body.message).toBe('Too many files');
+  });
+
+  it('a statement note too long for the form parser is answered with the 500-character sentence', async () => {
+    const note = `--x\r\nContent-Disposition: form-data; name="note"\r\n\r\n${'a'.repeat(5000)}\r\n--x--\r\n`;
+    const res = await request(app.getHttpServer()).post('/orders/o1/dispute-statement').set('content-type', 'multipart/form-data; boundary=x').send(note);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe(STATEMENT_TOO_LONG);
   });
 });

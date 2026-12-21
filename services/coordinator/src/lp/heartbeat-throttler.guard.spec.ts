@@ -268,6 +268,7 @@ class OrdersStub {
   @Post() @HttpCode(200) create() { return 'order'; }
   @Post(':id/dispute') @Throttle({ default: { ttl: 60_000, limit: 10 } }) @HttpCode(200) dispute() { return 'dispute'; }
   @Post(':id/dispute-evidence') @Throttle({ default: { ttl: 60_000, limit: 10 } }) @HttpCode(200) evidence() { return 'evidence'; }
+  @Post(':id/dispute-statement') @Throttle({ default: { ttl: 60_000, limit: 10 } }) @HttpCode(200) statement() { return 'statement'; }
   @Get(':id') one() { return 'order'; }
   @Get(':id/tx/raise-dispute') raiseTx() { return 'tx'; }
 }
@@ -350,6 +351,7 @@ describe('over real HTTP with one trusted proxy', () => {
 
   it.each([
     ['/orders/o1/dispute-evidence', 11, 10],
+    ['/orders/o1/dispute-statement', 11, 10],
     ['/orders/o1/dispute', 11, 10],
   ])('%s: 10 fresh wallets from one address get no more than one address gets', async (target, each, allowed) => {
     const { app, port } = await boot();
@@ -386,6 +388,7 @@ describe('over real HTTP with one trusted proxy', () => {
     ['GET', '/orders/o1/tx/raise-dispute'],
     ['POST', '/orders/o1/dispute'],
     ['POST', '/orders/o1/dispute-evidence'],
+    ['POST', '/orders/o1/dispute-statement'],
   ])('%s %s: after 61 anonymous requests the user and the provider still get through and a fresh wallet is refused', async (method, target) => {
     const { app, port } = await boot();
     try {

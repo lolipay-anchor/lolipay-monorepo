@@ -25,6 +25,7 @@ import { OrderProofService } from './order-proof.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { PostDisputeDto } from './dto/post-dispute.dto';
 import { PostDisputeStatementDto } from './dto/post-dispute-statement.dto';
+import { StatementFieldLimitInterceptor } from './statement-field-limit.interceptor';
 import { UploadProofDto } from './dto/upload-proof.dto';
 import { UploadedFileLike } from './upload.util';
 import { ObjectStorageService } from '../storage/object-storage.service';
@@ -239,7 +240,7 @@ export class OrderController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @HttpCode(200)
   @Roles('user', 'lp', 'admin')
-  @UseInterceptors(FileInterceptor('file', UPLOAD_OPTS))
+  @UseInterceptors(StatementFieldLimitInterceptor, FileInterceptor('file', UPLOAD_OPTS))
   async postDisputeStatement(
     @Req() req: any,
     @Param('id') id: string,

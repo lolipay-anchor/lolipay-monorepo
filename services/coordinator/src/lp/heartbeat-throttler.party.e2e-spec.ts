@@ -72,7 +72,7 @@ describe('the throttle guard asks the real database who is a party of an order',
     });
   };
 
-  it.each(['GET /orders/:id', 'GET /orders/:id/tx/raise-dispute', 'POST /orders/:id/dispute', 'POST /orders/:id/dispute-evidence'])(
+  it.each(['GET /orders/:id', 'GET /orders/:id/tx/raise-dispute', 'POST /orders/:id/dispute', 'POST /orders/:id/dispute-evidence', 'POST /orders/:id/dispute-statement'])(
     '%s: the user and the provider are counted by wallet, a stranger and an unknown order by address',
     async (route) => {
       expect(await tracker(route, user)).toBe(`wallet:${user}`);
