@@ -39,7 +39,7 @@ import { recordAudit } from '../admin/admin-audit';
 import { lpExposure } from './lp-exposure';
 import { lockProviderCapacity } from '../lp/lp-stand-down';
 import { providerStoodDown } from '../lp/lp-standing';
-import { PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
+import { PRE_CHAIN_STATUSES, assertRefreshed, settlementFieldsFrom } from './order-status.service';
 import { ConfigCache } from '../config/config-cache';
 import {
   OrderStatusService,
@@ -550,7 +550,7 @@ export class OrderService {
     }
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
     const config = await this.getConfig();
     if (!canDispute(currentOrder)) {
       throw new ConflictException(DISPUTE_CANNOT_OPEN(orderId));

@@ -11,7 +11,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
-import { OrderStatusService } from './order-status.service';
+import { OrderStatusService, assertRefreshed } from './order-status.service';
 import { requireLp } from './order.params';
 import {
   sniffFileType,
@@ -80,7 +80,7 @@ export class OrderProofService {
       );
     }
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
     if (currentOrder.status !== 'FUNDED') {
       throw new ConflictException('order must be FUNDED to upload payment proof');
     }
@@ -296,7 +296,7 @@ export class OrderProofService {
       throw new ForbiddenException('only a trade party may upload dispute evidence for this order');
     }
 
-    const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
+    const currentOrder = await this.status.withPostSettleDeadline(assertRefreshed(await this.status.refreshOrderStatus(orderId, order)));
     if (!canDispute(currentOrder)) {
       throw new ConflictException(
         'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window',

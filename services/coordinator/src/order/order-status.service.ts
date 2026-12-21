@@ -79,6 +79,18 @@ export function disputeUnchecked(orderId: string): HttpException {
   );
 }
 
+const REFRESH_NOT_WRITTEN = Symbol('refreshNotWritten');
+
+export function assertRefreshed<T>(row: T): T {
+  if ((row as any)?.[REFRESH_NOT_WRITTEN]) {
+    throw new HttpException(
+      'We could not confirm the current state of this order with the chain, so nothing was done and nothing was signed. Try again in a moment.',
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+  }
+  return row;
+}
+
 @Injectable()
 export class OrderStatusService {
   private readonly log = new Logger('OrderStatusService');
@@ -178,7 +190,7 @@ export class OrderStatusService {
         this.log.warn(
           `status refresh of order ${id} to ${onChain.status} failed and was not written: ${err instanceof Error ? err.message : String(err)}`,
         );
-        return order;
+        return { ...order, [REFRESH_NOT_WRITTEN]: true };
       }
       const updated = await this.prisma.order.findUnique({
         where: { id },

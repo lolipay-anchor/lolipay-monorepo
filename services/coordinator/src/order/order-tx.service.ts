@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RecoveredFigureMovedError, StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ConfigCache } from '../config/config-cache';
-import { OrderStatusService, disputeUnchecked } from './order-status.service';
+import { OrderStatusService, assertRefreshed, disputeUnchecked } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
 import { canDispute, holderOf } from './dispute.util';
@@ -74,7 +74,7 @@ export class OrderTxService {
       throw new ForbiddenException('only the fiat payer may build this transaction');
     }
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
 
     if (currentOrder.status !== 'FUNDED') {
       throw new ConflictException('order must be in FUNDED status to mark fiat paid');
@@ -117,7 +117,7 @@ export class OrderTxService {
       throw new ForbiddenException('only the usdc_provider may build this transaction');
     }
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
 
     const preChainCreateStatuses = ['MATCHED', 'AWAITING_ONCHAIN'];
     if (!preChainCreateStatuses.includes(currentOrder.status)) {
@@ -171,7 +171,7 @@ export class OrderTxService {
       throw new ForbiddenException('only the confirmer may build this transaction');
     }
 
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
 
     if (currentOrder.status !== 'FIAT_PAID') {
       throw new ConflictException('order must be in FIAT_PAID status to confirm release');
@@ -211,7 +211,7 @@ export class OrderTxService {
       }
     }
 
-    const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
+    const currentOrder = await this.status.withPostSettleDeadline(assertRefreshed(await this.status.refreshOrderStatus(orderId, order)));
     if (!canDispute(currentOrder)) {
       throw new ConflictException(DISPUTE_CANNOT_OPEN(orderId));
     }
@@ -288,7 +288,7 @@ export class OrderTxService {
     if (!order) throw new NotFoundException('order not found');
 
     await this.assertDisputeSigner(this.status.contractIdFor(order), callerAddress, 'escrow');
-    const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    const currentOrder = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
     if (currentOrder.status !== 'DISPUTED') {
       throw new ConflictException('order is not in DISPUTED status');
     }
@@ -326,7 +326,7 @@ export class OrderTxService {
       throw new BadRequestException('amount must be positive');
     }
 
-    const current = await this.status.refreshOrderStatus(orderId, order);
+    const current = assertRefreshed(await this.status.refreshOrderStatus(orderId, order));
     const flow = current.flow as Flow;
 
     if (current.status === 'RELEASED' || current.status === 'REFUNDED') {
