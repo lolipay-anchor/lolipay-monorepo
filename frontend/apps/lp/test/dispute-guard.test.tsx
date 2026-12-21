@@ -55,14 +55,15 @@ const AT2 = '2026-12-20T00:10:00.000Z'
 
 const ENDING_OPEN_PRESS = 'A dispute is open on it now, and no other one can be opened while it is open.'
 const ENDING_OPEN_SIGNED = 'A dispute is open on it now, but it is not the one you just signed. No other one can be opened while it is open.'
-const ENDING_DECIDED = 'A dispute was opened on it before, by you or by someone else, and it has been decided. If you open a dispute now, it is a new one.'
+const ENDING_DECIDED = 'A dispute was opened on it before, by you or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another.'
 const ENDING_OTHER = 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
 const stoppedPress = (ending: string) => `${LABEL} has changed, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. ${ending}`
 const stoppedSigned = (ending: string) => `${LABEL} changed while your wallet was open. You signed, but the dispute was not sent to the network, so this press did not open one. ${ending}`
 const COULD_NOT_CHECK = `We could not check ${LABEL}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. Try again.`
-const FIXED_LINE = 'A dispute was opened on this order before, by you or by someone else, and it has been decided. If you open a dispute now, it is a new one.'
+const ONE_DISPUTE = 'Each party can open only one dispute after an order is settled. You already opened yours on this order, and it has been decided, so you cannot open another. Nothing was sent to the network.'
+const FIXED_LINE = 'A dispute was opened on this order before, by you or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another.'
 const unconfirmed = (tail: string) =>
-  `The dispute on ${LABEL} has not been confirmed yet. It may already be open, or may still open${tail}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through, and once it is decided, another press opens a new dispute. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
+  `The dispute on ${LABEL} has not been confirmed yet. It may already be open, or may still open${tail}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
 
 function makeOrder(overrides: Partial<Order> = {}): Order {
   return {
@@ -667,6 +668,15 @@ describe('notes stay with their own order, at page level', () => {
     await waitFor(() => expect(note()).toHaveTextContent(`${LABEL}: A dispute cannot be opened on this order now.`))
     expect(note()).toHaveAttribute('role', 'alert')
     expect(note()).toHaveClass('text-lp-danger')
+  })
+
+  it('error 19 from the dispute transaction is shown as the one-dispute sentence, with the order named', async () => {
+    network(success)
+    vi.mocked(apiClient.getRaiseDisputeTx).mockRejectedValue(new apiClient.ApiError(409, 'this dispute has already been resolved'))
+    mountPage([makeOrder()])
+    await press()
+    await waitFor(() => expect(note()).toHaveTextContent(`${LABEL}: ${ONE_DISPUTE}`))
+    expect(note()?.textContent).not.toContain('already been resolved')
   })
 
   it('a stop and a not-confirmed note are in ink with role status; could not check is red', async () => {

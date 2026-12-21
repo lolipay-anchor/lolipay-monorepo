@@ -153,6 +153,10 @@ describe('DisputeForm: the chain decides, not the network taking the transaction
       'the trade is not in a state that allows this call',
       'A dispute cannot be sent on this order now. One may already be open. Reload this page after a minute.',
     ],
+    [
+      'this dispute has already been resolved',
+      'Each party can open only one dispute after an order is settled. You already opened yours on this order, and it has been decided, so you cannot open another. Nothing was sent to the network.',
+    ],
   ])('shows the app text for the server text "%s"', async (raw, shown) => {
     mockPostDispute.mockRejectedValue(new ApiError(409, raw))
     fill(vi.fn())

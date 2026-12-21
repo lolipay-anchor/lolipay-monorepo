@@ -33,7 +33,7 @@ function ending(newest: Newest, signed: boolean) {
       : 'A dispute is open on it now, and no other one can be opened while it is open.'
   }
   if (settledAndDecided(newest)) {
-    return 'A dispute was opened on it before, by you or by someone else, and it has been decided. If you open a dispute now, it is a new one.'
+    return 'A dispute was opened on it before, by you or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another.'
   }
   return 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
 }
@@ -48,6 +48,6 @@ export const couldNotCheck = (label: string) =>
   `We could not check ${label}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. Try again.`
 
 export const disputeNotConfirmed = (label: string, until: string | null) =>
-  `The dispute on ${label} has not been confirmed yet. It may already be open, or may still open${until ? ` until ${until}` : ''}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through, and once it is decided, another press opens a new dispute. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
+  `The dispute on ${label} has not been confirmed yet. It may already be open, or may still open${until ? ` until ${until}` : ''}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
 
 export const readLimit = { ms: 5000 }

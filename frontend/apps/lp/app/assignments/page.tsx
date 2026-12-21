@@ -12,6 +12,8 @@ import {
   getOrder,
   disputeFormKey,
   DISPUTE_DECIDED_LINE,
+  DISPUTE_ONE_ONLY_ERROR,
+  DISPUTE_ONE_ONLY_RAW,
   getConfirmReceiptMessage,
   confirmReceipt,
 
@@ -130,6 +132,11 @@ const ACCEPTED_PROOF_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'applicat
 const DID_NOT_SIGN = 'Your wallet did not sign the statement, so nothing was recorded.'
 const DID_NOT_SIGN_RELEASE = 'Your wallet did not sign the release, so nothing was sent.'
 const MARKED_DID_NOT_SIGN_RELEASE = 'This order is now marked as paid on chain, but your wallet did not sign the release, so nothing was sent. Press Release USDC — sign to try again.'
+
+function disputeErrorText(err: unknown) {
+  if (!(err instanceof Error)) return 'Opening the dispute failed'
+  return err.message.includes(DISPUTE_ONE_ONLY_RAW) ? DISPUTE_ONE_ONLY_ERROR : err.message
+}
 
 function markedButNotReleased(reason: string) {
   return `This order is now marked as paid on chain, but the release did not complete here: ${reason.replace(/\.$/, '')}. Press Release USDC — sign to try again.`
@@ -458,7 +465,7 @@ export function AssignmentCard({
         built = await getRaiseDisputeTx(client, order.id)
       } catch (err) {
         if (!notes) throw err
-        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`, 'result', 'alert', true, true)
+        say(`${label}: ${disputeErrorText(err)}`, 'result', 'alert', true, true)
         return
       }
       const { xdr, networkPassphrase } = built
@@ -487,11 +494,11 @@ export function AssignmentCard({
       if (err instanceof OutcomeUnknown) {
         say(disputeNotConfirmed(label, err.maxTime ? retryAfter(err.maxTime) : null), 'unconfirmed', 'status')
       } else if (signed) {
-        say(`${label}: ${err instanceof Error ? err.message : 'Opening the dispute failed'}`, 'result', 'alert')
+        say(`${label}: ${disputeErrorText(err)}`, 'result', 'alert')
       } else {
         setDisputeError({
           status: pressedAt,
-          text: err instanceof Error ? err.message : 'Opening the dispute failed',
+          text: disputeErrorText(err),
           unknown: false,
         })
       }

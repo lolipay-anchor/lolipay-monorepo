@@ -1320,7 +1320,7 @@ const RELEASE_CONFIRMED =
   'Release confirmed on the network: the USDC has been sent to the buyer. This card changes to RELEASED by itself.'
 const NOT_CONFIRMED =
   'This has not been confirmed yet. It may already have gone through, or may still: if so, this card updates by itself. If nothing has changed, try again now. It cannot happen twice.'
-const DISPUTE_NOT_CONFIRMED = `The dispute on Order #RDER-1 (99.50 USDC, Rp 1.500.000) has not been confirmed yet. It may already be open, or may still open until ${local(RETRY_AT)}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through, and once it is decided, another press opens a new dispute. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
+const DISPUTE_NOT_CONFIRMED = `The dispute on Order #RDER-1 (99.50 USDC, Rp 1.500.000) has not been confirmed yet. It may already be open, or may still open until ${local(RETRY_AT)}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
 const CAPPED_MAX_TIME = 1_790_000_030
 
 const exactText = (text: string) => (_: string, el: Element | null) => el?.textContent === text
