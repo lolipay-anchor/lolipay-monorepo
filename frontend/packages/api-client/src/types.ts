@@ -65,11 +65,16 @@ export interface Order {
   dispute_reason?: DisputeReason | null
   dispute_note?: string | null
   dispute_evidence_url?: string | null
+  dispute_user_statement?: string | null
+  dispute_user_statement_file?: string | null
+  dispute_lp_statement?: string | null
+  dispute_lp_statement_file?: string | null
   dispute_at?: string | null
   resolution?: string | null
   settled_status?: 'RELEASED' | 'REFUNDED' | null
 
   post_settle_dispute_until?: string | null
+  slash_deadline?: number | null
 }
 
 export interface AdminOrder extends Order {

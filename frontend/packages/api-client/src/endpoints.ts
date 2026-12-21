@@ -65,6 +65,16 @@ export const downloadOrderProof = (c: ApiClient, id: string) =>
 export const downloadDisputeEvidence = (c: ApiClient, id: string) =>
   c.requestBlob('GET', `/orders/${id}/dispute-evidence`)
 
+export const postDisputeStatement = (c: ApiClient, id: string, b: { note: string; file?: File | Blob }) => {
+  const form = new FormData()
+  form.append('note', b.note)
+  if (b.file) form.append('file', b.file)
+  return c.request<{ saved: true }>('POST', `/orders/${id}/dispute-statement`, form)
+}
+
+export const downloadDisputeStatementFile = (c: ApiClient, id: string, side: 'user' | 'lp') =>
+  c.requestBlob('GET', `/orders/${id}/dispute-evidence?statement=${side}`)
+
 export const postDispute = (
   c: ApiClient,
   id: string,
