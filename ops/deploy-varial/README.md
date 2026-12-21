@@ -502,17 +502,21 @@ Kalau putusannya membatalkan hasil trade, kirim slash langsung sesudahnya. Slash
 - `slashed` masih lebih kecil dari `amount` di `dispute_view`.
 - Pihak yang di-slash punya stake: `staked` atau `unbonding` di `get_stake` lebih dari 0. Biasanya hanya provider yang punya. Tanpa stake tidak ada yang bisa diambil, jadi putusannya tidak mengembalikan uang siapa pun.
 
-`--amount` dalam satuan terkecil (1 USDC = 10000000). Paling banyak `amount` dikurangi `slashed`, dan paling banyak `staked` + `unbonding`. Jumlah yang lebih besar ditolak seluruhnya:
+`--amount` dalam satuan terkecil (1 USDC = 10000000), dan **selalu tepat P**: angka yang lebih kecil dari `amount` dikurangi `slashed`, dan `staked` + `unbonding`. Baca `dispute_view`, `slashed` dan `get_stake` dengan perintah baca di atas tepat sebelum `prepare.sh`, sesudah resolver menjawab (lihat di bawah). Jangan pernah memakai angka yang lebih kecil dari P: di testnet tidak ada pemulihan sebagian. Alasannya: dengan P, kalau peran lain mengirim slash pada waktu yang sama, hanya yang pertama masuk. Yang kedua ditolak (`#14`, `#4` atau `#6`, tergantung apa yang tersisa), dan itu bisa slash Anda sendiri: kalau Anda mendapat salah satu angka itu, slash lain sudah masuk lebih dulu, jadi baca `slashed`. Dengan angka yang lebih kecil, keduanya masuk. Jumlah yang lebih besar dari P ditolak seluruhnya:
 
 ```
 ./prepare.sh out/config.env admin-call <A> staking slash --lp <alamat yang di-slash> --trade_id <trade id> --amount <jumlah> --caller <alamat admin>
 ```
 
+Sesudah setiap slash, baca `slashed --trade_id` lagi. Angkanya harus sama dengan angka yang Anda baca sebelumnya ditambah P. Kalau lebih besar, catat sebagai insiden: slash tidak bisa dibatalkan di chain. Kalau lebih kecil, slash belum masuk: tanyakan lagi kepada resolver dan baca lagi sebelum mengirim apa pun.
+
 Pada `resolve`, `#12` berarti putusan itu belum boleh atau tidak boleh dari akun ini: `resolver_deadline` belum lewat, alamat di `--caller` bukan admin kontrak, atau akun admin sendiri adalah pihak di trade itu. Baca `resolver_deadline` di `get_trade` dan `escrow.admin` di hasil `verify.sh`.
 
 Pada `resolve`, `#13` berarti tidak ada dispute yang terbuka, biasanya karena sudah ada putusan. Baca `dispute_view` dan `slashed`: kalau keempat syarat di atas masih benar, slash masih harus dikirim.
 
-Pada `slash`, `#12` berarti tidak pernah ada dispute yang dibuka sesudah trade ini selesai, atau trade id-nya salah. `#17` berarti `--lp` adalah pihak lain di trade itu, yang justru harus dibayar, atau trade itu belum selesai. `#13` berarti alamat itu bukan pihak trade ini. `#18` berarti `slash_deadline` sudah lewat. **Sebelum mengirim slash lagi, selalu baca `slashed` dulu.** Kontrak menerima slash kedua selama jumlah semuanya tidak melebihi trade.
+Pada `slash`, `#12` berarti tidak pernah ada dispute yang dibuka sesudah trade ini selesai, atau trade id-nya salah. `#17` berarti `--lp` adalah pihak lain di trade itu, yang justru harus dibayar, atau trade itu belum selesai. `#13` berarti alamat itu bukan pihak trade ini. `#18` berarti `slash_deadline` sudah lewat.
+
+**Tiga akun bisa mengirim slash yang masuk:** resolver, dan A atau B sebagai sumber `admin-call`. Sebelum admin menyiapkan slash, tanyakan kepada resolver di thread dispute apakah ia sedang mengirim slash untuk trade ini. Baca `slashed` sesudah jawabannya datang, bukan sebelumnya.
 
 ### Memindahkan peran admin
 
