@@ -86,6 +86,7 @@ ROWS = [
     ("credential_placeholder_decoy", "pass" + 'word = "change' + 'me12"', 0),
     ("sk_glued_decoy_digits_before", "s" + "k-example" + "1234567890123" + SK, 1),
     ("sk_glued_decoy_letter_digit_before", "s" + "k-example" + "a1b2c3d4e5f6g" + SK, 1),
+    ("accepted_gap_sk_glued_decoy_letters_before", "s" + "k-example" + "abcdefghijklm" + SK, 0),
     ("sk_placeholder_past_char_200_refused", "s" + "k-" + "a" * 250 + "example", 1),
     ("xox_placeholder_past_char_200_refused", XOX + "a" * 250 + "example", 1),
     ("xox_glued_decoy", "z" + XOX + "example-" + XOX + "1" * 12, 1),
@@ -188,7 +189,7 @@ print(f"grid {cells} cells, {misses} unaccepted miss, {stale} stale accepted, {l
 
 SLOW = [
     ("xox_placeholder_20k_under_1s", ("xo" + "xb-") * 4000 + "example"),
-    ("sk_placeholders_28k_under_1s", ("s" + "k-example" + "a" * 30) * 700),
+    ("sk_short_bodies_32k_under_1s", ("s" + "k-12345") * 4000 + "example"),
 ]
 slow = 0
 for name, line in SLOW:
