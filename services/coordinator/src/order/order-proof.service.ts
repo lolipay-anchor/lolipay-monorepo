@@ -40,6 +40,9 @@ const ROUND_CLOCK_TOLERANCE_MS = 60_000;
 const EVIDENCE_LIMIT_SENTENCE =
   'You have already sent a file 10 times for this dispute, which is the limit, so nothing was sent now. Remove the file and submit your text without it.';
 
+const EVIDENCE_WINDOW_SENTENCE =
+  'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window';
+
 @Injectable()
 export class OrderProofService {
   private readonly log = new Logger('OrderProofService');
@@ -100,6 +103,9 @@ export class OrderProofService {
       throw new ConflictException(PROOF_NOT_WAITING(orderId));
     }
     if (currentOrder.status !== 'FUNDED') {
+      if (!(await this.status.tradeBindsToOrder(live, currentOrder))) {
+        throw new ConflictException(PROOF_NOT_WAITING(orderId));
+      }
       throw new ConflictException(PROOF_NOT_RECORDED(orderId));
     }
 
@@ -315,17 +321,17 @@ export class OrderProofService {
     }
 
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
+    if (['CREATED', 'CANCELLED', 'EXPIRED'].includes(order.status)) throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
     const refreshed = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
     const live = await this.status.assertCallerMayRaise(refreshed, role);
+    if (!(await this.status.tradeBindsToOrder(live, refreshed))) throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
     const currentOrder = await this.status.withPostSettleDeadline({
       ...refreshed,
       status: live.status,
       ...settlementFieldsFrom(live),
     });
     if (!canDispute(currentOrder)) {
-      throw new ConflictException(
-        'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window',
-      );
+      throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
     }
     const closedAt = currentOrder.disputeClosedAt ?? null;
     let existing: string[];

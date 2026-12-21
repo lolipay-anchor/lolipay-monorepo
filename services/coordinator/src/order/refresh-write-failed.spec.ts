@@ -89,6 +89,7 @@ const refusal = async (p: Promise<unknown>) => {
   return e as HttpException;
 };
 
+const EVIDENCE_WINDOW = 'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window';
 const RELEASED: Read = { status: 'RELEASED' };
 
 describe('a status refresh that could not be written no longer decides on the stale row', () => {
@@ -180,7 +181,7 @@ describe('a status refresh that could not be written no longer decides on the st
       const { proof, storage } = make(row(), RELEASED, { status: 'RELEASED', extra: { postSettleDeadline: BigInt(NOW - 10) } }, true);
       const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile()));
       expect(e.getStatus()).toBe(409);
-      expect(e.message).toBe('dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window');
+      expect(e.message).toBe(EVIDENCE_WINDOW);
       expect(await storage.listKeys('evidence/')).toEqual([]);
     });
 
@@ -189,6 +190,29 @@ describe('a status refresh that could not be written no longer decides on the st
       const out = await proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile());
       expect(out.evidence_url).toMatch(/^evidence\//);
       expect((await storage.listKeys('evidence/')).length).toBe(1);
+    });
+    it('T19: a pre-chain row whose tradeId holds a trade that does not bind to it: 409, nothing stored', async () => {
+      const forged: Read = { status: 'FIAT_PAID', extra: { usdcAmount: 1n } };
+      const { proof, storage } = make(row({ flow: 'WITHDRAW', status: 'MATCHED' }), forged, forged, false);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(EVIDENCE_WINDOW);
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T20: admit control: the same pre-chain row with a binding trade is stored', async () => {
+      const { proof, storage } = make(row({ flow: 'WITHDRAW', status: 'MATCHED' }), { status: 'FIAT_PAID' }, { status: 'FIAT_PAID' }, false);
+      await proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile());
+      expect((await storage.listKeys('evidence/')).length).toBe(1);
+    });
+
+    it.each(['CREATED', 'CANCELLED', 'EXPIRED'])('T21: a %s row is refused 409 with no chain read and nothing stored', async (status) => {
+      const { proof, storage, stellar } = make(row({ status }), null, null, false);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(EVIDENCE_WINDOW);
+      expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
+      expect(await storage.listKeys('evidence/')).toEqual([]);
     });
   });
 
@@ -238,6 +262,15 @@ describe('a status refresh that could not be written no longer decides on the st
       const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
       expect(e.getStatus()).toBe(409);
       expect(e.message).toBe(PROOF_NOT_RECORDED('order-1'));
+      expect(await storage.listKeys('proofs/')).toEqual([]);
+    });
+
+    it('T22: a pre-chain row whose tradeId holds a FUNDED trade that does not bind: 409 not-waiting, never not-recorded', async () => {
+      const forged: Read = { status: 'FUNDED', extra: { usdcAmount: 1n } };
+      const { proof, storage } = make(row({ flow: 'WITHDRAW', status: 'AWAITING_ONCHAIN', userAddress: 'GUSER' }), forged, forged, false);
+      const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
       expect(await storage.listKeys('proofs/')).toEqual([]);
     });
 
