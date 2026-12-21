@@ -149,7 +149,7 @@ function messageFor(
           : { title: 'Trade complete', body: 'The USDC was released to the buyer.' };
       return role === 'user'
         ? { title: 'Trade complete', body: 'Your USDC was released to the merchant.' }
-        : { title: 'USDC released 🎉', body: 'The USDC was released to you. Trade complete.' };
+        : { title: 'USDC released 🎉', body: 'The USDC was released to you. Trade complete. The user may still open a dispute on this order for a short time. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.' };
     case 'REFUNDED':
       if (isBuy)
         return role === 'user'
