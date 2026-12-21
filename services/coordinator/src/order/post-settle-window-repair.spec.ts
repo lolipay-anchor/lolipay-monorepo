@@ -78,10 +78,10 @@ function make(row: any, chain: () => Promise<any>, windowSecs = 3600) {
 const chainWith = (row: any, postSettleDeadline: bigint | undefined) => async () =>
   onChainTradeFor(row, row.status, { settledAt: NOW - 4900, postSettleDeadline });
 
-const CALLERS: Array<[string, (h: ReturnType<typeof make>, who: string) => Promise<unknown>, (r: any) => void]> = [
+const CALLERS: Array<[string, (h: ReturnType<typeof make>, who: string) => Promise<unknown>, (r: any, who: string) => void]> = [
   ['buildRaiseDisputeTx', (h, who) => h.tx.buildRaiseDisputeTx('order-1', who), (r) => expect(r.xdr).toBe('raise-xdr')],
   ['postDispute', (h, who) => h.svc.postDispute('order-1', who, 'USDC_NOT_RELEASED', 'not received', undefined), (r) => expect(r.dispute_tx.xdr).toBe('raise-xdr')],
-  ['uploadDisputeEvidence', (h, who) => h.proof.uploadDisputeEvidence('order-1', who, jpgFile() as any), (r) => expect(r.evidence_url).toMatch(/^evidence\/order-1-(user|lp)/)],
+  ['uploadDisputeEvidence', (h, who) => h.proof.uploadDisputeEvidence('order-1', who, jpgFile() as any), (r, who) => expect(r.evidence_url).toMatch(new RegExp(`^evidence/order-1-${who === USER ? 'user' : 'lp'}-`))],
 ];
 
 describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadline is repaired from the chain before a dispute is refused (row 813)', (status) => {
@@ -91,7 +91,7 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
   it.each(CALLERS)('%s: the chain says the window is still open past our old hour, so the row is repaired from the order contract and the dispute goes on', async (_n, run, check) => {
     const row = base();
     const h = make(row, chainWith(row, BigInt(NOW - 4900 + DAY)));
-    check(await run(h, who));
+    check(await run(h, who), who);
     expect(h.row().postSettleDeadline).toBe(BigInt(NOW - 4900 + DAY));
     expect(h.stellar.getTradeStatusStrict).toHaveBeenCalledWith(ORDER_CONTRACT, row.tradeId);
     expect(h.stellar.getTradeStatusStrict).not.toHaveBeenCalledWith(CURRENT_CONTRACT, expect.anything());

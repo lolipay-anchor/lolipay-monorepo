@@ -49,7 +49,7 @@ export function serializeOrderBase(
     resolver_disputed: order.resolverDisputed ?? false,
     on_chain_disputed_by: order.onChainDisputedBy ?? null,
     post_settle_dispute_until:
-      config && !(viewer !== undefined && viewer !== 'admin' && holderOf(order) === viewer)
+      config && holderOf(order) !== viewer
         ? postSettleDisputeDeadline(order)
         : null,
   };
