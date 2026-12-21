@@ -526,7 +526,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
     expect(own.body.dispute_note).toBe('unsigned words');
     await request(app.getHttpServer()).get(`/orders/${orderId}/dispute-evidence`).set('Authorization', `Bearer ${userJwt}`).expect(200);
 
-    await prisma.order.update({ where: { id: orderId }, data: { status: 'DISPUTED', disputeAt: new Date() } });
+    await prisma.order.update({ where: { id: orderId }, data: { status: 'DISPUTED', disputeAt: new Date(), onChainDisputedBy: userKp.publicKey() } });
     stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
       onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'DISPUTED') as any);
     await request(app.getHttpServer()).get(`/orders/${orderId}/dispute-evidence`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
