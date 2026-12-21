@@ -48,6 +48,9 @@ export const stoppedAfterWallet = (label: string, newest: Newest) =>
 export const couldNotCheck = (label: string) =>
   `We could not check ${label}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. Try again.`
 
+export const couldNotCheckAfterWallet = (label: string) =>
+  `We could not check ${label} after you signed, so your press was stopped. Your signature was not sent to the network or kept by this app, and this press did not open a dispute. Press Open dispute again: the order is checked again before your wallet opens.`
+
 export const disputeNotConfirmed = (label: string, until: string | null) =>
   `The dispute on ${label} has not been confirmed yet. It may already be open, or may still open${until ? ` until ${until}` : ''}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through, and once it is decided, another press opens a new dispute. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
 

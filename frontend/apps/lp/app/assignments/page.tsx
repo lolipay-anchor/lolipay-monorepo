@@ -25,6 +25,7 @@ import { submissionFailure, useWallet } from '@lolipay/wallet'
 import { Card, Button, StatusPill, BottomSheet, type PillTone, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
 import {
   couldNotCheck,
+  couldNotCheckAfterWallet,
   readLimit,
   disputeNotConfirmed,
   orderLabel,
@@ -479,9 +480,15 @@ export function AssignmentCard({
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       signed = true
       const newest = await readOrder()
-      if (!newest || disputeFormKey(newest) !== key) {
+      const listed = newest ?? notes?.current(order.id)
+      if (!newest && listed && disputeFormKey(listed) === key) {
         onRefetch()
-        const shown = newest ?? notes?.current(order.id) ?? order
+        say(couldNotCheckAfterWallet(label), 'result', 'alert')
+        return
+      }
+      if (!listed || disputeFormKey(listed) !== key) {
+        onRefetch()
+        const shown = listed ?? order
         say(stoppedAfterWallet(label, shown), 'result', 'status', shown.status === 'DISPUTED')
         return
       }

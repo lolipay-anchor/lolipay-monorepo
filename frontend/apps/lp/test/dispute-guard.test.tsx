@@ -59,6 +59,7 @@ const ENDING_DECIDED = 'A dispute was opened on it before, by you or by someone 
 const ENDING_OTHER = 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
 const stoppedPress = (ending: string) => `${LABEL} has changed, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. ${ending}`
 const stoppedSigned = (ending: string) => `${LABEL} changed while your wallet was open. You signed, but the dispute was not sent to the network, so this press did not open one. ${ending}`
+const COULD_NOT_CHECK_SIGNED = `We could not check ${LABEL} after you signed, so your press was stopped. Your signature was not sent to the network or kept by this app, and this press did not open a dispute. Press Open dispute again: the order is checked again before your wallet opens.`
 const COULD_NOT_CHECK = `We could not check ${LABEL}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. Try again.`
 const FIXED_LINE = 'A dispute was opened on this order before, by you or by someone else, and it has been decided. If you open a dispute now, it is a new one.'
 const unconfirmed = (tail: string) =>
@@ -315,7 +316,8 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
     vi.mocked(apiClient.getOrder).mockImplementation(() => new Promise(() => {}))
     await finish()
-    await waitFor(() => expect(note()).toHaveTextContent('changed while your wallet was open'))
+    await waitFor(() => expect(note()).toHaveTextContent(COULD_NOT_CHECK_SIGNED))
+    expect(note()).toHaveAttribute('role', 'alert')
     expect(send).not.toHaveBeenCalled()
     readLimit.ms = 5000
   })
@@ -329,7 +331,8 @@ describe('the key is compared again after the signature', () => {
     await waitFor(() => expect(fakeKit.signTransaction).toHaveBeenCalled())
     vi.mocked(apiClient.getOrder).mockRejectedValue(new Error('offline'))
     await finish()
-    await waitFor(() => expect(note()).toHaveTextContent('changed while your wallet was open'))
+    await waitFor(() => expect(note()).toHaveTextContent(COULD_NOT_CHECK_SIGNED))
+    expect(note()).toHaveAttribute('role', 'alert')
     expect(send).not.toHaveBeenCalled()
   })
 })
@@ -523,7 +526,8 @@ describe('notes stay with their own order, at page level', () => {
     mountPage([makeOrder()])
     vi.mocked(apiClient.getOrder).mockImplementationOnce(() => new Promise(() => {}))
     await press()
-    await waitFor(() => expect(note()).toHaveTextContent('changed while your wallet was open'))
+    await waitFor(() => expect(note()).toHaveTextContent(COULD_NOT_CHECK_SIGNED))
+    expect(note()).toHaveAttribute('role', 'alert')
     expect(send).not.toHaveBeenCalled()
   })
 
@@ -537,9 +541,7 @@ describe('notes stay with their own order, at page level', () => {
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['assignments'] })
     })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50))
-    })
+    await waitFor(() => expect(queryClient.getQueryData(['assignments'])).toMatchObject([{ order: { dispute_at: AT2 } }]))
     await act(async () => {
       refuse(new Error('A dispute cannot be opened on this order now.'))
     })
@@ -556,9 +558,7 @@ describe('notes stay with their own order, at page level', () => {
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['assignments'] })
     })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 50))
-    })
+    await screen.findByText('RELEASED')
     await act(async () => {
       refuse(new Error('A dispute cannot be opened on this order now.'))
     })
@@ -740,7 +740,7 @@ describe('notes stay with their own order, at page level', () => {
   })
 })
 
-describe('the fallback after the wallet follows the page list, and notes of two orders stay apart', () => {
+describe('refusal notes follow the page list, and notes of two orders stay apart', () => {
   const A = () => makeOrder({ id: 'order-1' })
   const B = () => makeOrder({ id: 'order-2' })
   const pressNth = async (n: number) => {
