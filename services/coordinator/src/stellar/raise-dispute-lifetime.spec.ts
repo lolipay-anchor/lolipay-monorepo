@@ -28,3 +28,13 @@ describe('the dispute transaction is valid for about a minute, so it cannot outl
     expect(maxTime).toBeLessThanOrEqual(now + 61);
   });
 });
+
+describe('the strict trade read passes its retry options down to the simulation', () => {
+  it('forwards attempts', async () => {
+    const svc = harness();
+    const simulateCall = jest.fn(async (..._args: any[]) => null);
+    (svc as any).simulateCall = simulateCall;
+    await svc.getTradeStatusStrict(CONTRACT, 'ab'.repeat(32), { attempts: 1 });
+    expect(simulateCall.mock.calls[0][3]).toEqual({ attempts: 1 });
+  });
+});

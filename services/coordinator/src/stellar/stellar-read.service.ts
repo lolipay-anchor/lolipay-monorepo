@@ -200,17 +200,18 @@ export class StellarReadService {
     this.statusCache.delete(`${contractId}:${tradeIdHex}`);
   }
 
-  async getTradeStatusStrict(contractId: string, tradeIdHex: string): Promise<TradeOnChain | null> {
-    return this.decodeTradeStatus(contractId, tradeIdHex);
+  async getTradeStatusStrict(contractId: string, tradeIdHex: string, opts?: { attempts?: number }): Promise<TradeOnChain | null> {
+    return this.decodeTradeStatus(contractId, tradeIdHex, opts);
   }
 
-  private async decodeTradeStatus(contractId: string, tradeIdHex: string): Promise<TradeOnChain | null> {
+  private async decodeTradeStatus(contractId: string, tradeIdHex: string, opts?: { attempts?: number }): Promise<TradeOnChain | null> {
     let ret: any;
     try {
       ret = await this.simulateCall(
         contractId,
         'get_trade',
         [nativeToScVal(Buffer.from(tradeIdHex, 'hex'))],
+        opts,
       );
     } catch (err) {
       if (isNotFound(err) || isEscrowTradeNotFoundError(err)) return null;
@@ -801,11 +802,12 @@ export class StellarReadService {
     contractId: string,
     fn: string,
     args: any[],
+    opts?: { attempts?: number },
   ): Promise<any> {
     const server = new Server(this.cfg.rpcUrl);
 
     const sourcePubkey = this.cfg.stellarReadKey ?? Keypair.random().publicKey();
-    const acct = await withRpcRetry(() => server.getAccount(sourcePubkey), 'getAccount').catch(() => {
+    const acct = await withRpcRetry(() => server.getAccount(sourcePubkey), 'getAccount', opts).catch(() => {
       throw new Error(
         `simulateCall: could not load source account for simulation. ` +
           `Set STELLAR_READ_KEY to a funded testnet public key.`,
@@ -831,7 +833,7 @@ export class StellarReadService {
       if (Api.isSimulationError(sim)) throw new Error(sim.error);
       if (!sim.result) throw new Error(`simulateCall: no result for ${fn}`);
       return scValToNative(sim.result.retval);
-    }, 'simulateTransaction');
+    }, 'simulateTransaction', opts);
   }
 }
 

@@ -180,4 +180,14 @@ describe('the holder of the USDC is refused on a status the cached read has not 
     const err: any = await h.tx.buildRaiseDisputeTx('order-1', USER).catch((e: unknown) => e);
     expect(err.getStatus()).toBe(503);
   });
+
+  it('the read before the build keeps its full retries and the read after the build is one attempt', async () => {
+    const r = row();
+    const h = make(r, nothing, async () => onChainTradeFor(r, 'FIAT_PAID'));
+    await h.tx.buildRaiseDisputeTx('order-1', USER);
+    const calls = h.stellar.getTradeStatusStrict.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][2]).toBeUndefined();
+    expect(calls[1][2]).toEqual({ attempts: 1 });
+  });
 });

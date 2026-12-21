@@ -229,14 +229,14 @@ export class OrderTxService {
     } catch (err) {
       throw this.escrowBuildFailure('buildRaiseDisputeTx', currentOrder, err);
     }
-    if (callerRole) await this.assertCallerMayRaise(currentOrder, callerRole);
+    if (callerRole) await this.assertCallerMayRaise(currentOrder, callerRole, { attempts: 1 });
     return built;
   }
 
-  private async assertCallerMayRaise(order: any, role: 'user' | 'lp'): Promise<void> {
+  private async assertCallerMayRaise(order: any, role: 'user' | 'lp', opts?: { attempts: number }): Promise<void> {
     let live;
     try {
-      live = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId);
+      live = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId, opts);
     } catch {
       throw disputeUnchecked(order.id);
     }
