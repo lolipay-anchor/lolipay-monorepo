@@ -27,6 +27,11 @@ target=$(mktemp -d)
 trap 'rm -rf "$target"' EXIT
 "${clean[@]}" CARGO_TARGET_DIR="$target" stellar contract build --locked --optimize=true --out-dir "$here/out" 2>&1 | tee "$target/build.log"
 ! grep -qF "Optimization skipped" "$target/build.log" || { rm -f "$here/out/"*.wasm; die "the CLI skipped wasm optimization, so these files are not the deploy build"; }
+shopt -s nullglob
+wasm=("$here/out/"*.wasm)
+shopt -u nullglob
+optimized=$(grep -cE 'Wasm File: .* bytes optimized \(original size was' "$target/build.log" || true)
+(( ${#wasm[@]} > 0 )) && [[ "$optimized" == "${#wasm[@]}" ]] || { rm -f "$here/out/"*.wasm; die "the CLI reported $optimized optimized of ${#wasm[@]} built wasm files, so these files are not the deploy build"; }
 cd "$here/out"
 hashes=$(shasum -a 256 lolipay_escrow.wasm lolipay_staking.wasm)
 echo "$hashes"
