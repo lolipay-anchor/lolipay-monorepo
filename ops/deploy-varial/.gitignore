@@ -1,2 +1,5 @@
 out/
 __pycache__/
+*.env
+!config.env.example
+*.xdr

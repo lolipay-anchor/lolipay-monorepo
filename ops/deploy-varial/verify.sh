@@ -41,6 +41,9 @@ load_config() {
 [[ $# -eq 2 && "$2" =~ ^(deploy|final|no-device)$ ]] || die "usage: verify.sh <config.env> <deploy|final|no-device>"
 phase=$2
 load_config "$1"
+roles=("$ADMIN" "$ADMIN_BACKUP" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET")
+[[ -z "$ADMIN_BACKUP_2" ]] || roles+=("$ADMIN_BACKUP_2")
+[[ -z "$(printf '%s\n' "${roles[@]}" | sort | uniq -d)" ]] || die "two roles share one key"
 [[ -z "${REHEARSAL:-}" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. This proves nothing about the real deployment." >&2
 hashes=${HASHES:-$here/out/WASM.sha256}
 [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
