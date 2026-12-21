@@ -37,8 +37,9 @@ function orderRow(overrides: Record<string, any> = {}): any {
 
 function prismaFor(live: any) {
   let current = { ...live };
-  return {
+  const prisma: any = {
     kycVerification: verifiedCustomerStub(),
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
       updateMany: jest.fn().mockImplementation(async ({ where, data }: any) => {
@@ -52,7 +53,8 @@ function prismaFor(live: any) {
       }),
     },
     row: () => current,
-  } as any;
+  };
+  return prisma;
 }
 
 const CASES: Array<[string, (snapshot: any, live: any, resolverDeadline: bigint | undefined) => Promise<void>]> = [
@@ -72,7 +74,7 @@ const CASES: Array<[string, (snapshot: any, live: any, resolverDeadline: bigint 
       const stellar: any = { getTradeStatusStrict: jest.fn().mockResolvedValue(onChainTradeFor(snapshot, 'RELEASED', { resolverDeadline })) };
       const cfg = { platformWallet: 'GPLATFORM', escrowContractId: 'CESCROW' } as any;
       const svc = new OrderService(
-        prisma, stellar, {} as any, cfg, {} as any, { notifyOrderStatus: jest.fn() } as any, {} as any,
+        prisma, stellar, {} as any, cfg, {} as any, { notifyOrderStatus: jest.fn(), emitOrderStatus: jest.fn() } as any, {} as any,
         makeUserReputationStub(), orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),
       );
       await svc.cancelOrder('order-1', 'GUSER').catch(() => undefined);

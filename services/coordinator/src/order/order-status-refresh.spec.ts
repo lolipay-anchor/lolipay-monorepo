@@ -38,6 +38,7 @@ function makeSvc(orderOverrides: Partial<any> = {}, onChainStatus: string | null
   const onChain = onChainStatus ? onChainTradeFor(order, onChainStatus) : null;
   let current: any = order;
   const prisma = {
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
     kycVerification: verifiedCustomerStub(),
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
@@ -72,7 +73,7 @@ function makeSvc(orderOverrides: Partial<any> = {}, onChainStatus: string | null
     { pickLp: jest.fn() } as any,
     cfg,
     { getEnabled: jest.fn() } as any,
-    { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any,
+    { notifyOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any,
     {} as any,
     makeUserReputationStub(),
     orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),

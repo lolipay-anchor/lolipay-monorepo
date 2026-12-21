@@ -17,6 +17,7 @@ function makeSvc(rowStatus: string, onChain: any, seed: any = {}) {
   };
   const writes: any[] = [];
   const prisma: any = {
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
       updateMany: jest.fn().mockImplementation(async ({ where, data }: any) => {

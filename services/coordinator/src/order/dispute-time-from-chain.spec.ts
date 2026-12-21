@@ -38,8 +38,9 @@ function orderRow(overrides: Record<string, any> = {}): any {
 
 function prismaFor(seed: any) {
   let current = { ...seed };
-  return {
+  const prisma: any = {
     kycVerification: verifiedCustomerStub(),
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
     order: {
       findUnique: jest.fn().mockImplementation(async () => current),
       updateMany: jest.fn().mockImplementation(async ({ where, data }: any) => {
@@ -49,7 +50,8 @@ function prismaFor(seed: any) {
       }),
     },
     row: () => current,
-  } as any;
+  };
+  return prisma;
 }
 
 describe('a dispute the page or a cancel sees first is dated by the chain, never by the server clock (row 721, 601-jm)', () => {
@@ -122,7 +124,7 @@ describe('a dispute the page or a cancel sees first is dated by the chain, never
     };
     const cfg = { platformWallet: 'GPLATFORM', escrowContractId: 'CESCROW' } as any;
     const svc = new OrderService(
-      prisma, stellar, {} as any, cfg, {} as any, { notifyOrderStatus: jest.fn() } as any, {} as any,
+      prisma, stellar, {} as any, cfg, {} as any, { notifyOrderStatus: jest.fn(), emitOrderStatus: jest.fn() } as any, {} as any,
       makeUserReputationStub(), orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),
     );
 

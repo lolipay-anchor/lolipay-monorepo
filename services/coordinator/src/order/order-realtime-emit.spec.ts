@@ -46,6 +46,7 @@ describe('OrderStatusService.refreshOrderStatus — realtime emit on chain-confi
     const order = makeOrder(orderOverrides);
     let current: any = { ...order };
     const prisma = {
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       kycVerification: verifiedCustomerStub(),
       order: {
         findUnique: jest.fn().mockImplementation(async () => current),
@@ -72,7 +73,7 @@ describe('OrderStatusService.refreshOrderStatus — realtime emit on chain-confi
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: 'CENV' } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
     const realtime = { emitOrderUpdate: jest.fn() } as any;
 
     const svc = new OrderService(
@@ -122,6 +123,7 @@ describe('OrderStatusService.refreshOrderStatus — realtime emit on chain-confi
     const order = makeOrder();
     let current: any = { ...order };
     const prisma = {
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       kycVerification: verifiedCustomerStub(),
       order: {
         findUnique: jest.fn().mockImplementation(async () => current),
@@ -144,7 +146,7 @@ describe('OrderStatusService.refreshOrderStatus — realtime emit on chain-confi
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: 'CENV' } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
 
     const svc = new OrderService(
       prisma,

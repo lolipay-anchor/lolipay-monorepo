@@ -28,6 +28,7 @@ function makeSvc(chainStatus: 'FUNDED' | 'DISPUTED') {
   };
   const original = current;
   const prisma = {
+    $transaction: jest.fn(async (fn: any) => fn(prisma)),
     kycVerification: verifiedCustomerStub(),
     lp: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED', personId: null }) },
     order: {
@@ -48,7 +49,7 @@ function makeSvc(chainStatus: 'FUNDED' | 'DISPUTED') {
     }),
   } as any;
   const cfg = { platformWallet: 'GPLATFORM', escrowContractId: 'CESCROW' } as any;
-  const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+  const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
   const svc = new OrderService(
     prisma, stellar, { pickLp: jest.fn() } as any, cfg, { getEnabled: jest.fn() } as any, notifications,
     {} as any, makeUserReputationStub(), orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),

@@ -51,12 +51,12 @@ describe('getOrder serves whether the provider app checked in only while the ord
       },
       config: { upsert: jest.fn().mockResolvedValue({ postSettleDisputeWindowSecs: 3600, requireProof: false }) },
       lp: { findUnique: jest.fn() },
-      $transaction: jest.fn(),
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
     } as any;
     const stellar = { getTradeStatus: jest.fn().mockResolvedValue(onChain ?? null), getTradeStatusStrict: jest.fn().mockResolvedValue(null) } as any;
     const cfg = { platformWallet: 'GPLATFORM', escrowContractId: 'CENV', adminAddresses: [] } as any;
     return new OrderService(
-      prisma, stellar, { pickLp: jest.fn() } as any, cfg, {} as any, { notifyOrderStatus: jest.fn() } as any,
+      prisma, stellar, { pickLp: jest.fn() } as any, cfg, {} as any, { notifyOrderStatus: jest.fn(), emitOrderStatus: jest.fn() } as any,
       new FakeObjectStorage() as any, makeUserReputationStub(),
       orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),
     );

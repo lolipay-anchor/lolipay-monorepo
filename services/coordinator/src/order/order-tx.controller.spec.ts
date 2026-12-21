@@ -216,6 +216,7 @@ describe('OrderTxService.buildMarkFiatPaidTx (unit)', () => {
 
   function makeSvc(prismaOverrides: any = {}, stellarOverrides: any = {}) {
     const prisma = {
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       order: {
         findUnique: jest.fn().mockResolvedValue(makeOrder()),
         ...prismaOverrides,
@@ -241,7 +242,7 @@ describe('OrderTxService.buildMarkFiatPaidTx (unit)', () => {
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: USER_ADDR } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
 
     return orderTxFor(prisma, stellar, cfg);
   }
@@ -347,6 +348,7 @@ describe('OrderTxService.buildCreateTradeTx (unit)', () => {
 
   function makeSvc(prismaOverrides: any = {}, stellarOverrides: any = {}) {
     const prisma = {
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       order: {
         findUnique: jest.fn().mockResolvedValue(makeOrder()),
         ...prismaOverrides,
@@ -368,7 +370,7 @@ describe('OrderTxService.buildCreateTradeTx (unit)', () => {
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: USER_ADDR } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
 
     return orderTxFor(prisma, stellar, cfg);
   }
@@ -723,6 +725,7 @@ describe('OrderTxService.buildConfirmReleaseTx (unit)', () => {
 
   function makeSvc(prismaOverrides: any = {}, stellarOverrides: any = {}) {
     const prisma = {
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
       order: {
         findUnique: jest.fn().mockResolvedValue(makeOrder()),
         ...prismaOverrides,
@@ -745,7 +748,7 @@ describe('OrderTxService.buildConfirmReleaseTx (unit)', () => {
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: USER_ADDR } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
 
     return orderTxFor(prisma, stellar, cfg);
   }
