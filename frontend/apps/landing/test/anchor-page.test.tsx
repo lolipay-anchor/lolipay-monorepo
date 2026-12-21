@@ -354,6 +354,7 @@ describe('the withdrawal signing claims follow the page script', () => {
     const text = await read()
 
     expect(text).toContain('kyc_verified can be true after a test identity check')
+    expect(text).toContain('carries kyc_verified while the transaction is open')
   })
 
   it('does not say pending_anchor means the order is being prepared on pending_user', async () => {
