@@ -199,10 +199,17 @@ describe('OrderService — an on-chain trade must bind to the order before it co
 
       const raced = makeSvc(
         { status: 'FIAT_PAID' },
-        { getTradeStatusStrict: jest.fn().mockImplementation(async () => onChainTradeFor(makeOrder(), 'DISPUTED')) },
+        {
+          getTradeStatusStrict: jest
+            .fn()
+            .mockImplementation(async () =>
+              onChainTradeFor(makeOrder(), 'DISPUTED', { resolverDeadline: BigInt(raisedAt + 86_400) }),
+            ),
+        },
       );
       raced.prisma.order.updateMany.mockResolvedValueOnce({ count: 0 });
       await expect(raced.svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
+      expect(raced.prisma.order.updateMany).toHaveBeenCalled();
       expect(raced.notifications.writeOrderStatus).not.toHaveBeenCalled();
     });
   });

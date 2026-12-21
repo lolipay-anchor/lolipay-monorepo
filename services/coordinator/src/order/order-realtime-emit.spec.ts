@@ -142,7 +142,7 @@ describe('OrderStatusService.refreshOrderStatus — realtime emit on chain-confi
       config: { upsert: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
       lp: { findUnique: jest.fn() },
     } as any;
-    const stellar = { getTradeStatus: jest.fn().mockResolvedValue({ status: 'FUNDED' }) } as any;
+    const stellar = { getTradeStatus: jest.fn().mockResolvedValue(onChainTradeFor(order, 'FUNDED')) } as any;
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: 'CENV' } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;

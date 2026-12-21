@@ -2516,6 +2516,24 @@ describe('IndexerService.applyEvent — a verdict closes the dispute round (ADR 
     expect(notifications.writeDisputeDecided).toHaveBeenCalledTimes(1);
   });
 
+  it('a post-settlement verdict read while a newer round is live closes the old round, keeps the newer one, and tells both parties', async () => {
+    const { svc, tx, row, notifications } = await withRow('RELEASED', { ...filing, settledStatus: 'RELEASED' }, {
+      getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'DISPUTED' }),
+    });
+
+    expect(await svc.applyEvent(verdict(true))).toBe(1);
+
+    expect(row()).toMatchObject({ resolution: 'released', disputeBy: null, onChainDisputedBy: null, disputeAt: FILED_AT });
+    expect(row().disputeClosedAt).toBeInstanceOf(Date);
+    expect(tx.adminAudit.create).toHaveBeenCalledTimes(1);
+    expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ arm: 'post', released: true, settledStatus: 'RELEASED' }),
+    );
+  });
+
   it('keeps a post-settlement verdict alive when the chain could not be read at all, because a trade the RPC did not find is not a verdict this indexer has decided', async () => {
     const { svc, prisma } = makeBase('RELEASED', {
       stellarOverrides: {
