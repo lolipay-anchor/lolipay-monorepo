@@ -46,6 +46,14 @@ import {
 
 const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
 
+const DEPOSIT_CLOSED_PARAGRAPH = '<p>This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
+
+const DEPOSIT_ENDED_PARAGRAPHS: Record<string, string> = {
+  REFUNDED: '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. Do not send rupiah for it. If you did send the rupiah, keep your transfer receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order shows whether a dispute can still be opened and until when.</p>',
+  EXPIRED: DEPOSIT_CLOSED_PARAGRAPH,
+  CANCELLED: DEPOSIT_CLOSED_PARAGRAPH,
+};
+
 export const PAYMENT_HIDDEN_PARAGRAPHS = [
   'Do not send rupiah for this deposit now. This page has no account to show you at the moment. Open it again later to see if that has changed.',
   'If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in as described below.',
@@ -351,7 +359,7 @@ export class Sep24Service {
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
     if (screen === 'refused') {
-      return page('Verification refused', `<p>${escapeHtml(IDENTITY_REFUSED_SENTENCE)}</p>${withdrawing && (row.order as any)?.personId === row.personId && !(row.order as any)?.settledAt && ['FUNDED', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}${!withdrawing && (row.order as any)?.personId === row.personId && (row.order as any)?.status !== 'RELEASED' ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}`);
+      return page('Verification refused', `<p>${escapeHtml(IDENTITY_REFUSED_SENTENCE)}</p>${withdrawing && (row.order as any)?.personId === row.personId && !(row.order as any)?.settledAt && ['FUNDED', 'DISPUTED'].includes((row.order as any)?.status) ? `<p>This refusal did not move the USDC you locked. This page last saw it in escrow, and you can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : ''}${!withdrawing && (row.order as any)?.personId === row.personId && (row.order as any)?.status !== 'RELEASED' ? (DEPOSIT_ENDED_PARAGRAPHS[(row.order as any)?.status] ?? DEPOSIT_ORDER_RECEIPT_PARAGRAPH) : ''}`);
     }
     if (screen === 'identity') {
       const fields = REQUIRED_KYC_FIELDS.map((f) => identityField(f)).join('');
