@@ -172,6 +172,12 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
   })
 
+  it('refunded withdrawal after a verdict for the user, with a deadline present (the server sends none to this holder): the client still keeps the dispute button', async () => {
+    await show({ ...BASE, flow: 'WITHDRAW', status: 'REFUNDED', resolution: 'refunded' })
+    expect(screen.getByTestId('open-dispute')).toBeTruthy()
+    expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
+  })
+
   it('released withdrawal shows the labelled deadline', async () => {
     await show({ ...BASE, flow: 'WITHDRAW', status: 'RELEASED' })
     expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
@@ -179,7 +185,7 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
 
   it.each([
     ['released top-up after a verdict for the user', { flow: 'TOP_UP', status: 'RELEASED', resolution: 'released' }],
-    ['refunded withdrawal after a verdict for the provider', { flow: 'WITHDRAW', status: 'REFUNDED', resolution: 'refunded' }],
+    ['refunded withdrawal after a verdict for the user', { flow: 'WITHDRAW', status: 'REFUNDED', resolution: 'refunded' }],
   ])('a %s was never decided against a provider holding the USDC: no "decided for you", no button, the support line stays', async (_n, extra) => {
     await show({ ...BASE, ...extra, post_settle_dispute_until: null } as Order)
     expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
