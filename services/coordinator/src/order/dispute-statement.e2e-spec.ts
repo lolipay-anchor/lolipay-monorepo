@@ -841,6 +841,7 @@ describe('dispute statements on the real database (build paper, file B)', () => 
       const holderKp = holder === 'user' ? userKp : lpKp;
       const otherKp = holder === 'user' ? lpKp : userKp;
       const base = { flow, status: settled, settledStatus: settled, settledAt: new Date(iso(5)), resolution: null, postSettleDeadline: BigInt(sec(iso(5)) + 3600) };
+      stellar.getTradeStatusStrict.mockResolvedValue({ status: settled, settledAt: 0, postSettleDeadline: BigInt(sec(iso(5)) + 3600) });
       const held = await seedOrder(holder === 'lp' ? { ...base, disputeBy: 'user', disputeReason: 'OTHER', disputeNote: 'user wrote first' } : base);
 
       const post = await request(app.getHttpServer()).post(`/orders/${held.id}/dispute`).set(as(holderKp)).send({ reason: 'OTHER', note: 'let me in' });

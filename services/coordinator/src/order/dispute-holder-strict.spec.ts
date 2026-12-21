@@ -61,7 +61,7 @@ function make(current: any, cached: () => Promise<any>, strict: () => Promise<an
     orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg),
   );
   jest.spyOn(svc as any, 'getConfig').mockResolvedValue({ postSettleDisputeWindowSecs: 3600 });
-  return { svc, tx: orderTxFor(prisma, stellar, cfg), stellar };
+  return { svc, tx: orderTxFor(prisma, stellar, cfg), stellar, prisma };
 }
 
 const settledChain = (order: any, status: 'RELEASED' | 'REFUNDED') => async () =>
@@ -80,6 +80,8 @@ describe('the holder of the USDC is refused on a status the cached read has not 
     await expect(h.tx.buildRaiseDisputeTx('order-1', holder)).rejects.toThrow(DISPUTE_HOLDER('order-1'));
     await expect(h.svc.postDispute('order-1', holder, 'OTHER', 'note', undefined)).rejects.toThrow(DISPUTE_HOLDER('order-1'));
     expect(h.stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
+    expect(h.prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(h.prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('the other side is admitted on the same chain answer', async () => {
@@ -95,6 +97,10 @@ describe('the holder of the USDC is refused on a status the cached read has not 
     expect(err.getStatus()).toBe(503);
     expect(err.message).toMatch(/could not check/);
     expect(h.stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
+    const filed: any = await h.svc.postDispute('order-1', USER, 'OTHER', 'note', undefined).catch((e: unknown) => e);
+    expect(filed.getStatus()).toBe(503);
+    expect(h.prisma.order.updateMany).not.toHaveBeenCalled();
+    expect(h.prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('a chain with no such trade is a 503 for a party and nothing is built', async () => {
@@ -110,10 +116,10 @@ describe('the holder of the USDC is refused on a status the cached read has not 
     expect((await h.tx.buildRaiseDisputeTx('order-1', USER)).xdr).toBe('raise-xdr');
   });
 
-  it('the row already settled and the holder asking: refused without waiting for the chain', async () => {
+  it('the holder on a row already settled is refused with the holder sentence before the reason is judged', async () => {
     const r = row({ status: 'RELEASED', settledAt: new Date(), postSettleDeadline: BigInt(NOW + 3000) });
     const h = make(r, settledChain(r, 'RELEASED'), settledChain(r, 'RELEASED'));
-    await expect(h.tx.buildRaiseDisputeTx('order-1', USER)).rejects.toBeInstanceOf(ConflictException);
-    await expect(h.svc.postDispute('order-1', USER, 'OTHER', 'note', undefined)).rejects.toBeInstanceOf(ConflictException);
+    await expect(h.svc.postDispute('order-1', USER, 'NOT_A_REASON', 'note', undefined)).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+    expect(h.stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
   });
 });

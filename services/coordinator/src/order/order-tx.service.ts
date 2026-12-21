@@ -226,7 +226,7 @@ export class OrderTxService {
         throw disputeUnchecked(orderId);
       }
       if (!live) throw disputeUnchecked(orderId);
-      if (holderOf(currentOrder) === callerRole || holderOf({ flow: currentOrder.flow, status: live.status }) === callerRole) {
+      if (holderOf({ flow: currentOrder.flow, status: live.status }) === callerRole) {
         throw new ConflictException(DISPUTE_HOLDER(orderId));
       }
     }

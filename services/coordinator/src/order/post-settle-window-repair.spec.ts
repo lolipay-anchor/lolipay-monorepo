@@ -135,7 +135,7 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
     expect(err.getStatus()).toBe(503);
   });
 
-  it('a row that already has its deadline is not read from the chain again', async () => {
+  it('a row that already has its deadline is read from the chain once, for the holder check, and not a second time to repair the deadline', async () => {
     const row = settledRow({ status, postSettleDeadline: BigInt(NOW + 1000) });
     const h = make(row, chainWith(row, BigInt(NOW + 1000)));
     await h.tx.buildRaiseDisputeTx('order-1', who);
