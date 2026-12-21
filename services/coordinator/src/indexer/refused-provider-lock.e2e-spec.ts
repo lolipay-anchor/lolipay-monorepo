@@ -59,7 +59,7 @@ describe('a lock that lands after the provider stood down, against a real databa
     });
 
   async function land(order: any) {
-    const notifications: any = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) };
+    const notifications: any = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), writeDisputeDecided: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() };
     const stellar: any = {
       getTradeStatus: jest.fn(),
       getTradeStatusStrict: jest.fn().mockResolvedValue(onChainTradeFor(order, 'FUNDED')),
@@ -90,7 +90,7 @@ describe('a lock that lands after the provider stood down, against a real databa
     expect(after.status).toBe(status);
     expect(after.lockTxHash).toBe(HASH);
     expect(after.eventPos).toBe(0n);
-    expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
   });
 
   let eventNo = 0;
@@ -98,7 +98,7 @@ describe('a lock that lands after the provider stood down, against a real databa
     const trade: any = { ...onChainTradeFor(order, chain as any), settledAt: 0 };
     const stellar: any = { getTradeStatus: jest.fn(async () => trade), getTradeStatusStrict: jest.fn(async () => trade) };
     const cfg: any = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [] };
-    const svc: any = new IndexerService(prisma, cfg, { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any, stellar, { recordDisputeLost: jest.fn() } as any);
+    const svc: any = new IndexerService(prisma, cfg, { writeOrderStatus: jest.fn().mockResolvedValue(undefined), writeDisputeDecided: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any, stellar, { recordDisputeLost: jest.fn() } as any);
     await svc.applyEvent({
       id: `0019635731483852800-${String(++eventNo).padStart(10, '0')}`,
       ledgerClosedAt: '2026-01-01T00:00:00.000Z',

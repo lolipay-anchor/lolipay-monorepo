@@ -53,7 +53,7 @@ function make(orderStatus: string, standing: Standing = {}, orderOver: Record<st
     adminAudit: { create: jest.fn() },
   };
   prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
-  const notifications: any = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) };
+  const notifications: any = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), writeDisputeDecided: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() };
   const stellar: any = {
     getTradeStatus: jest.fn(),
     getTradeStatusStrict: jest.fn().mockResolvedValue(onChainTradeFor(order, 'FUNDED')),
@@ -83,7 +83,7 @@ describe('a lock that lands after the provider stood down does not fund a top-up
     await expect(land()).resolves.toBe(0);
     expect(statusWrites()).toEqual([]);
     expect(writes()).toEqual([{ where: { id: 'ord-1', lockTxHash: null }, data: { lockTxHash: HASH } }]);
-    expect(notifications.notifyOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
   });
 
   it('a replay of the same event does the same and leaves the position alone', async () => {
@@ -97,7 +97,7 @@ describe('a lock that lands after the provider stood down does not fund a top-up
     const { land, statusWrites, notifications } = make(status);
     await expect(land()).resolves.toBe(1);
     expect(statusWrites()[0].data.status).toBe('FUNDED');
-    expect(notifications.notifyOrderStatus).toHaveBeenCalledWith(expect.anything(), 'FUNDED');
+    expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'FUNDED');
   });
 
   it('an approved provider with no person link is not treated as refused', async () => {

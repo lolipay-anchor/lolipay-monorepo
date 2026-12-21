@@ -60,7 +60,7 @@ function make(status: string, stellarOverrides: Record<string, any> = {}, orderO
   prisma.adminAudit = { create: jest.fn().mockResolvedValue(undefined) };
   prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
   const cfg = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [] } as any;
-  const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+  const notifications = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), writeDisputeDecided: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
   const stellar = {
     getTradeStatusStrict: jest.fn(),
     ...stellarOverrides,
@@ -118,7 +118,7 @@ describe('the indexer refuses to lose an event it could not verify', () => {
     const svc = new MockedIndexerService(
       prisma,
       cfg,
-      { notifyOrderStatus: jest.fn() } as any,
+      { writeOrderStatus: jest.fn().mockResolvedValue(undefined), writeDisputeDecided: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any,
       { getTradeStatusStrict: jest.fn() } as any,
       { recordDisputeLost: jest.fn() } as any,
     ) as any;
