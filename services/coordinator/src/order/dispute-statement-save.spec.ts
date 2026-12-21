@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { FakeObjectStorage } from '../storage/object-storage.fake';
 import { orderProofFor } from './test-helpers';
-import { STATEMENT_ALREADY_SAVED, STATEMENT_UNCONFIRMED } from './dispute-statement.sentences';
+import { STATEMENT_ALREADY_SAVED, STATEMENT_ANOTHER_ROUND, STATEMENT_UNCONFIRMED } from './dispute-statement.sentences';
 
 const USER = 'GUSER';
 const LP = 'GLP';
@@ -33,7 +33,7 @@ describe('saving a statement', () => {
     const h = make({ disputeAt: null }, 1);
     await h.proof.saveDisputeStatement('order-1', LP, ' my side ', undefined);
     const call = h.prisma.order.updateMany.mock.calls[0][0];
-    expect(call.where.disputeAt).toBeNull();
+    expect(call.where.OR).toEqual([{ disputeAt: null }, { disputeAt: new Date(RAISED * 1000) }]);
     expect(call.data.disputeAt).toEqual(new Date(RAISED * 1000));
     expect(call.data.disputeLpStatement).toBe('my side');
   });
@@ -59,5 +59,41 @@ describe('saving a statement', () => {
     (h.proof as any).chain.getTradeStatusStrict.mockResolvedValue({ status: 'DISPUTED', settledAt: 0 });
     const err: any = await h.proof.saveDisputeStatement('order-1', LP, 'x', undefined).catch((e: unknown) => e);
     expect(err.message).toBe(STATEMENT_UNCONFIRMED('order-1'));
+  });
+});
+
+describe('the round clock on a saved statement', () => {
+  const chainWith = (resolverAt: number) => ({ status: 'DISPUTED', settledAt: 0, resolverDeadline: BigInt(resolverAt) });
+
+  it('a chain dispute time more than a minute after the row time is refused as unconfirmed and nothing is written', async () => {
+    const h = make({}, 1);
+    (h.proof as any).chain.getTradeStatusStrict.mockResolvedValue(chainWith(RAISED + 61 + 86_400));
+    const err: any = await h.proof.saveDisputeStatement('order-1', LP, 'x', undefined).catch((e: unknown) => e);
+    expect(err.message).toBe(STATEMENT_UNCONFIRMED('order-1'));
+    expect(h.prisma.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('exactly a minute apart is the same round and is written', async () => {
+    const h = make({}, 1);
+    (h.proof as any).chain.getTradeStatusStrict.mockResolvedValue(chainWith(RAISED + 60 + 86_400));
+    await h.proof.saveDisputeStatement('order-1', LP, 'x', undefined);
+    expect(h.prisma.order.updateMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('two sides saving at once on a row with no dispute time', () => {
+  it('the write accepts a row already stamped with this round time, so both sides save', async () => {
+    const h = make({ disputeAt: null }, 1);
+    await h.proof.saveDisputeStatement('order-1', LP, 'x', undefined);
+    const where = h.prisma.order.updateMany.mock.calls[0][0].where;
+    expect(where.OR).toEqual([{ disputeAt: null }, { disputeAt: new Date(RAISED * 1000) }]);
+    expect(where).not.toHaveProperty('disputeAt');
+  });
+
+  it('losing the write to the other side stamping the same round time is not another round', async () => {
+    const h = make({ disputeAt: null }, 0, { disputeAt: new Date(RAISED * 1000), disputeLpStatement: 'theirs' });
+    const err: any = await h.proof.saveDisputeStatement('order-1', LP, 'x', undefined).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.message).toBe(STATEMENT_ALREADY_SAVED('order-1'));
   });
 });

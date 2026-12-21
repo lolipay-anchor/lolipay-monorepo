@@ -258,16 +258,23 @@ export class OrderProofService {
     }
 
     const written = await this.prisma.order.updateMany({
-      where: { id: orderId, status: 'DISPUTED', disputeAt: order.disputeAt ?? null, [textCol]: null },
+      where: {
+        id: orderId,
+        status: 'DISPUTED',
+        ...(order.disputeAt ? { disputeAt: order.disputeAt } : { OR: [{ disputeAt: null }, { disputeAt: chainAt }] }),
+        [textCol]: null,
+      },
       data: { [textCol]: note.trim(), [fileCol]: key, ...(order.disputeAt ? {} : { disputeAt: chainAt }) },
     });
     if (written.count === 0) {
       if (key) await this.storage.removeObject(key).catch(() => undefined);
       const now = await this.prisma.order.findUnique({ where: { id: orderId } });
       if (!now || now.status !== 'DISPUTED') throw new ConflictException(STATEMENT_NO_LONGER);
-      if ((now.disputeAt?.getTime() ?? null) !== (order.disputeAt?.getTime() ?? null)) {
-        throw new ConflictException(STATEMENT_ANOTHER_ROUND);
-      }
+      const expectedAt = order.disputeAt ? order.disputeAt.getTime() : null;
+      const moved = expectedAt === null
+        ? now.disputeAt !== null && now.disputeAt.getTime() !== chainAt.getTime()
+        : now.disputeAt?.getTime() !== expectedAt;
+      if (moved) throw new ConflictException(STATEMENT_ANOTHER_ROUND);
       if (now[textCol] != null) throw new ConflictException(STATEMENT_ALREADY_SAVED(orderId));
       throw new ConflictException(STATEMENT_ANOTHER_ROUND);
     }
