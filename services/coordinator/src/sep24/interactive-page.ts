@@ -28,10 +28,10 @@ export function interactiveScreen(input: {
   if (input.flow === 'WITHDRAW' && (input.orderStatus === 'RELEASED' || input.orderStatus === 'REFUNDED' || input.orderStatus === 'EXPIRED' || input.orderStatus === 'CANCELLED')) return 'settled';
   if (input.flow === 'WITHDRAW' && input.orderStatus === 'DISPUTED' && input.kycStatus !== 'REJECTED') return 'settled';
   if (input.kycStatus === 'REJECTED') return 'refused';
-  if (input.flow !== 'WITHDRAW' && input.orderStatus === 'REFUNDED') {
+  if (input.orderStatus === 'REFUNDED') {
     return input.userClaimedPaidAt ? 'refunded_claimed' : 'refunded_unclaimed';
   }
-  if (input.flow !== 'WITHDRAW' && (input.orderStatus === 'RELEASED' || input.orderStatus === 'EXPIRED' || input.orderStatus === 'CANCELLED' || input.orderStatus === 'DISPUTED')) return 'settled';
+  if (input.orderStatus === 'RELEASED' || input.orderStatus === 'EXPIRED' || input.orderStatus === 'CANCELLED' || input.orderStatus === 'DISPUTED') return 'settled';
   if (input.kycStatus === null || input.kycStatus === 'NEEDS_INFO') return 'identity';
   if (!input.screened) return 'waiting_on_identity';
   if (input.orderStatus === null) return 'amount';

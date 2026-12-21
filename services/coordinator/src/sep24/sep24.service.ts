@@ -407,7 +407,7 @@ export class Sep24Service {
         );
       }
       if (kyc?.status === 'PROCESSING' && popupMayOfferVendor(kyc)) {
-        const ownOrder = row.order && (row.order as any).personId === row.personId ? (row.order as any) : null;
+        const ownOrder = own;
         return page(
           'Your identity check cannot continue right now',
           `<p>The problem is with us or our verification partner, not with the details you sent. We have no refusal of your identity on record.</p>${withdrawing && ownOrder ? (!ownOrder.settledAt && ownOrder.status === 'FUNDED' ? `<p>This page last saw the USDC you locked in escrow. You can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : '') : ownOrder && ownOrder.status !== 'RELEASED' ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}<p>There is nothing you need to do for this identity check now. This page refreshes itself. When there is a next step, you see it here, for example a button to go on with the check, or the form to send your details again.</p><p>You can close this page and come back later from your wallet. If you need help, write to support@lolipay.app.</p>`,
@@ -440,7 +440,7 @@ export class Sep24Service {
       );
     }
     if (screen === 'waiting_on_fiat') {
-      const o = row.order as any;
+      const o = own;
       const until = o.confirmDeadline ? timeTag(o.confirmDeadline) : null;
       return page(
         'Your USDC is in escrow',
@@ -458,7 +458,7 @@ export class Sep24Service {
     if (screen === 'sign_funding' || screen === 'sign_release') {
       const funding = screen === 'sign_funding';
       const signer = accountOf(row.stellarAccount);
-      const o = row.order as any;
+      const o = own;
       const idrPerUsdc = effectiveIdrPerUsdc(o.fiatAmount, o.usdcAmount);
       const signBy = funding ? new Date(signingCutoffSecs(Number(o.payDeadline)) * 1000) : null;
       const config = funding ? await this.prisma.config.findUnique({ where: { id: 1 } }) : null;
@@ -498,7 +498,7 @@ export class Sep24Service {
       );
     }
     if (screen === 'claim_received') {
-      const o = row.order as any;
+      const o = own;
       const claimedSecs = Math.floor(new Date(o.userClaimedPaidAt).getTime() / 1000);
       const refundAtSecs = Number(refundOpensAt(o));
       const confirmable = Math.floor(Date.now() / 1000) <= refundAtSecs;
@@ -551,7 +551,7 @@ export class Sep24Service {
       );
     }
     if (screen === 'instructions') {
-      const o = row.order as any;
+      const o = own;
       const payment = this.paymentLine({ flow: row.flow, order: o });
       if (!payment) {
         const [tx] = await this.dress([row]);

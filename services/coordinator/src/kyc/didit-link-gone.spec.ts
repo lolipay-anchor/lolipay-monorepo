@@ -215,10 +215,14 @@ describe('the identity-check page says what to do about an order the person alre
     expect(html).not.toContain('last saw the USDC');
   });
 
-  it.each(['REFUNDED', 'DISPUTED'])('a deposit at %s no longer reaches this page', async (status) => {
+  it.each([
+    ['REFUNDED', '<p>This deposit closed without completing, so the escrow returned the USDC to the provider.'],
+    ['DISPUTED', '<p>A dispute is open on this deposit. It is reviewed and then decided, and we cannot tell you how long that takes.</p>'],
+  ])('a deposit at %s no longer reaches this page and gets its own page instead', async (status, sentence) => {
     const html = await popup(withOrder('TOP_UP', status));
     expect(html).not.toContain(POPUP_P1);
     expect(html).not.toContain('You already have an order');
+    expect(html).toContain(sentence);
   });
 
   it('a settled deposit at RELEASED gets no receipt paragraph', async () => {

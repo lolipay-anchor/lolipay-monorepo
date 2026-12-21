@@ -224,3 +224,22 @@ describe('a refused depositor', () => {
     expect(html).not.toContain('in a dispute');
   });
 });
+
+describe('a signing or paying page never prints an order that belongs to another person', () => {
+  it('sign_release does not show the payout destination of a foreign order', async () => {
+    const html = await render('screened', order('FIAT_PAID', { personId: 'person-OTHER', flow: 'WITHDRAW', settledAt: null, userPaymentDetails: 'BNI-SECRET-111' }), 'WITHDRAW');
+    expect(html).not.toContain('BNI-SECRET-111');
+    expect(html).not.toContain('Confirm your rupiah arrived');
+  });
+
+  it('instructions does not show the account of a foreign order', async () => {
+    const html = await render('screened', order('FUNDED', { personId: 'person-OTHER', settledAt: null, lpPaymentDetails: 'ACCT-SECRET-999', lpPaymentLabel: 'BCA', rail: 'BANK' }));
+    expect(html).not.toContain('ACCT-SECRET-999');
+    expect(html).not.toContain('Send your rupiah');
+  });
+
+  it('positive control: the same pages show them for the holder\'s own order', async () => {
+    expect(await render('screened', order('FIAT_PAID', { flow: 'WITHDRAW', settledAt: null, userPaymentDetails: 'BNI-SECRET-111' }), 'WITHDRAW')).toContain('BNI-SECRET-111');
+    expect(await render('screened', order('FUNDED', { settledAt: null, lpPaymentDetails: 'ACCT-SECRET-999', lpPaymentLabel: 'BCA', rail: 'BANK' }))).toContain('ACCT-SECRET-999');
+  });
+});
