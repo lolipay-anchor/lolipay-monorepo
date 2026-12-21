@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
+here=$(cd "$(dirname "$0")" && pwd)
+net=(--network testnet)
+names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT'
+fixed='PLATFORM_WALLET=GDCPLKM7CKTQZVKJY4UXBNFLF6N3MT3ENKPTUG4FUGPIUTOQLXZISC6X
+PAYMENT_ASSET=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
+PLATFORM_FEE_BPS=30
+DISPUTE_WINDOW=86400
+MIN_STAKE=100000000
+COOLDOWN_SECS=432000'
+fixed_token=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
+
+die() { echo "REFUSED: $*" >&2; exit 1; }
+
+load_config() {
+  local allowed=" $names " line name number=0
+  [[ -f "$1" ]] || die "there is no such config file"
+  while read -r line; do allowed+="${line%%=*} "; done <<<"$fixed"
+  [[ -z "${REHEARSAL:-}" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
+  unset $allowed OUT_DIR WASM_DIR HASHES
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    number=$((number + 1))
+    [[ ! "$line" =~ (^|[^A-Z2-7])S[A-Z2-7]{20,} ]] || die "config line $number holds a secret key. That key is burned: replace it and never use it again"
+    [[ -z "$line" ]] && continue
+    [[ "$line" =~ ^[A-Z0-9_]+=[A-Za-z0-9:./_-]*$ && "$allowed" == *" ${line%%=*} "* ]] || die "config line $number is not an allowed NAME=value"
+    printf -v "${line%%=*}" '%s' "${line#*=}"
+  done <"$1"
+  for name in $names; do
+    printf -v "$name" '%s' "${!name:-}"
+    [[ -n "${!name}" || ( "$name" == ADMIN_BACKUP_2 && "$phase" == deploy ) ]] || die "$name is empty"
+  done
+  while read -r line; do
+    name=${line%%=*}
+    [[ -n "${REHEARSAL:-}" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
+    printf -v "$name" '%s' "${!name:-${line#*=}}"
+  done <<<"$fixed"
+}
+
+[[ $# -eq 2 && "$2" =~ ^(deploy|final|no-device)$ ]] || die "usage: verify.sh <config.env> <deploy|final|no-device>"
+phase=$2
+load_config "$1"
+[[ -z "${REHEARSAL:-}" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. This proves nothing about the real deployment." >&2
+hashes=${HASHES:-$here/out/WASM.sha256}
+[[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
+[[ -n "${REHEARSAL:-}" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
+escrow=$(stellar contract id wasm --salt "$ESCROW_SALT" --source-account "$ADMIN" "${net[@]}")
+staking=$(stellar contract id wasm --salt "$STAKING_SALT" --source-account "$ADMIN" "${net[@]}")
+for pair in "lolipay_escrow $escrow" "lolipay_staking $staking"; do
+  read -r name id <<<"$pair"
+  stellar contract fetch --id "$id" "${net[@]}" --out-file "$tmp/$name.wasm" >/dev/null || die "cannot read the code of $name"
+  stellar contract invoke --id "$id" --source-account "$ADMIN" --send=no "${net[@]}" -- get_config >"$tmp/$name.json" || die "cannot read the settings of $name"
+  code=$(shasum -a 256 "$tmp/$name.wasm" | cut -d' ' -f1)
+  grep -qxF "$code  $name.wasm" "$hashes" || die "the code of $name on chain is $code, which is not the tagged build"
+  echo "ok   $name $id runs the tagged build $code"
+done
+for who in ADMIN RESOLVER PLATFORM_WALLET ATTESTOR; do
+  curl -fsS --max-time 30 "https://horizon-testnet.stellar.org/accounts/${!who}" >"$tmp/$who.json" || die "cannot read account $who"
+done
+for who in ADMIN RESOLVER; do
+  stellar ledger entry fetch account --account "${!who}" "${net[@]}" --output json >"$tmp/$who.rpc.json" || die "cannot read account $who through RPC"
+done
+python3 -I - "$tmp" "$token" "$escrow" "$ADMIN" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET" "$PLATFORM_FEE_BPS" "$DISPUTE_WINDOW" "$MIN_STAKE" "$COOLDOWN_SECS" "$ADMIN_BACKUP" "$ADMIN_BACKUP_2" "$phase" <<'PY'
+import json, sys
+tmp, token, escrow, admin, resolver, attestor, wallet, fee, window, stake, cooldown, backup, backup_2, phase = sys.argv[1:]
+load = lambda n: json.load(open(f"{tmp}/{n}.json"))
+e, s = load("lolipay_escrow"), load("lolipay_staking")
+def horizon_shape(n):
+    a = load(n)
+    t = a["thresholds"]
+    return {x["key"]: x["weight"] for x in a["signers"]}, (t["low_threshold"], t["med_threshold"], t["high_threshold"])
+def rpc_shape(n):
+    entries = load(f"{n}.rpc")["entries"]
+    if not entries:
+        return "no account"
+    a = entries[0]["val"]["account"]
+    master, *limits = bytes.fromhex(a["thresholds"])
+    return {a["account_id"]: master, **{x["key"]: x["weight"] for x in a["signers"]}}, tuple(limits)
+def shape(n):
+    horizon, rpc = horizon_shape(n), rpc_shape(n)
+    return horizon if horizon == rpc else {"Horizon": horizon, "RPC": rpc}
+admin_shape = {
+    "deploy": ({admin: 1, backup: 2}, (1, 1, 2)),
+    "final": ({admin: 1, backup: 2, backup_2: 2}, (2, 2, 2)),
+    "no-device": ({admin: 0, backup: 2, backup_2: 2}, (2, 2, 2)),
+}[phase]
+rows = [
+    ("escrow.admin", e["admin"], admin), ("escrow.resolver", e["resolver"], resolver),
+    ("escrow.usdc_token", e["usdc_token"], token), ("escrow.fiat_attestor", e["fiat_attestor"], attestor),
+    ("escrow.default_platform_wallet", e["default_platform_wallet"], wallet),
+    ("escrow.default_platform_fee_bps", e["default_platform_fee_bps"], int(fee)),
+    ("escrow.dispute_window", e["dispute_window"], int(window)), ("escrow.paused", e["paused"], False),
+    ("escrow.early_release_providers", e["early_release_providers"], []),
+    ("staking.admin", s["admin"], admin), ("staking.resolver", s["resolver"], resolver),
+    ("staking.admin != resolver", s["admin"] != s["resolver"], True),
+    ("staking.usdc_token", s["usdc_token"], token), ("staking.escrow_contract", s["escrow_contract"], escrow),
+    ("staking.min_stake", int(s["min_stake"]), int(stake)), ("staking.cooldown_secs", s["cooldown_secs"], int(cooldown)),
+    ("staking.paused", s["paused"], False),
+    (f"admin signers and thresholds, {phase}", shape("ADMIN"), admin_shape),
+    ("resolver signers and thresholds", shape("RESOLVER"), ({resolver: 1}, (1, 1, 2))),
+]
+bad = 0
+for name, got, want in rows:
+    ok = got == want
+    bad += not ok
+    print("ok  " if ok else "FAIL", name, got if ok else f"got {got} want {want}")
+print(f"{len(rows) - bad}/{len(rows)} match")
+sys.exit(1 if bad else 0)
+PY

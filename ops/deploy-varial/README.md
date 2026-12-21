@@ -1,0 +1,574 @@
+# Deploy kontrak baru dengan Varial
+
+> **STATUS: BELUM BOLEH DIJALANKAN.** Urutannya: pertama tunggu tag rilis. Lalu jalankan semuanya sekali dengan akun Varial percobaan, memakai kode dari tag itu (bagian 9). Baru sesudah itu deploy sungguhan.
+
+Anda akan menandatangani **sembilan transaksi**: tiga untuk mengatur kunci, empat untuk deploy, dan dua lagi untuk memasang kunci offline kedua. Semuanya selesai **sebelum cutover**, yaitu sebelum server memakai kontrak baru dan sebelum ada uang pengguna di dalamnya. Arti setiap nilai ada di [ARGUMENTS.md](ARGUMENTS.md).
+
+Tanda di setiap langkah:
+
+- **[CLI]** sudah terbukti di testnet dengan kunci percobaan, ditandatangani lewat CLI.
+- **[BELUM]** belum pernah dijalankan.
+
+Tidak ada satu pun langkah yang sudah dicoba dengan Varial.
+
+## 1. Siapkan akun [BELUM dengan Varial]
+
+**Admin dan resolver tidak boleh berbagi dompet atau frasa pemulihan.** Siapa pun yang punya frasa itu memegang semua akun di dalamnya, jadi satu frasa yang dicuri akan menyerahkan dua peran sekaligus. Ini harus benar sebelum langkah `resolver-signers`, karena langkah itu tidak bisa dibatalkan.
+
+1. Buat **empat dompet Varial baru, masing-masing dengan frasa pemulihan sendiri**. Jangan pakai ulang frasa dompet yang sudah Anda punya. Jangan pakai akun ini untuk trading.
+
+   | Akun | Disimpan di | Tugas |
+   |---|---|---|
+   | `admin` | perangkat kerja Anda | deploy kontrak |
+   | `resolver` | perangkat atau profil browser **lain** dari `admin` | memutuskan dispute dan slash |
+   | Kunci offline **A** | perangkat yang biasanya offline | mengatur akun admin |
+   | Kunci offline **B** | perangkat offline kedua, di tempat lain dari A | cadangan kalau A hilang |
+
+2. Di setiap dompet, pilih jaringan **Test Net**, lalu catat alamat publiknya (`G…`).
+3. Isi saldo testnet untuk **keempatnya**. A dan B juga perlu saldo, karena masing-masing membayar biaya transaksinya sendiri.
+
+   ```
+   curl "https://friendbot.stellar.org/?addr=G…"
+   ```
+
+4. Minta alamat publik attestor yang **baru** dari pengelola server, dan pastikan akunnya sudah berisi saldo testnet.
+5. Bandingkan sendiri semua alamat itu dengan akun yang sudah pernah dipakai. `prepare.sh` hanya menolak enam kunci lama dan alamat yang sama di antara peran baru.
+
+**Kunci offline tidak boleh sama dengan resolver, dan tidak boleh berbagi frasa pemulihan** dengan resolver, admin, kunci offline lain, atau dompet lama Anda. Kalau A dan B berasal dari frasa yang sama, kehilangan satu berarti kehilangan keduanya, dan pencuri mendapat keduanya sekaligus. `prepare.sh` hanya bisa membandingkan alamat, bukan frasa, jadi ini harus Anda pastikan sendiri. Aturan ini juga berlaku untuk kunci pengganti di bagian 8.
+
+Frasa pemulihan dan seed tidak pernah diketik di terminal, di Lab, di `config.env`, atau di server. Satu pengecualian: kalau percobaan menunjukkan Varial tidak bisa menandatangani untuk akun admin, kunci offline boleh dipakai lewat CLI **di perangkat offline itu sendiri**. CLI di sana hanya menandatangani. Perintahnya belum ada di petunjuk ini: kalau sampai di titik itu, berhenti dan minta dulu. Perangkatnya tetap tidak tersambung ke internet, file yang belum dan yang sudah ditandatangani dipindahkan dengan USB, dan setelah selesai kunci dihapus dari CLI. File transaksi berlaku 1 jam, jadi pemindahannya harus selesai dalam waktu itu. Kalau yang gagal di Varial hanya upload kode, kunci A menandatangani file upload itu dengan cara yang sama, dan akun sumbernya tetap admin. Kalau seed terlanjur ditempel di tempat lain, kunci itu hangus dan harus diganti.
+
+## 2. Build di komputer Anda [CLI, hanya di satu server]
+
+Perlu Git, `rustup`, Python 3, OpenSSL 3, dan terminal **Linux**. Di Windows pakai WSL. **macOS belum pernah dicoba**, jadi jangan dipakai untuk deploy ini. Pasang juga compiler C, `pkg-config`, dan paket pengembangan `libdbus-1` dan `libudev`. Di Ubuntu:
+
+```
+sudo apt install build-essential pkg-config libdbus-1-dev libudev-dev
+```
+
+Daftar paket ini belum pernah dicoba di komputer yang benar-benar baru. Kalau `cargo install` gagal, kirim pesannya.
+
+```
+git clone https://github.com/lolipay-anchor/lolipay-monorepo.git
+cd lolipay-monorepo
+git checkout <tag rilis>
+cargo install --locked stellar-cli --version 27.0.0
+./ops/deploy-varial/build.sh
+```
+
+Baris terakhir harus berbunyi `tag … : both hashes match the tag message`. Kalau muncul `REFUSED`, berhenti dan kirim seluruh keluarannya. Jangan lanjut dengan hash yang berbeda.
+
+**Mulai bagian 3, semua perintah dijalankan dari folder `ops/deploy-varial`.** Setiap kali membuka terminal baru, masuk dulu ke folder itu:
+
+```
+cd lolipay-monorepo/ops/deploy-varial
+```
+
+## 3. Isi konfigurasi
+
+```
+mkdir -p out
+cp config.env.example out/config.env
+openssl rand -hex 32
+openssl rand -hex 32
+```
+
+Buka `out/config.env`. Isi `ADMIN`, `ADMIN_BACKUP` (kunci offline A), `ADMIN_BACKUP_2` (kunci offline B), `RESOLVER`, `ATTESTOR`, lalu dua hasil `openssl` ke `ESCROW_SALT` dan `STAKING_SALT`. Tulis persis `NAMA=nilai`, tanpa spasi, tanda kutip, atau baris lain. Kalau nanti muncul `Failed to find config identity for G…`, alamat itu salah ketik.
+
+Token, platform wallet, biaya, dan batas waktu sudah tertanam di `prepare.sh` dan `verify.sh`. Pastikan pemegang platform wallet di ARGUMENTS.md masih punya kuncinya, karena alamat itu tidak bisa diganti setelah deploy.
+
+## 4. Cara menandatangani satu transaksi [BELUM dengan Varial dan Lab]
+
+Tulisan dalam tanda `< >` adalah tempat kosong. Ganti seluruhnya dengan nilai Anda, **tanpa tanda kurungnya**. Contoh: `prove-key <B>` menjadi `prove-key GABC…`, yaitu alamat kunci B.
+
+Kalau `prepare.sh` mencetak `REFUSED`, jangan tanda tangani file apa pun, juga file lama di folder `out`.
+
+Ulangi bagian ini untuk setiap transaksi di bagian 5, 7, dan 8, **satu per satu**. Jangan siapkan transaksi berikutnya sebelum yang sebelumnya berhasil, karena nomor urut akun ikut berubah.
+
+1. Jalankan `./prepare.sh out/config.env <langkah>`. Perintah ini mencetak `file:` dan `hash:`. Transaksinya berlaku 1 jam. Kalau lewat, jalankan lagi perintah yang sama.
+2. Buka `https://lab.stellar.org/transaction/import`. Pastikan alamatnya benar dan jaringan di kanan atas **Testnet**.
+3. Salin seluruh isi file tadi ke **Transaction envelope in XDR**.
+4. Cocokkan sebelum lanjut:
+   - **Transaction hash** sama persis dengan `hash:` di terminal.
+   - **Signing for** berbunyi `Test SDF Network ; September 2015`.
+   - **Source account** adalah akun penanda tangan di tabel.
+   - Isi **Operations** sesuai tabel.
+   - Untuk transaksi yang ditandatangani kunci offline, **Source account** adalah akun kunci itu sendiri (sama dengan baris `from:`), sedangkan **source account di dalam operasi** adalah akun admin. Satu-satunya pengecualian adalah `prove-key`: operasinya juga milik akun kunci itu sendiri, dan akun admin tidak boleh muncul di mana pun.
+5. Untuk upload, deploy, dan panggilan kontrak, Lab menampilkan **Simulate transaction**. Klik **Simulate** dan lanjutkan kalau berhasil. Lab menambahkan biaya di sini, jadi **hash berubah dan tidak bisa dicocokkan lagi setelah layar ini**. Itu wajar. Karena itu isi transaksinya harus diperiksa di Varial (langkah 7). Kalau muncul `Auto-assembly failed`, berhenti.
+6. Di **Sign transaction**, pilih tab **Wallet extension**, lalu Varial. Jangan pernah pakai tab **Sign with secret key**.
+7. **Di jendela Varial**, periksa jaringan Test Net, akun yang menandatangani, dan semua hal di tabel di bawah. Bandingkan **setiap karakter**, bukan hanya awal dan akhir alamat. Kalau ada yang berbeda, atau Varial tidak menampilkannya, **tolak**.
+8. Di **Submit transaction**, untuk transaksi pengaturan kunci (Set Options) cocokkan sekali lagi hash dengan terminal. Hash jenis ini tidak pernah berubah. Pilih pengiriman lewat **RPC**, lalu kirim. Simpan hash dari **Transaction submitted!**
+
+| Transaksi | Yang harus sama di Varial |
+|---|---|
+| `admin-signers` | Alamat kunci A, dibaca langsung **dari perangkat A**, bukan dari `config.env`. Bobot 2, master 1, batas 0 / 1 / 2 |
+| `final-admin-signers` | Alamat kunci B, dibaca langsung **dari perangkat B**. Bobot 2, batas low 2 dan medium 2, akun di dalam operasi. Master dan batas high tidak muncul |
+| `prove-key` | Hanya master bobot 1. Tidak ada signer, tidak ada batas, dan akun di dalam operasi bukan akun admin |
+| `prove-backup`, `resolver-signers` | Bobot dan batas sesuai tabel di bagian 5, tidak ada signer baru, akun di dalam operasi |
+| `remove-device` | Hanya master bobot 0, dan akun di dalam operasi |
+| `repair-admin` | Beberapa operasi, semuanya pada akun admin. Satu operasi per kunci: kunci Anda bobot 2, setiap kunci lain bobot 0, sama dengan baris `keeps:` dan `removes:` di terminal. Operasi terakhir: batas 2 / 2 / 2, dan master 1 hanya kalau terminal menulis `device:` |
+| `add-offline-key` dan `remove-offline-key` | Alamat kunci yang ditambah atau dicabut, bobot 2 atau 0, akun di dalam operasi |
+| `deploy-escrow` dan `deploy-staking` | Semua nilai bertanda "Fixed forever" di ARGUMENTS.md |
+| `set-resolver` dan `restore-settings` | Id kontrak, **`admin` masih alamat admin Anda sendiri**, `resolver`, dan semua nilai lain sama dengan baris `call:` di terminal |
+| `admin-call` | Id kontrak, nama fungsi, dan nilainya |
+| `upload-escrow` dan `upload-staking` | Isi kode tidak bisa dibaca. Pemeriksanya adalah `verify.sh` di bagian 6 |
+
+### Kalau gagal, atau Anda tidak yakin sudah terkirim [BELUM]
+
+**Jangan langsung mengirim atau menyiapkan ulang.** Cari dulu transaksinya di `https://stellar.expert/explorer/testnet/tx/<hash>`. Pakai hash dari Lab atau Varial. Untuk upload, deploy, dan panggilan kontrak, hash dari terminal **tidak pernah** ada di jaringan, karena Lab mengubahnya. Kalau tidak ada hash, lihat transaksi terbaru di halaman akun yang menandatangani.
+
+- **Ketemu dan berhasil:** lanjut ke langkah berikutnya.
+- **Ketemu dan gagal:** jangan ulangi. Kirim pesan dan hash-nya.
+- **Tidak ketemu:** itu bukan bukti bahwa tidak ada yang terkirim. Tunggu sampai 1 jam sejak `prepare.sh` dijalankan, lalu periksa keadaannya dengan tabel ini. Siapkan ulang hanya kalau memang belum berubah.
+
+| Langkah | Cara memeriksa |
+|---|---|
+| Nomor 1 sampai 3 | `./prepare.sh out/config.env check`. `ready to upload` berarti ketiganya sudah berhasil. Kalau ia menulis `signers or thresholds of` dengan alamat resolver, nomor 1 dan 2 sudah berhasil dan nomor 3 belum. Kalau dengan alamat admin, jalankan `prove-backup`: kalau mencetak `file:`, nomor 1 sudah berhasil dan nomor 2 belum. Kalau menolak, nomor 1 belum. Nomor 3 diperiksa lagi sesudah itu. Penolakan dengan tulisan lain bukan tentang ketiga transaksi ini: kirim pesannya |
+| Nomor 4 dan 6 | Siapkan dan kirim lagi. Upload kedua tidak merugikan |
+| Nomor 5 dan 7 | Siapkan lagi. Kalau ditolak dengan `the network would reject …`, biasanya kontraknya sudah ada: lanjut. Kalau ternyata belum ada, `deploy-staking` (sesudah nomor 5) atau `./verify.sh out/config.env deploy` (sesudah nomor 7) menolak |
+| Nomor 8 | Ulangi saja, lalu kirim file yang terakhir disiapkan. Transaksi ini tidak mengubah apa pun. Kalau ia menolak dengan `already has another role`, periksa nomor 9 di baris berikut. Kalau ia menolak dengan `is already a signer` atau dengan `the admin account lists`, **berhenti** dan kirim keluarannya |
+| Nomor 9 | `./verify.sh out/config.env final`. `19/19 match` berarti sudah berhasil |
+| `prove-key` untuk kunci baru, sesudah bagian 7 | Ulangi saja, lalu kirim file yang terakhir disiapkan. Transaksi ini tidak mengubah apa pun. Kalau ia menolak dengan `is already a signer`: bagian 8, "Kunci ini sudah terpasang, apakah itu pencurian?" |
+| `add-offline-key` | `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Selama `config.env` masih berisi kunci lama, `19/19 match` berarti belum ada yang berubah, dan baris `admin signers` yang `FAIL` itu wajar. Baca daftar kunci sesudah `got`. Kunci baru ada di sana dengan bobot 2: sudah terpasang. Sebelum lanjut, baca bagian 8, "Kunci ini sudah terpasang, apakah itu pencurian?" |
+| `remove-offline-key` | Perintah yang sama, sesudah `config.env` berisi kedua kunci yang tetap dipakai. `19/19 match` berarti kunci lama sudah dicabut. Kalau hanya baris `admin signers` yang `FAIL`, dan bedanya hanya kunci lama dengan bobot 2 di daftar sesudah `got`, kunci itu belum dicabut |
+| `repair-admin` | Jalankan lagi dengan kunci yang sama. `there is nothing to repair` berarti sudah berhasil |
+| `remove-device` | `./verify.sh out/config.env no-device`. Di baris `admin signers`, alamat admin harus berbobot 0 |
+| `resolver-signers` untuk resolver baru | Siapkan `set-resolver`. Selama belum berhasil, langkah itu menolak dengan `has not signed resolver-signers` |
+| `set-resolver` | `./verify.sh out/config.env final`, atau `no-device`. Baris `escrow.resolver` atau `staking.resolver` harus `ok`, sesuai kontrak yang Anda ubah |
+| `restore-settings` | Perintah yang sama. Semua baris `escrow.` atau `staking.` harus `ok`, sesuai kontrak yang Anda kembalikan. Hanya `paused` yang boleh berbeda |
+| Pause | `./verify.sh out/config.env final`, atau `no-device`. Baris `FAIL escrow.paused got True` berarti sudah berhenti |
+| Putusan (`resolve`) | `dispute_view` di bagian 8. `is_disputed` false berarti sudah ada putusan |
+| **Slash** | `slashed` di bagian 8. **Jangan pernah mengirim slash lagi sebelum membacanya**, karena slash yang terkirim dua kali bisa dibayar dua kali |
+
+Dalam keadaan darurat jangan menunggu 1 jam: `repair-admin`, `remove-device`, dan pause boleh langsung disiapkan ulang. Kalau yang pertama ternyata berhasil, yang kedua tidak merugikan.
+
+**Jangan menilai dari langkah yang dijalankan lagi. Hanya tabel ini yang menunjukkan apakah suatu langkah sudah berhasil.**
+
+- **File yang tercetak bukan bukti bahwa langkah itu belum berhasil.** `admin-signers`, `resolver-signers`, `remove-device`, `set-resolver`, dan `restore-settings` mencetak file biasa, juga kalau sudah berhasil.
+- **Penolakan belum tentu tanda pencurian.** Kalau sudah berhasil, `prove-backup` dan `final-admin-signers` menulis `signers or thresholds of … are not what this step needs`. Langkah deploy menulis `the network would reject …` langsung sesudah deploy, dan `signers or thresholds of …` sesudah bagian 7. Kalau pemeriksaan di tabel ini berhasil, lanjut saja.
+
+Kalau pemeriksaannya tidak berhasil dan Anda tidak tahu sebabnya, berhenti dan kirim keluarannya.
+
+## 5. Tujuh transaksi deploy, sesuai urutan
+
+| # | Langkah `prepare.sh` | Akun penanda tangan | Yang harus terlihat di Operations | Bukti |
+|---|---|---|---|---|
+| 1 | `admin-signers` | admin | Set Options: signer = kunci A bobot 2, master 1, batas 0 / 1 / 2 | [CLI] |
+| 2 | `prove-backup` | kunci offline A | Set Options pada akun admin: batas low 1 | [CLI] |
+| 3 | `resolver-signers` | resolver | Set Options: master 1, batas 1 / 1 / 2, **tanpa** signer baru | [CLI] |
+| | `check` | tidak ada | Harus berakhir `ready to upload`. Catat id `escrow` dan `staking` | [CLI] |
+| 4 | `upload-escrow` | admin | Upload kode WASM | [CLI] |
+| 5 | `deploy-escrow` | admin | Create contract dengan tujuh argumen, cocokkan dengan tabel escrow di ARGUMENTS.md | [CLI] |
+| 6 | `upload-staking` | admin | Upload kode WASM | [CLI] |
+| 7 | `deploy-staking` | admin | Create contract dengan enam argumen. `escrow_contract` = id escrow dari `check` | [CLI] |
+
+**Transaksi 1 dan 3 tidak bisa dibatalkan.**
+
+- **Transaksi 1:** bandingkan alamat A dengan layar perangkat A sendiri. Setelah ini perangkat admin tidak bisa mengubah daftar kuncinya lagi.
+- **Transaksi 2** membuktikan bahwa kunci A benar-benar bisa menandatangani. Kalau A tidak bisa, `check` dan semua langkah setelahnya akan menolak. Berhenti, tinggalkan akun admin itu, dan mulai lagi dengan akun admin baru. Belum ada kontrak yang dideploy, jadi tidak ada yang hilang.
+- **Transaksi 3:** pastikan lagi bahwa resolver punya frasa pemulihan sendiri, terpisah dari admin dan kunci offline. Setelahnya, kunci akun resolver tidak bisa diubah lagi oleh siapa pun. Resolver sengaja tidak diberi kunci cadangan: kalau hilang, kita menunjuk resolver baru (bagian 8).
+
+## 6. Periksa hasil deploy [CLI]
+
+```
+./verify.sh out/config.env deploy
+```
+
+Harus berakhir `19/19 match`. Perintah ini membaca kode, pengaturan, dan daftar kunci langsung dari jaringan. Kirim keluarannya bersama tujuh hash transaksi. Kirim juga `out/config.env`. Isinya hanya alamat publik dan dua angka acak.
+
+Simpan salinan `out/config.env` di komputer kedua yang sudah menjalankan bagian 2. File ini tidak berisi rahasia. Semua langkah di bagian 8 membutuhkannya, juga kalau komputer ini yang dicuri.
+
+Sampai bagian 7 selesai, ada dua risiko yang tidak bisa ditutup:
+
+- **Perangkat admin saja sudah cukup untuk memindahkan peran admin.** Kalau perangkat itu dicuri, pencurinya bisa lebih cepat dari Anda dan kontrak harus dideploy ulang.
+- **Kalau kunci A dicuri, tidak ada yang bisa mencabutnya.** Perangkat admin hanya bisa berlomba memindahkan peran admin. Kalau kalah, kontrak harus dideploy ulang.
+
+Selama belum ada uang pengguna di kontrak baru, deploy ulang adalah kerugian terbesarnya. Karena itu bagian 7 dikerjakan sebelum cutover.
+
+## 7. Dua transaksi terakhir, sebelum cutover [CLI]
+
+Kerjakan langsung setelah bagian 6 berakhir `19/19 match`, dan (untuk deploy sungguhan) hanya kalau percobaan dengan akun Varial di bagian 9 sudah lulus.
+
+| # | Langkah `prepare.sh` | Akun penanda tangan | Yang harus terlihat di Operations | Bukti |
+|---|---|---|---|---|
+| 8 | `prove-key <B>` | kunci offline B | Set Options pada akun B sendiri: master 1, tidak ada yang lain | [CLI] |
+| 9 | `final-admin-signers` | kunci offline A | Set Options pada akun admin: signer = kunci B bobot 2, batas low 2 dan medium 2 | [CLI] |
+
+Transaksi 8 tidak mengubah apa pun. Gunanya membuktikan bahwa kunci B benar-benar bisa menandatangani **sebelum** B dipasang. `prepare.sh` menyimpan hash-nya dan menolak langkah 9 sampai Horizon menunjukkan hash itu berhasil dari akun B. Akun B juga harus tetap kosong dari kunci lain. Jadi kirim file yang terakhir disiapkan, jangan ubah akun B sesudahnya, dan jalankan langkah 8 dan 9 di komputer yang sama. Kalau langkah 9 menolak padahal transaksi 8 berhasil, hash yang terkirim bukan hash yang terakhir disiapkan: ulangi langkah 8. Kalau B tidak bisa menandatangani, tidak ada yang terpasang. Siapkan kunci B yang lain, isi `ADMIN_BACKUP_2` dengan alamatnya, lalu ulangi langkah 8.
+
+Langkah 9 selalu mencetak `WARNING: never sign this after a theft`. Di bagian ini peringatan itu wajar: lanjutkan. Sesudah bagian 7 selesai, langkah 9 **tidak pernah** dijalankan lagi.
+
+Lalu periksa:
+
+```
+./verify.sh out/config.env final
+```
+
+Harus berakhir `19/19 match`. Batas akun admin sekarang 2 / 2 / 2. Perangkat admin sendirian tidak bisa melakukan apa pun lagi, dan A atau B sendirian bisa melakukan semuanya.
+
+**Mulai sekarang setiap tindakan admin perlu kunci offline:** pause, mengganti resolver, memutuskan dispute menggantikan resolver, dan slash. Kapan admin boleh memutuskan tertulis di ADR 0061, "When the admin may sign", yang ada pada pengelola server. Resolver yang diam 24 jam saja belum cukup. Simpan sekurangnya satu kunci offline di tempat yang bisa Anda jangkau dalam satu hari.
+
+Kalau kunci B belum ada, **tunggu, dan tunda cutover**. `prepare.sh` juga menolak bagian ini. Menaikkan batas dengan satu kunci offline saja berarti kehilangan kunci itu akan mengunci peran admin selamanya.
+
+**Setelah itu baru cutover**, yang dikerjakan pengelola server. Tepat sebelum server dipindahkan ke kontrak baru, pengelola menjalankan `verify.sh … final` sekali lagi. Kalau ada baris yang berbeda, peran admin mungkin sudah diambil: jangan pindah, deploy ulang. Perintah cutover lainnya ada pada pengelola server, jadi Anda tidak perlu menjalankan apa pun.
+
+## 8. Kalau ada kunci yang hilang atau dicuri
+
+**Cari baris Anda dan jalankan perintahnya sekarang.** Baca sisanya sesudah itu.
+
+| Yang terjadi | Langkah pertama | Ditandatangani oleh |
+|---|---|---|
+| Kunci offline **B dicuri** | `./prepare.sh out/config.env repair-admin <A>` | kunci A |
+| Kunci offline **A dicuri** | `./prepare.sh out/config.env repair-admin <B>` | kunci B |
+| **Perangkat admin** hilang atau dicuri | `./prepare.sh out/config.env remove-device <A>` | kunci A |
+| Kunci **resolver** dicuri | Hentikan platform di konsol admin | |
+| Kunci offline **hilang**, bukan dicuri | `./prepare.sh out/config.env prove-key <C>` | kunci baru C |
+| **Ada perubahan yang bukan dari Anda**: daftar kunci, batas, atau pengaturan kontrak, **juga kalau hanya `resolver`** yang berubah | Hentikan platform di konsol admin, lalu kerjakan "Ada perubahan yang bukan dari Anda" | |
+
+`<A>` dan `<B>` adalah alamat di baris `ADMIN_BACKUP` dan `ADMIN_BACKUP_2` di `out/config.env`. `<C>` adalah alamat kunci offline **baru**: dompet baru dengan frasa pemulihan sendiri, yang akunnya sudah berisi saldo. Jalankan dari folder `ops/deploy-varial`, lalu tanda tangani dan kirim seperti di bagian 4. **Tidak yakin hilang atau dicuri? Anggap dicuri.** Tabel ini berlaku setelah bagian 7 selesai. Sebelum itu, lihat "Sebelum bagian 7 selesai" di bawah.
+
+**Cara menghentikan platform di konsol admin:** masuk dengan **dompet yang biasa Anda pakai untuk konsol admin**. Alamatnya terdaftar di server (`ADMIN_ADDRESSES`). Itu bukan salah satu dompet baru dari bagian 1: akun `admin`, A, B, dan `resolver` tidak bisa dipakai untuk ini. Pastikan sekarang bahwa Anda masih bisa masuk, jangan menunggu sampai ada pencurian. Lalu buka halaman **Config**, nyalakan tombol **Paused**, lalu klik **Save changes**. Ini menghentikan order baru di server. Ini bukan pause kontrak di bagian paling bawah.
+
+### Ada perubahan yang bukan dari Anda [sebagian CLI]
+
+Hanya admin yang bisa mengubah `resolver` dan pengaturan lain di kedua kontrak. Sesudah bagian 7, itu berarti kunci A atau B. Jadi kalau ada perubahan yang tidak Anda buat, **ada kunci admin yang dicuri, juga kalau daftar kuncinya masih benar**. Jangan hanya mengembalikan pengaturannya: pencuri masih memegang kunci itu dan bisa mengulanginya. Hal yang sama berlaku kalau pemeriksaan harian memberi peringatan lalu hasilnya baik lagi tanpa penjelasan.
+
+Satu pengecualian: kalau **hanya** baris `resolver signers` yang berubah, yang dicuri adalah kunci resolver. Kerjakan "Kunci resolver hilang atau dicuri".
+
+1. Hentikan platform di konsol admin. Kalau di baris yang `FAIL` tertulis `Horizon` dan `RPC` dengan isi berbeda, akunnya baru saja berubah atau salah satu sumber data salah. Kalau Anda tidak sedang mengubah kunci, teruskan, **juga kalau `verify.sh` sesudah itu baik lagi**.
+2. Hubungi pemegang kunci offline A dan B sekarang. Tanya apakah ada yang baru menandatangani sesuatu. Tanpa mereka langkah 5 tidak bisa dikerjakan.
+3. Minta daftar semua transaksi yang bertindak sebagai akun admin:
+
+   ```
+   ./prepare.sh out/config.env signed-by
+   ```
+
+   Perintah ini hanya membaca. Ia membaca seluruh riwayat akun admin, dari yang tertua. Setiap baris berisi waktu, hash, dan kunci di `config.env` yang **benar-benar** menandatanganinya. `NO KNOWN KEY signed it` berarti tidak satu pun kunci itu menandatanganinya, misalnya kunci yang dipasang pencuri atau transaksi yang disiapkan pencuri sebelumnya. Transaksi lama Anda sendiri juga tertulis begitu kalau kuncinya sudah diganti di `config.env`. `UNCLEAR` berarti program tidak bisa menilai siapa yang memberi izin. **Jangan lewati baris `NO KNOWN KEY` dan `UNCLEAR`**: coret hanya kalau hash-nya Anda kenal. Di akhir harus ada baris `read … operations to the end`. Kalau baris itu tidak ada atau muncul `REFUSED`, daftarnya tidak lengkap: ulangi.
+
+   Coret transaksi yang Anda atau pemegang kunci kirim sendiri. Buka sisanya di `https://stellar.expert/explorer/testnet/tx/<hash>` [BELUM]. Yang dicari adalah **perubahan tertua pada akun admin atau kontrak yang tidak dibuat siapa pun di pihak Anda**, bukan transaksi yang tertua. Pembayaran **ke** akun admin tidak dihitung dan tidak ada di daftar ini, karena siapa pun bisa mengirimnya.
+
+   **Daftar kosong, atau tanpa transaksi asing, tidak berarti tidak terjadi apa-apa.** Perubahan kontrak yang dikirim dari akun lain tidak ada di sini. Horizon juga bisa melewatkan transaksi. Cari perubahan itu di halaman kontraknya, `https://stellar.expert/explorer/testnet/contract/<id kontrak>` [BELUM]: panggilan `set_config` atau `set_paused`. Id kontrak tercetak di awal hasil `verify.sh`.
+4. Periksa hash perubahan tertua itu:
+
+   ```
+   ./prepare.sh out/config.env signed-by <hash transaksi>
+   ```
+
+   Setiap kunci di `config.env` mendapat satu baris, dan kunci yang menandatangani ditulis `SIGNED`. Di akhir harus ada `this transaction succeeded`. Kalau tertulis `FAILED`, transaksi itu tidak mengubah pengaturan apa pun: cari yang lain. Jangan memakai **Source account** atau empat huruf terakhir sebuah kunci sebagai ganti perintah ini. Akun lain bisa membayar biayanya, dan pencuri bisa membuat kunci yang akhirannya sama.
+
+   - Hanya `ADMIN_BACKUP` yang `SIGNED`: kunci A dicuri, dan `<KUNCI_AMAN>` adalah B.
+   - Hanya `ADMIN_BACKUP_2` yang `SIGNED`: kunci B dicuri, dan `<KUNCI_AMAN>` adalah A.
+   - Hasil lain apa pun, misalnya dua kunci `SIGNED` atau tidak satu pun, `REFUSED` dengan `Do not guess`, atau di daftar langkah 3 ada transaksi asing dari A **dan** dari B, atau transaksinya tidak ketemu: **jangan menebak.** Kalau Anda menyimpan kunci yang salah, kunci yang baik dicabut dan kunci pencuri tetap terpasang. Biarkan platform berhenti, lalu kirim hash dan keluarannya.
+5. Kerjakan "Kunci offline dicuri" di bawah, mulai dari `repair-admin <KUNCI_AMAN>`. Lakukan ini **juga kalau hanya `resolver` atau pengaturan lain yang berubah**. Sesudah itu baru baca hasil `verify.sh` dengan daftarnya dan perbaiki pengaturannya.
+
+### Kunci offline dicuri [CLI]
+
+Ini yang paling berbahaya: kunci itu sendirian bisa mengambil alih semuanya, jadi Anda harus lebih cepat.
+
+**`<KUNCI_AMAN>` di bagian ini adalah alamat kunci offline yang TIDAK dicuri.** Kalau B yang dicuri, itu alamat A. Kalau A yang dicuri, itu alamat B. Kunci yang Anda tulis setelah `repair-admin` adalah kunci yang **tetap dipakai**. Jangan pernah menulis kunci yang dicuri di sana, juga kalau Anda masih memegangnya.
+
+**Setelah pencurian, jangan pernah menjalankan `final-admin-signers`,** juga kalau akun admin terlihat seperti sebelum bagian 7. Pencuri bisa membuatnya terlihat begitu, dan langkah itu memasang lagi kunci yang dicuri. Kunci baru hanya dipasang dengan `prove-key` dan `add-offline-key`.
+
+1. Jalankan `repair-admin`:
+
+   ```
+   ./prepare.sh out/config.env repair-admin <KUNCI_AMAN>
+   ```
+
+   **Sebelum menandatangani, baca terminal:** baris `keeps:` harus berisi kunci yang masih aman. Kunci yang dicuri ada di baris `removes:`, atau tidak disebut sama sekali kalau pencuri sudah mencabutnya sendiri. Kalau kunci yang dicuri ada di `keeps:`, jangan tanda tangani. Kalau muncul `WARNING: the account also looks like this before section 7` padahal bagian 7 sudah selesai, itu perbuatan pencuri: tetap tanda tangani.
+
+   Tanda tangani dengan kunci yang aman dan kirim. Satu transaksi ini menyisakan kunci itu saja, mencabut **semua** kunci offline lain, dan mengembalikan batas ke 2 / 2 / 2. Kunci yang ditambahkan pencuri ikut tercabut, dari jenis apa pun. Kunci lain yang masih baik juga tercabut, karena itu kunci baru dipasang di langkah 4.
+
+   Kalau perintah ini menolak dan menulis `the network would refuse its signature alone`, pencuri sudah membuat tanda tangan kunci aman terlalu lemah. Peran admin hilang: hentikan platform di konsol admin, lalu deploy ulang. Jangan mencoba dengan kunci yang dicuri. Kalau muncul `there is nothing to repair`, akun admin sudah benar: lanjut ke langkah 2. Kalau menolak dengan pesan lain yang tidak bisa Anda perbaiki sendiri, hentikan platform di konsol admin dan kirim keluarannya.
+2. Langsung periksa dengan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Baca hasilnya dengan daftar di bawah.
+3. Siapkan kunci baru C. C membuktikan diri, ditandatangani C:
+
+   ```
+   ./prepare.sh out/config.env prove-key <C>
+   ```
+4. Kunci yang aman memasang C:
+
+   ```
+   ./prepare.sh out/config.env add-offline-key <KUNCI_AMAN> <C>
+   ```
+
+   Kalau transaksi ini gagal dengan kode yang memuat `low_reserve` atau `LowReserve`, saldo XLM akun admin kurang, misalnya karena dihabiskan pencuri. Jalankan lagi `verify.sh` dulu. Kalau baris `admin signers` persis seperti yang tertulis di bawah untuk keadaan "Selama C belum terpasang", kirim 5 XLM ke alamat admin, lalu ulangi langkah ini.
+
+   Kalau langkah 3 atau langkah ini menolak dengan `is already a signer`, baca "Kunci ini sudah terpasang, apakah itu pencurian?" di bawah. Lanjut ke langkah 5 hanya kalau bagian itu menyuruh lanjut.
+
+   Kalau langkah 3 atau langkah ini menolak dengan `already has another role` dan alamat C, lihat `out/config.env`. Kalau C sudah tertulis di `ADMIN_BACKUP` atau `ADMIN_BACKUP_2`: isi `ADMIN_BACKUP` dengan `<KUNCI_AMAN>` dan kosongkan `ADMIN_BACKUP_2`, pasang C, lalu isi `ADMIN_BACKUP_2` dengan C. Kalau tidak, C sudah dipakai untuk peran lain: siapkan kunci baru yang lain.
+5. Selesaikan dengan "Setelah kunci offline diganti" di bawah.
+
+**Membaca hasil `verify.sh`.** Daftar ini dibaca **sesudah** `repair-admin`. Kalau Anda menemukan perubahan yang bukan dari Anda dan `repair-admin` belum dijalankan, kerjakan dulu "Ada perubahan yang bukan dari Anda". Pencabutan tidak membatalkan apa yang sudah dilakukan pencurinya. Periksa dari atas, dan berhenti di yang pertama cocok:
+
+- Tertulis `cannot read account` untuk akun admin: periksa alamatnya di stellar.expert. Kalau akunnya masih ada, ulangi perintahnya. Kalau akunnya sudah tidak ada, hentikan platform dan kirim keluarannya. Jangan kirim XLM ke alamat itu: akun baru hanya dikuasai perangkat admin.
+- `admin` di salah satu kontrak berubah: peran admin hilang. Hentikan platform di konsol admin, lalu deploy ulang.
+- Di baris `admin signers` atau `resolver signers` tertulis `Horizon` dan `RPC` dengan isi berbeda: dua sumber data jaringan tidak sepakat. Sesaat setelah transaksi Anda sendiri itu wajar. Biarkan platform berhenti, tunggu satu menit, dan ulangi perintahnya. Kalau tetap berbeda, kirim keluarannya.
+- Di baris `admin signers` ada kunci yang tidak Anda kenal, bobot kunci offline bukan 2, bobot perangkat admin lebih dari 1, atau batasnya bukan 2 / 2 / 2: jalankan `repair-admin <KUNCI_AMAN>` lagi. Kunci offline kedua yang masih baik juga tercabut, jadi pasang yang baru sesudahnya (langkah 3 dan 4). Kalau `repair-admin` sudah berhasil dan pemeriksaan di langkah 2 sesudahnya sudah benar, jangan jalankan `repair-admin` lagi. Sesudah itu hanya kunci aman atau kunci baru Anda yang bisa mengubah akun admin, jadi salah satunya juga dicuri. Hentikan platform di konsol admin dan kirim keluarannya.
+- Pengaturan kontrak yang berbeda, dan `repair-admin` sudah berhasil: kerjakan "Mengembalikan pengaturan kontrak" di bawah. Yang dimaksud adalah baris `resolver`, `default_platform_fee_bps`, `dispute_window`, `early_release_providers`, `min_stake`, dan `cooldown_secs`.
+- Hanya `paused` yang berbeda, dan tidak ada di pihak Anda yang menghentikan kontrak: buka lagi dengan `admin-call … set_paused --paused false`, untuk kontrak yang disebut di baris itu.
+- Baris lain yang `FAIL`: hentikan platform di konsol admin dan kirim keluarannya.
+
+Selama C belum terpasang, baris `admin signers` memang `FAIL`. Isinya harus persis perangkat admin dengan bobot 1, kunci yang aman dengan bobot 2, dan batas 2 / 2 / 2. Kalau perangkat admin sudah pernah dicabut, bobotnya harus 0. Kalau ternyata 1, jalankan `remove-device <KUNCI_AMAN>` sekali lagi.
+
+### Mengembalikan pengaturan kontrak [CLI]
+
+**[BELUM]** Dengan Varial atau Lab, dengan nilai `paused` yang diubah pencuri, dan dalam urutan lengkap dengan `repair-admin` lebih dulu.
+
+Dipakai kalau pencuri mengubah pengaturan kontrak. Urutannya: **sesudah `repair-admin`, sebelum `set-resolver`.** Selama kunci pencuri masih terpasang, ia bisa mengubah semuanya lagi. **Langkah ini tidak tahu apakah `repair-admin` sudah dijalankan.** Ia hanya menolak kalau ada kunci yang tidak tertulis di `out/config.env`, kalau kunci yang tertulis di sana bobotnya bukan 2, atau kalau batasnya bukan 2 / 2 / 2. Kunci yang dicuri biasanya masih tertulis di sana. Jadi file yang tercetak bukan bukti bahwa akun admin sudah bersih.
+
+```
+./prepare.sh out/config.env restore-settings <KUNCI_AMAN> escrow
+./prepare.sh out/config.env restore-settings <KUNCI_AMAN> staking
+```
+
+Jalankan hanya untuk kontrak yang barisnya `FAIL`. Langkah ini menulis kembali **semua** nilai dari `out/config.env` dan nilai tetap, dan tidak menolak karena ada nilai yang berbeda. Terminal menunjukkan setiap nilai, sebelum dan sesudahnya: `… -> …` berarti berubah, `unchanged` berarti sudah benar. **Baca semuanya sebelum menandatangani.** Nilai di sebelah kanan harus sama dengan yang tertulis sesudah `want` di `verify.sh`.
+
+- `paused` tidak diubah. Nilai yang sekarang ada di kontrak ditulis kembali. Kalau itu juga salah, pakai `admin-call … set_paused` sesudahnya. Kalau ada yang menekan pause kontrak setelah Anda menyiapkan transaksinya, siapkan ulang. Kalau tidak, pause itu batal.
+- `resolver` diambil dari `RESOLVER` di `out/config.env`. Pastikan itu alamat resolver yang sekarang Anda pakai: `verify.sh` membaca file yang sama, jadi ia tidak bisa menemukan alamat lama di sana. Kalau kunci resolver juga dicuri, kerjakan dulu langkah 1 dan 2 di "Kunci resolver hilang atau dicuri", lalu jalankan `restore-settings` untuk **kedua** kontrak. Kalau resolver-nya baru, kerjakan juga langkah 5 di sana.
+- Kalau langkah ini menolak dengan `has not signed resolver-signers`, kunci akun resolver itu juga diubah, atau `RESOLVER` berisi akun baru yang belum siap. Kerjakan dulu langkah 1 dan 2 di "Kunci resolver hilang atau dicuri". Sesudah itu `restore-settings` langsung menulis resolver baru, di **kedua** kontrak.
+- Kalau langkah ini menolak dengan `names another admin`, peran admin hilang: hentikan platform di konsol admin, lalu deploy ulang.
+- Kalau langkah ini menolak dengan `the network would reject …`, biasanya ada nilai di `out/config.env` yang salah: attestor, dompet platform, dan token tidak pernah bisa diubah, juga oleh pencuri. Biarkan platform berhenti dan kirim keluarannya.
+
+Sesudahnya jalankan `verify.sh` lagi.
+
+### Kunci offline hilang [CLI]
+
+Contoh kalau A yang hilang. Siapkan kunci baru C seperti di atas. C membuktikan diri, lalu B memasang C:
+
+```
+./prepare.sh out/config.env prove-key <C>
+./prepare.sh out/config.env add-offline-key <B> <C>
+```
+
+Sesudah kedua transaksi itu berhasil, ubah `out/config.env`: isi `ADMIN_BACKUP` dengan B dan `ADMIN_BACKUP_2` dengan C. Baru sesudah itu B mencabut A:
+
+```
+./prepare.sh out/config.env remove-offline-key <B> <A>
+```
+
+Di langkah ini terminal selalu menulis `this key is not in your config`, karena A sudah Anda hapus dari `out/config.env`. Tanda tangani hanya kalau alamat di depannya memang A. Kalau itu alamat lain, jangan tanda tangani: kerjakan "Kunci offline dicuri".
+
+**Di antara kedua langkah itu, `the admin account lists` bisa menyebut kunci Anda sendiri.** Jangan jalankan `repair-admin` selama salah satu hal di bawah ini bukan pencurian, karena itu mencabut C:
+
+- Alamat C dengan `=2`: C belum tertulis di `out/config.env`. Tulis dulu, lalu ulangi langkahnya.
+- Alamat A dengan `=2`: A belum dicabut. Jalankan `remove-offline-key <B> <A>`. Kalau langkah itu menolak dengan `is in the config but not installed` dan alamat C, dan Anda mengubah `config.env` sebelum `add-offline-key` berhasil: isi lagi dengan A dan B, lalu ulangi `add-offline-key`. Kalau C tadinya sudah terpasang, atau alamat yang disebut bukan C: tunggu satu menit dan ulangi dulu. Kalau pesannya sama, itu pencurian: kerjakan "Kunci offline dicuri".
+- `is still in the config` dengan alamat A: `config.env` masih berisi A, dan C tidak terpasang di akun admin. Kalau `add-offline-key` untuk C belum pernah berhasil, pasang C dulu: ini bukan pencurian. Kalau sudah pernah berhasil: tunggu satu menit dan ulangi dulu. Kalau pesannya sama, ada yang mencabut C. Itu pencurian: kerjakan "Kunci offline dicuri".
+
+Kalau sesudah itu ia menyebut alamat lain, atau angkanya bukan 2, itu pencurian.
+
+Alamat pertama setelah nama langkah selalu kunci yang menandatangani.
+
+Kalau Anda mengulang langkah yang ternyata sudah berhasil, langkah itu menolak dengan `is already a signer` dan alamat C, atau dengan `is not a signer` dan alamat A. Baca dulu "Kunci ini sudah terpasang, apakah itu pencurian?" di bawah. Kalau bagian itu menyuruh lanjut, ubah `out/config.env` dan teruskan ke `remove-offline-key` (pesan pertama), atau lanjut ke "Setelah kunci offline diganti" (pesan kedua).
+
+Selain itu, dan selain kedua pesan di atas (`is in the config but not installed` dan `is still in the config`), kalau `prove-key` menolak dengan `signers or thresholds of … are not what this step needs`, atau salah satu dari ketiga langkah ini menolak dan menyebut `repair-admin`, ada yang mengubah akun admin. Berarti ada kunci yang dicuri, bukan hanya hilang: kerjakan urutan "Kunci offline dicuri". `<KUNCI_AMAN>` di sana adalah kunci yang masih Anda pegang.
+
+### Kunci ini sudah terpasang, apakah itu pencurian?
+
+Bagian ini berlaku sesudah bagian 7, untuk `is already a signer` dan untuk `is not a signer`. Kalau Anda sedang mengerjakan "Sebelum bagian 7 selesai" dan `ADMIN_BACKUP_2` masih kosong, pakai petunjuk di nomor 3 di sana. Pesan itu hanya berarti bahwa satu kunci itu sudah terpasang, atau sudah dicabut. Kalau di akun admin ada kunci yang tidak tertulis di `config.env`, langkahnya sudah menolak lebih dulu dengan `the admin account lists` dan alamat kunci itu. **Tetapi kunci yang dicuri bisa masih tertulis di `config.env`, dan batasnya bisa sudah diubah.** Jadi jangan lanjut dan jangan jalankan `repair-admin` sebelum membaca daftarnya:
+
+```
+./verify.sh out/config.env final
+```
+
+Pakai `no-device` kalau perangkat admin sudah dicabut. Baca baris `admin signers`, di bagian sesudah `got`. Baris itu wajar kalau `FAIL`, selama `config.env` masih berisi kunci lama. Kalau di sana tertulis `Horizon` dan `RPC`, tunggu satu menit dan ulangi. Kalau tetap begitu, kirim keluarannya.
+
+Kalau ada baris lain yang `FAIL`, jangan lanjut: pakai dulu daftar "Membaca hasil `verify.sh`" di atas.
+
+**Bukan pencurian** hanya kalau semua ini benar:
+
+- Kunci yang disebut di pesan itu Anda pasang, atau Anda cabut, sendiri.
+- Isi daftarnya hanya perangkat admin dan kunci offline yang Anda kenal. Kunci yang dicuri tidak boleh ada di sana.
+- Kunci offline yang sudah Anda pasang dan belum Anda cabut semuanya ada di sana.
+- Setiap kunci offline berbobot 2, dan perangkat admin berbobot 1, atau 0 kalau sudah dicabut.
+- Batasnya 2 / 2 / 2.
+
+Kalau begitu, lanjut. Untuk `is already a signer`, itu yang tertulis sesudah `add-offline-key`. Untuk `is not a signer`, itu "Setelah kunci offline diganti". **Jangan jalankan `repair-admin`**, walaupun pesannya menyebut itu. Langkah itu mencabut kunci baru Anda, dan kunci yang sudah dicabut tidak bisa dipasang lagi.
+
+**Kalau satu saja tidak benar,** kerjakan "Kunci offline dicuri" dari langkah 1, juga kalau kunci baru Anda ikut tercabut. `<KUNCI_AMAN>` di sana adalah kunci offline lama yang masih Anda pegang dan tidak dicuri, bukan kunci baru Anda. Sesudah itu siapkan kunci baru yang lain.
+
+Kalau `repair-admin` sudah berhasil dan pemeriksaan di langkah 2 sesudahnya sudah benar, jangan jalankan `repair-admin` lagi. Sesudah itu hanya kunci aman atau kunci baru Anda yang bisa mengubah akun admin, jadi salah satunya juga dicuri. Hentikan platform di konsol admin dan kirim keluarannya.
+
+### Setelah kunci offline diganti
+
+- Kalau C tidak bisa menandatangani `prove-key`, tidak ada yang terpasang. Siapkan kunci lain. **Tidak ada kunci yang dipasang sebelum kunci itu menandatangani `prove-key`**, dan akunnya tidak boleh diubah lagi sesudahnya.
+- Ubah `out/config.env` **hanya setelah `add-offline-key` berhasil**. Isi `ADMIN_BACKUP` dengan kunci yang tersisa dan `ADMIN_BACKUP_2` dengan kunci baru. Ganti juga salinannya di komputer kedua.
+- Lalu jalankan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Harus berakhir `19/19 match`. Kalau tidak, pakai daftar "Membaca hasil `verify.sh`" di atas.
+- Kunci yang sudah dicabut tidak pernah dipasang lagi. `prepare.sh` membaca riwayat akun admin dan menolak kunci yang pernah terpasang di sana (`was already a signer of the admin account`). Kalau muncul `WARNING: the history of the admin account could not be read completely`, pemeriksaan itu tidak selesai: tanda tangani hanya kalau Anda yakin kunci itu belum pernah terpasang. Pencuri bisa sengaja membuat riwayat itu terlalu panjang dengan banyak pembayaran kecil.
+
+### Perangkat admin hilang atau dicuri [CLI]
+
+```
+./prepare.sh out/config.env remove-device <A>
+```
+
+Peran admin tidak pindah dan alamatnya tetap. Kunci offline tetap bisa melakukan semuanya, jadi tidak perlu terburu-buru memasang perangkat baru. Untuk memeriksa, pakai `./verify.sh out/config.env no-device` sebagai pengganti `final`. Kalau ada baris `FAIL`, pakai daftar "Membaca hasil `verify.sh`" di atas. Kalau `remove-device` menolak dan menyebut `repair-admin`, ada juga kunci offline yang dicuri: kerjakan dulu urutan "Kunci offline dicuri", lalu ulangi `remove-device`.
+
+### Sebelum bagian 7 selesai
+
+- **Perangkat admin hilang atau dicuri:** `remove-device <A>` juga berhasil di sini, walaupun pencuri terus mengirim transaksi dari akun admin. Sesudahnya jalankan `./verify.sh out/config.env deploy`. Hanya baris `admin signers` yang boleh `FAIL`, dengan perangkat berbobot 0, A berbobot 2, dan batas 1 / 1 / 2. Kalau batasnya lain atau ada baris lain yang `FAIL`, jangan cutover dan deploy ulang. Bagian 7 tetap bisa dijalankan tanpa perangkat itu. Peringatan `never sign this after a theft` berlaku untuk kunci offline yang dicuri sesudah bagian 7. Di sini boleh dilanjutkan.
+- **Kunci A hilang atau dicuri:** perangkat admin tidak bisa mengubah daftar kunci, jadi A tidak bisa dicabut. Jangan lakukan bagian 7 dan jangan cutover. Belum ada uang pengguna di kontrak baru, jadi deploy ulang dengan akun admin baru.
+- **`repair-admin` terkirim, padahal bagian 7 belum selesai dan tidak ada kunci yang dicuri:** tidak ada yang hilang, tetapi `final-admin-signers` akan menolak, karena batasnya sudah 2 / 2 / 2 dengan satu kunci offline. Kalau kontraknya belum dideploy, mulai lagi dengan akun admin baru. Kalau bagian 6 sudah lulus, pasang kunci kedua dengan cara di bawah. **Jangan pernah pakai cara ini setelah pencurian, juga kalau bentuk akunnya sama. Kunci yang dicuri akan terpasang lagi.**
+  1. Kosongkan `ADMIN_BACKUP_2` di `out/config.env`, sehingga barisnya berbunyi `ADMIN_BACKUP_2=`.
+  2. `./prepare.sh out/config.env prove-key <B>`, ditandatangani B.
+  3. `./prepare.sh out/config.env add-offline-key <A> <B>`, ditandatangani A. Kalau nomor 2 atau nomor ini menolak dengan `is already a signer` untuk B yang baru saja Anda pasang sendiri, lanjut ke nomor 4. Jangan jalankan `repair-admin`, karena itu mencabut B. Larangan ini hanya berlaku kalau nomor 4 berakhir `19/19 match`. Kalau tidak, baca daftar "Membaca hasil `verify.sh`".
+  4. Isi lagi `ADMIN_BACKUP_2` dengan alamat B, lalu jalankan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Harus berakhir `19/19 match`. Bagian 7 selesai.
+
+### Kunci resolver hilang atau dicuri [CLI]
+
+Kalau kuncinya dicuri, hentikan dulu platform di konsol admin, karena setiap trade baru menambah yang bisa diambil pencurinya. Lalu tunjuk resolver baru di **kedua** kontrak. Siapkan dulu akun baru dengan frasa pemulihan sendiri dan isi saldonya.
+
+1. Ganti `RESOLVER` di `out/config.env` dengan alamat baru.
+2. Jalankan `./prepare.sh out/config.env resolver-signers` dan tanda tangani dengan **resolver baru**. Langkah ini tidak bisa dibatalkan. `set-resolver` menolak selama ini belum dilakukan.
+3. Tanda tangani kedua transaksi ini dengan kunci offline, escrow dulu:
+
+   ```
+   ./prepare.sh out/config.env set-resolver <A> escrow <G resolver baru>
+   ./prepare.sh out/config.env set-resolver <A> staking <G resolver baru>
+   ```
+
+   Kalau langkah ini menolak dengan `says another …`, nilai itu di kontrak berbeda dari `out/config.env` atau dari nilai tetap. Jangan ubah `config.env` supaya cocok. Jalankan `verify.sh`, dan kalau tidak ada di pihak Anda yang mengubahnya, ada kunci admin yang dicuri: kerjakan "Ada perubahan yang bukan dari Anda". Sesudah `repair-admin` dan `restore-settings` berhasil, ulangi langkah ini.
+
+   Keduanya menulis ulang seluruh pengaturan, termasuk `paused`. Kalau ada yang menekan pause setelah Anda menyiapkan transaksinya, siapkan ulang. Kalau tidak, pause itu batal.
+4. Jalankan `./verify.sh out/config.env final`, atau `no-device`.
+5. Minta pengelola server mengganti `RESOLVER_ADDRESS` dan memulai ulang server.
+
+Putusan yang sudah ditandatangani resolver lama tetap berlaku.
+
+### Menghentikan trade baru (pause) [CLI]
+
+Ditandatangani A atau B. Tulis perintahnya lengkap: **tanpa `--paused true`, perintah ini justru membuka pause.** Untuk membukanya dengan sengaja, ganti `true` dengan `false`.
+
+```
+./prepare.sh out/config.env admin-call <A> escrow set_paused --paused true
+```
+
+### Memutuskan dispute menggantikan resolver [sebagian CLI]
+
+**[CLI]** Trade yang sudah selesai: satu kunci offline membatalkan hasil trade sesudah 24 jam lewat, dengan putusan 0 dan dengan putusan 1, lalu mengirim slash. Slash sebelum putusan dan putusan kedua ditolak.
+
+**[BELUM]** Trade yang belum selesai, dan putusan yang menguatkan hasil trade.
+
+Baca dulu ADR 0061, "When the admin may sign", pada pengelola server. Perintah baca ini tidak mengirim apa pun dan tidak perlu kunci. Id escrow dan staking tercetak di awal hasil `./verify.sh out/config.env final`:
+
+```
+stellar contract invoke --id <id escrow> --source-account <alamat admin> --network testnet --send=no -- get_trade --trade_id <trade id>
+stellar contract invoke --id <id escrow> --source-account <alamat admin> --network testnet --send=no -- dispute_view --trade_id <trade id>
+stellar contract invoke --id <id staking> --source-account <alamat admin> --network testnet --send=no -- get_stake --lp <alamat yang di-slash>
+stellar contract invoke --id <id staking> --source-account <alamat admin> --network testnet --send=no -- slashed --trade_id <trade id>
+stellar contract invoke --id CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA --source-account <alamat admin> --network testnet --send=no -- balance --id <alamat yang dibayar>
+```
+
+- Jalankan `get_trade` dulu. Untuk trade id yang salah ia menjawab `Error(Contract, #5)`, sedangkan `slashed` menjawab `"0"`, seolah-olah belum ada slash.
+- `Error(Contract, #13)` dari `balance` berarti akun itu tidak punya trustline USDC. Minta pemiliknya menambahkan USDC di dompetnya sebelum Anda memutuskan, karena tanpa itu pembayarannya diperkirakan gagal.
+
+Admin baru bisa memutuskan setelah waktu `resolver_deadline` di `get_trade` lewat. Waktu di kontrak ditulis sebagai angka detik: `date -r <angka>` di Mac atau `date -d @<angka>` di Linux menampilkannya sebagai tanggal.
+
+**Trade yang belum selesai** (`pre_settlement` true di `dispute_view`). Putusan langsung memindahkan USDC yang ditahan kontrak:
+
+| Putusan | Ke mana USDC pergi |
+|---|---|
+| 0 (release) | Ke `usdc_recipient`, dikurangi biaya untuk `platform_wallet` dan `lp_wallet` |
+| 1 (refund) | Seluruhnya kembali ke `usdc_provider` |
+
+Apa yang bisa diputuskan admin bergantung pada kapan dispute dibuka. `pre_settlement` tidak menunjukkannya. Baca `has_pre_dispute_status` di `get_trade`:
+
+| `has_pre_dispute_status` | Dispute dibuka | Yang bisa diputuskan admin |
+|---|---|---|
+| false | **Sesudah** pembayaran ditandai terkirim | **0 atau 1**, dengan satu kunci offline |
+| true, dan `pre_dispute_status` 0 | **Sebelum** pembayaran ditandai terkirim | Hanya 1. Putusan 0 juga perlu tanda tangan kunci attestor |
+
+**Jangan memilih 1 hanya karena resolver diam.** Kalau pembelinya sudah membayar, putusan 1 mengembalikan USDC kepada penjual dan pembelinya kehilangan uangnya.
+
+**Pengecualian: dispute yang dibuka sebelum pembayaran ditandai terkirim** (`has_pre_dispute_status` true dan `pre_dispute_status` 0). Di sini admin hanya bisa memutuskan 1, sesudah `resolver_deadline` lewat dan menurut ADR 0061, dan seluruh USDC kembali ke `usdc_provider`. Kalau pembelinya bilang sudah membayar, minta dia menyimpan bukti transfernya dan membuka dispute baru segera sesudah ordernya berstatus REFUNDED, karena waktunya terbatas.
+
+**Trade yang sudah selesai** (`pre_settlement` false). Putusan itu sendiri tidak memindahkan USDC, hanya slash sesudahnya. Angkanya bergantung pada `released`. **Ambil dari tabel ini, jangan dari ingatan:**
+
+| `released` | Menguatkan hasil trade | Membatalkan hasil trade | Yang di-slash | Yang dibayar |
+|---|---|---|---|---|
+| true | 0 | 1 | `recipient` | `provider` |
+| false | 1 | 0 | `provider` | `recipient` |
+
+Putusannya, ditandatangani A atau B:
+
+```
+./prepare.sh out/config.env admin-call <A> escrow resolve --trade_id <trade id> --outcome <0 atau 1> --caller <alamat admin>
+```
+
+Kalau putusannya membatalkan hasil trade, kirim slash langsung sesudahnya. Slash hanya bisa dikirim kalau **semua** ini benar:
+
+- `liability_established` di `dispute_view` adalah true.
+- `slash_deadline` di `dispute_view` belum lewat.
+- `slashed` masih lebih kecil dari `amount` di `dispute_view`.
+- Pihak yang di-slash punya stake: `staked` atau `unbonding` di `get_stake` lebih dari 0. Biasanya hanya provider yang punya. Tanpa stake tidak ada yang bisa diambil, jadi putusannya tidak mengembalikan uang siapa pun.
+
+`--amount` dalam satuan terkecil (1 USDC = 10000000). Paling banyak `amount` dikurangi `slashed`, dan paling banyak `staked` + `unbonding`. Jumlah yang lebih besar ditolak seluruhnya:
+
+```
+./prepare.sh out/config.env admin-call <A> staking slash --lp <alamat yang di-slash> --trade_id <trade id> --amount <jumlah> --caller <alamat admin>
+```
+
+Pada `resolve`, `#12` berarti putusan itu belum boleh atau tidak boleh dari akun ini: `resolver_deadline` belum lewat, alamat di `--caller` bukan admin kontrak, atau akun admin sendiri adalah pihak di trade itu. Baca `resolver_deadline` di `get_trade` dan `escrow.admin` di hasil `verify.sh`.
+
+Pada `resolve`, `#13` berarti tidak ada dispute yang terbuka, biasanya karena sudah ada putusan. Baca `dispute_view` dan `slashed`: kalau keempat syarat di atas masih benar, slash masih harus dikirim.
+
+Pada `slash`, `#12` berarti tidak pernah ada dispute yang dibuka sesudah trade ini selesai, atau trade id-nya salah. `#17` berarti `--lp` adalah pihak lain di trade itu, yang justru harus dibayar, atau trade itu belum selesai. `#13` berarti alamat itu bukan pihak trade ini. `#18` berarti `slash_deadline` sudah lewat. **Sebelum mengirim slash lagi, selalu baca `slashed` dulu.** Kontrak menerima slash kedua selama jumlah semuanya tidak melebihi trade.
+
+### Memindahkan peran admin
+
+Memindahkan peran admin ke akun lain **bukan** cara pemulihan biasa. Admin baru harus menandatangani *authorization entry*, dan di Lab itu hanya bisa dengan menempel secret key.
+
+## 9. Yang terbukti dan yang belum
+
+**Terbukti di testnet**, dengan kunci percobaan yang ditandatangani lewat CLI:
+
+- Sembilan transaksi dalam urutan di atas, dengan `verify.sh` 19/19 di kedua tahap. `verify.sh` juga terbukti menolak pengaturan kunci yang salah.
+- `prove-backup` ditolak jaringan kalau ditandatangani kunci lain, dan `check` menolak selama A belum membuktikan diri.
+- Pada pengaturan akhir 2 / 2 / 2, perangkat admin sendirian ditolak. A sendirian berhasil, B sendirian berhasil.
+- `final-admin-signers` dan `add-offline-key` menolak kunci tanpa `prove-key`, dengan transaksi yang gagal, dengan bukti dari akun lain, dan kalau akun kunci itu diubah sesudah `prove-key`.
+- Kedua urutan penggantian kunci offline. Pada kunci yang dicuri, pencurinya lebih dulu menambah kunci hash, transaksi yang ditandatangani di muka, dan kunci asing, lalu mengubah batas dan bobot perangkat. `repair-admin` memulihkan semuanya dalam satu transaksi. Urutan kunci hilang berjalan dengan perangkat admin sudah dicabut. Waktu itu `config.env` baru diubah sesudah kunci lama dicabut. Sekarang `config.env` diubah sebelum pencabutan. Transaksinya sama, tetapi urutan yang baru ini belum dijalankan di testnet.
+- `repair-admin` menolak kalau bobot kunci Anda sudah terlalu rendah. Langkah yang menolak karena keadaan akun tidak meninggalkan file.
+- Pencuri mengembalikan akun admin ke bentuk sebelum bagian 7. `repair-admin` memulihkannya, baik saat B yang dicuri maupun saat A yang dicuri, dan sesudahnya `final-admin-signers` menolak walaupun bukti lama B masih ada.
+- `repair-admin` yang terkirim sebelum bagian 7, dan cara memasang B sesudahnya.
+- `add-offline-key` gagal karena saldo akun admin kurang, dan berhasil setelah saldonya ditambah. Langkah itu juga menolak selama ada kunci asing di akun admin.
+- `signed-by` menyebut kunci yang benar pada transaksi pencurian percobaan, juga pada panggilan kontrak yang biayanya dibayar akun lain. Kunci lain dengan empat byte terakhir yang sama tidak dianggap kunci Anda, tetapi itu hanya diuji tanpa jaringan. Begitu juga `UNCLEAR`, otorisasi yang sudah kedaluwarsa, dan jawaban Horizon yang bentuknya salah.
+- Putusan admin ditolak jaringan sebelum 24 jam sejak dispute lewat (`#12`), dan slash oleh admin ditolak sebelum ada putusan (`#20`).
+- Akun admin yang sudah tidak ada: `verify.sh` dan semua langkah menolak dengan `cannot read account`.
+- Kunci B dipasang setelah perangkat admin dicabut.
+- Penggantian resolver di kedua kontrak. `set-resolver` menolak resolver yang belum menandatangani `resolver-signers`.
+- Perangkat admin dicabut sambil perangkat itu terus mengirim transaksi.
+- Alur dispute lengkap: top-up, refund setelah tenggat, dispute oleh user, putusan Release oleh resolver, slash. Stake provider turun dari 10 ke 0 dan user menerima 10.
+- Putusan dan slash oleh admin setelah 24 jam lewat, untuk trade yang sudah selesai: putusan 0 ditandatangani B dan putusan 1 ditandatangani C, masing-masing sendirian. User menerima seluruh slash.
+- `restore-settings`, ditandatangani B sendirian, mengembalikan pengaturan yang diubah pencuri dengan kunci C: empat nilai di escrow dan tiga di staking. Sesudahnya `verify.sh` 19/19.
+- `build.sh` menerima tag yang cocok dan menolak tag yang salah satu angkanya berbeda.
+
+**Hanya ditiru:** perhitungan biaya oleh Lab. Pustaka versi yang sama dengan Lab (17.4.0) dijalankan di terminal, bukan di halaman Lab.
+
+**Belum terbukti sama sekali:**
+
+- Varial menandatangani apa pun, termasuk upload kode escrow yang besarnya sekitar 26 KB.
+- Apa yang ditampilkan Varial sebelum Anda menyetujui transaksi. Tabel di bagian 4 bergantung pada ini. Kalau percobaan menunjukkan Varial tidak menampilkan isinya, berhenti dan laporkan.
+- Varial dengan kunci offline menandatangani transaksi yang operasinya milik akun admin. Transaksi 2 dan 9, dan hampir semua langkah di bagian 8, bergantung pada ini.
+- Varial dan Lab dengan `repair-admin`: transaksi dengan beberapa operasi, termasuk kunci hash dan transaksi yang ditandatangani di muka.
+- Putusan admin untuk trade yang belum selesai, dan putusan admin yang menguatkan hasil trade.
+- Berapa lama putusan dan slash makan waktu dengan kunci offline sungguhan di Varial atau Lab. Di percobaan, dengan kunci CLI di server, dari putusan sampai slash makan waktu 20 dan 30 detik. Waktu menandatangani tidak diukur, jadi angka itu bukan ukuran untuk orang.
+- Penolakan kunci yang pernah terpasang di akun admin, saat memasang kunci di testnet. Sejauh ini diuji tanpa jaringan, dan pemeriksaannya saja dicoba pada riwayat akun percobaan.
+- `restore-settings` dengan nilai `paused` yang berbeda, penolakannya dengan `names another admin` dan `has not signed resolver-signers`, dan urutan dengan `repair-admin` lebih dulu. Penolakan itu sejauh ini hanya diuji tanpa jaringan.
+- Cara mencari transaksi asing di halaman stellar.expert.
+- Cara memeriksa di tabel "Kalau gagal, atau Anda tidak yakin sudah terkirim".
+- Build di komputer lain. Semua build sejauh ini dari satu server.
+- Semua langkah dengan kode dari tag rilis, karena tag itu belum ada.
+
+**Sebelum deploy sungguhan, jalankan percobaan ini dengan akun Varial percobaan**, memakai kode dari tag rilis. Selain empat dompet di bagian 1, siapkan tiga lagi: C, D, dan resolver baru. Dompet percobaan tidak dipakai lagi untuk deploy sungguhan.
+
+1. Bagian 1 sampai 7.
+2. Minta pengelola server menyiapkan satu transaksi yang memasang dua kunci asing di akun admin percobaan: satu kunci hash (`X…`) dan satu transaksi yang ditandatangani di muka (`T…`). Tanda tangani dengan A di Varial dan kirim. `verify.sh … final` harus menunjukkan keduanya sesudah `got`. Kalau tidak, percobaan ini tidak membuktikan apa pun.
+3. `repair-admin <A>`, yang mencabut B dan kedua kunci asing itu. Periksa bahwa Varial menampilkan ketiganya dengan bobot 0. Lalu `prove-key <C>` dan `add-offline-key <A> <C>`. Isi `ADMIN_BACKUP_2` dengan C. `verify.sh … final` harus 19/19.
+4. `remove-device <A>`. `verify.sh … no-device` harus 19/19.
+5. `prove-key <D>`, lalu `add-offline-key <C> <D>`. Isi `ADMIN_BACKUP` dengan C dan `ADMIN_BACKUP_2` dengan D, lalu `remove-offline-key <C> <A>`. `verify.sh … no-device` harus 19/19.
+6. `restore-settings <C> escrow` dan `restore-settings <C> staking`. Terminal harus menulis `unchanged` di setiap nilai. `verify.sh … no-device` harus 19/19.
+7. Ganti resolver, ditandatangani C. `verify.sh … no-device` harus 19/19.
+8. Pause, lalu buka lagi, ditandatangani D.
+9. Coba cara memeriksa di bagian 4, "Kalau gagal, atau Anda tidak yakin sudah terkirim", pada tiga transaksi: satu yang berhasil dari percobaan ini, satu yang gagal (minta hash-nya ke pengelola server), dan satu pause yang Anda siapkan tetapi tidak Anda kirim. Untuk setiap transaksi, tulis dulu jawaban Anda, lalu cocokkan dengan yang sebenarnya.
+
+Tanpa percobaan itu, bagian 7 tidak boleh dikerjakan, dan tanpa bagian 7 tidak ada cutover. Deploy sungguhan mulai lagi dari bagian 1 dengan akun baru, `out/config.env` baru, dan dua salt baru. Hash semua transaksi percobaan CLI bisa diminta ke pengelola server.
