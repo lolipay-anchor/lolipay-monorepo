@@ -458,7 +458,8 @@ describe('NotificationService', () => {
     );
     const arg = prisma.notification.createMany.mock.calls[0][0];
     expect(arg.data).toHaveLength(2);
-    expect(arg.data.every((r: any) => r.title === 'Post-settlement dispute opened')).toBe(true);
+    expect(arg.data.every((r: any) => r.title === 'Dispute opened')).toBe(true);
+    expect(arg.data.every((r: any) => r.body.includes('after it was settled. Opening it moved no USDC'))).toBe(true);
   });
 
   it('DISPUTED with no settledAt field at all (omitted, not just null) → falls back to the normal dispute message, no crash', async () => {
