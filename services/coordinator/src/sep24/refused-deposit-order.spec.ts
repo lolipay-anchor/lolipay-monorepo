@@ -62,3 +62,16 @@ describe('a refused depositor whose deposit is already funded is told what to do
     expect(html).not.toContain('You already have an order');
   });
 });
+
+describe('a refused withdrawer is told the USDC is in escrow only for an order that is theirs', () => {
+  it('shows the escrow paragraph for their own FUNDED withdrawal', async () => {
+    const html = await render('WITHDRAW', order());
+    expect(html).toContain('This refusal did not move the USDC you locked.');
+  });
+
+  it('shows nothing about escrow when the order belongs to another person', async () => {
+    const html = await render('WITHDRAW', order({ personId: 'someone-else' }));
+    expect(html).toContain('Verification refused');
+    expect(html).not.toContain('did not move the USDC');
+  });
+});
