@@ -3,7 +3,7 @@ import { Sep24Service } from './sep24.service';
 import { mintInteractiveToken } from './interactive-token';
 
 const RECEIPT =
-  '<p>You already have an order for this deposit. Do not send rupiah for it while you see this page. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
+  '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
 
 function render(flow: string, order: any) {
   const prisma = {

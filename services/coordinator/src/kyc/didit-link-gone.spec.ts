@@ -179,7 +179,7 @@ describe('the identity-check page says what to do about an order the person alre
   const STATUS_B =
     '<p>This page last saw the USDC you locked in escrow. You can check this withdrawal on its <a href="/sep24/interactive/tx-1/more-info">status page</a>.</p>';
   const ORDER_C =
-    '<p>You already have an order for this deposit. Do not send rupiah for it while you see this page. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
+    '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
   const withOrder = (flow: string, status: string, over: Record<string, unknown> = {}) => ({
     ...TX,
     flow,

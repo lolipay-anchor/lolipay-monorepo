@@ -44,7 +44,7 @@ import {
   TransactionQueryDto,
 } from './sep24-query.dto';
 
-const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it while you see this page. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
+const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
 
 export const PAYMENT_HIDDEN_PARAGRAPHS = [
   'Do not send rupiah for this deposit now. This page has no account to show you at the moment. Open it again later to see if that has changed.',
