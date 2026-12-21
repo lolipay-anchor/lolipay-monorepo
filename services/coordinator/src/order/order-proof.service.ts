@@ -259,10 +259,10 @@ export class OrderProofService {
 
     const written = await this.prisma.order.updateMany({
       where: { id: orderId, status: 'DISPUTED', disputeAt: order.disputeAt ?? null, [textCol]: null },
-      data: { [textCol]: note.trim(), [fileCol]: key },
+      data: { [textCol]: note.trim(), [fileCol]: key, ...(order.disputeAt ? {} : { disputeAt: chainAt }) },
     });
     if (written.count === 0) {
-      if (key) await this.storage.removeObject(key);
+      if (key) await this.storage.removeObject(key).catch(() => undefined);
       const now = await this.prisma.order.findUnique({ where: { id: orderId } });
       if (!now || now.status !== 'DISPUTED') throw new ConflictException(STATEMENT_NO_LONGER);
       if ((now.disputeAt?.getTime() ?? null) !== (order.disputeAt?.getTime() ?? null)) {
