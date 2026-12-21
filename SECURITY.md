@@ -132,8 +132,8 @@ a shell on the host is a shell that can sign as either. A grep for
 `Keypair.fromSecret` in the coordinator's non-test source finds six sites: the
 three service keys above, these two scripts, and a start-up check in
 `src/config/resolver-setting.ts` that derives public keys to compare them with
-the resolver address. That check signs nothing. No queue item exists for this yet; it is named here so that it is
-not discovered.
+the resolver address. That check signs nothing. No queue item exists for this
+yet; it is named here so that it is not discovered.
 
 **No key can name a destination — not the service's, and not an operator's.** No
 function that moves funds out of escrow takes a destination argument. The
@@ -401,13 +401,14 @@ that lost its race cannot emit a phantom event.
 
 - **Each request made with a token works out its role again.** The role claim
   inside a token is deliberately ignored. Every such request needs an active
-  wallet link, and a SEP-10 token always gets the plain user role. A provider's
+  wallet link, and a SEP-10 token always gets the plain user role. The SEP-24
+  interactive pages are the exception: they carry their own credential and do
+  not work out a role. A provider's
   role is read from its provider record on each request, so suspending a provider
   takes effect on its next request: it gets no new orders and is no longer given
   a user's bank account to pay. Its orders whose USDC lock has not been seen yet
   are cancelled. If a withdrawal's lock lands after that, the order reopens. Only
-  a top-up lock that lands late is held back: its hash is recorded and the order
-  stays as it was. Where USDC is already locked, the provider can still release a
+  a top-up lock that lands late is held back, and the order stays as it was. Where USDC is already locked, the provider can still release a
   top-up that was paid. It can also mark any funded withdrawal as paid, whether or
   not it paid the user, until that trade's confirmation deadline. The contract
   does not check the provider's standing, and the service still builds that
@@ -528,8 +529,8 @@ Stated plainly rather than omitted.
   deployed again with the administrator and the resolver set in the constructor
   to two separate wallets, both held by one person off the host, so no key on the
   host holds either role on the new deployment. The old contracts will then be
-  paused, and the old role accounts locked on chain so that their keys can never
-  sign again. As the entry on administrator and resolver below says, one person
+  paused, and the old role accounts locked on chain so that those accounts can no
+  longer sign. As the entry on administrator and resolver below says, one person
   holding both is still one party. This moves the keys off the host, it does not
   separate control. The escrow
   constructor requires the administrator's signature and refuses any two of the
@@ -543,12 +544,12 @@ Stated plainly rather than omitted.
   and resolver identities will be removed from the host keystore and from the
   local and off-site backups that hold them. The evidence will be
   on chain: the deploy transactions signed by the administrator, and
-  `get_config` on both contracts. What stays on the host is a new attestor key, which
-  cannot move funds on its own but can mark a top-up paid, which stops the
+  `get_config` on both contracts. What stays on the host is a new attestor
+  key, which cannot move funds on its own but can mark a top-up paid, which stops the
   escrow's permissionless refund (`refund`, `:376-380`) and leaves the provider to recover the
   USDC through a dispute; and the refund fee payer and SEP-10 signing key, which
-  no contract names. Moving keys off the host covers the administrator and the resolver only. The
-  resolver stays a single key, not a multisig, so the dispute-resolution entry
+  no contract names. Moving keys off the host covers the administrator and the
+  resolver only. The resolver stays a single key, not a multisig, so the dispute-resolution entry
   below is unchanged, and the rest of the mainnet precondition above (queue item
   514) stays open. Until the redeploy, everything above in this bullet remains
   true.
