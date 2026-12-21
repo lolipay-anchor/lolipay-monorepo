@@ -122,4 +122,62 @@ describe('the holder of the USDC is refused on a status the cached read has not 
     await expect(h.svc.postDispute('order-1', USER, 'NOT_A_REASON', 'note', undefined)).rejects.toThrow(DISPUTE_HOLDER('order-1'));
     expect(h.stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
   });
+
+  const disputedChain = (order: any) => async () => ({
+    ...onChainTradeFor(order, 'RELEASED', { settledAt: NOW - 5, postSettleDeadline: BigInt(NOW + 3000) }),
+    status: 'DISPUTED',
+    resolverDeadline: BigInt(NOW + 86_000),
+  });
+
+  it.each([
+    ['TOP_UP', 'RELEASED', USER],
+    ['TOP_UP', 'REFUNDED', LP],
+    ['WITHDRAW', 'RELEASED', LP],
+    ['WITHDRAW', 'REFUNDED', USER],
+  ] as const)('%s row %s with the chain already Disputed: the holder gets the holder sentence on the GET route and nothing is built', async (flow, status, holder) => {
+    const r = row({ flow, status, settledAt: new Date(), postSettleDeadline: BigInt(NOW + 3000) });
+    const h = make(r, disputedChain(r), disputedChain(r));
+    await expect(h.tx.buildRaiseDisputeTx('order-1', holder)).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+    expect(h.stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
+  });
+
+  it('a row still FIAT_PAID with the chain Disputed: neither side gets a transaction', async () => {
+    const r = row();
+    const h = make(r, nothing, disputedChain(r));
+    const a: any = await h.tx.buildRaiseDisputeTx('order-1', USER).catch((e: unknown) => e);
+    const b: any = await h.tx.buildRaiseDisputeTx('order-1', LP).catch((e: unknown) => e);
+    expect(a).toBeInstanceOf(ConflictException);
+    expect(b).toBeInstanceOf(ConflictException);
+    expect(a.message).not.toBe(DISPUTE_HOLDER('order-1'));
+    expect(h.stellar.buildRaiseDisputeTx).not.toHaveBeenCalled();
+  });
+
+  it('the non-holder on a settled row with the chain Disputed is refused, but not with the holder sentence', async () => {
+    const r = row({ status: 'RELEASED', settledAt: new Date(), postSettleDeadline: BigInt(NOW + 3000) });
+    const h = make(r, disputedChain(r), disputedChain(r));
+    const e: any = await h.tx.buildRaiseDisputeTx('order-1', LP).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ConflictException);
+    expect(e.message).not.toBe(DISPUTE_HOLDER('order-1'));
+  });
+
+  it('settlement landing while the transaction is being built: the holder gets no transaction', async () => {
+    const r = row();
+    let reads = 0;
+    const h = make(r, nothing, async () =>
+      reads++ === 0 ? onChainTradeFor(r, 'FIAT_PAID') : onChainTradeFor(r, 'RELEASED', { settledAt: NOW - 1, postSettleDeadline: BigInt(NOW + 3000) }),
+    );
+    await expect(h.tx.buildRaiseDisputeTx('order-1', USER)).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+    expect(h.stellar.buildRaiseDisputeTx).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second read that cannot be made after the build is a 503 and no transaction is returned', async () => {
+    const r = row();
+    let reads = 0;
+    const h = make(r, nothing, async () => {
+      if (reads++ === 0) return onChainTradeFor(r, 'FIAT_PAID');
+      throw new Error('rpc down');
+    });
+    const err: any = await h.tx.buildRaiseDisputeTx('order-1', USER).catch((e: unknown) => e);
+    expect(err.getStatus()).toBe(503);
+  });
 });

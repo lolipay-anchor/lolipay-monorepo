@@ -218,26 +218,34 @@ export class OrderTxService {
       );
     }
     const callerRole = callerAddress === order.userAddress ? 'user' : callerAddress === order.lp?.stellarAddress ? 'lp' : null;
-    if (callerRole) {
-      let live;
-      try {
-        live = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(currentOrder), currentOrder.tradeId);
-      } catch {
-        throw disputeUnchecked(orderId);
-      }
-      if (!live) throw disputeUnchecked(orderId);
-      if (holderOf({ flow: currentOrder.flow, status: live.status }) === callerRole) {
-        throw new ConflictException(DISPUTE_HOLDER(orderId));
-      }
-    }
+    if (callerRole) await this.assertCallerMayRaise(currentOrder, callerRole);
+    let built;
     try {
-      return await this.stellar.buildRaiseDisputeTx(
+      built = await this.stellar.buildRaiseDisputeTx(
         this.status.contractIdFor(currentOrder),
         callerAddress,
         currentOrder.tradeId,
       );
     } catch (err) {
       throw this.escrowBuildFailure('buildRaiseDisputeTx', currentOrder, err);
+    }
+    if (callerRole) await this.assertCallerMayRaise(currentOrder, callerRole);
+    return built;
+  }
+
+  private async assertCallerMayRaise(order: any, role: 'user' | 'lp'): Promise<void> {
+    let live;
+    try {
+      live = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId);
+    } catch {
+      throw disputeUnchecked(order.id);
+    }
+    if (!live) throw disputeUnchecked(order.id);
+    if (holderOf(order) === role || holderOf({ flow: order.flow, status: live.status }) === role) {
+      throw new ConflictException(DISPUTE_HOLDER(order.id));
+    }
+    if (live.status === 'DISPUTED') {
+      throw new ConflictException('A dispute cannot be opened on this order now. Reload the page to see its status.');
     }
   }
 
