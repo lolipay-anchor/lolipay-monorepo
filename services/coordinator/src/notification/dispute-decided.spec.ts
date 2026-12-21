@@ -1,4 +1,4 @@
-import { decidedMessage, DecidedInput } from './dispute-decided';
+import { decidedMessage, DecidedInput, PROVIDER_STAKE_SENTENCE } from './dispute-decided';
 import { formatDeadline } from '../sep24/interactive-page';
 
 const NOW = 1_800_000_000;
@@ -128,5 +128,11 @@ describe('the pre-settlement verdict, read by the provider who now holds the USD
   });
   it('the user reading gets no provider tail', () => {
     expect(decidedMessage(pre({}), 'user').body).not.toContain('taken from your stake');
+  });
+});
+
+describe('the shared stake sentence', () => {
+  it('is pinned to its literal text', () => {
+    expect(PROVIDER_STAKE_SENTENCE).toBe('If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.');
   });
 });

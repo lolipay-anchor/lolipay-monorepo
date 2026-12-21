@@ -9,7 +9,7 @@ import { EMAIL_OUTBOX_KIND } from '../email/email.service';
 import { signingCutoffSecs } from '../config/contract-limits';
 import { refundOpensAt, postSettleDeadlineMs } from '../order/dispute.util';
 import { formatDeadline } from '../sep24/interactive-page';
-import { decidedMessage, DecidedInput } from './dispute-decided';
+import { decidedMessage, DecidedInput, PROVIDER_STAKE_SENTENCE } from './dispute-decided';
 
 const NOTIFICATIONS_PAGE_SIZE = 50;
 const NOTIFICATIONS_ORDER: Prisma.NotificationOrderByWithRelationInput[] = [
@@ -62,21 +62,26 @@ interface Msg {
   body: string;
 }
 
-const STAKE_TAIL =
-  'If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.';
-
-function userMayStillDispute(settledAt: Date | null | undefined, ref: Ref): { open: boolean; until: string | null } {
-  const ms = postSettleDeadlineMs({ settledAt: settledAt ?? null, postSettleDeadline: ref.postSettleDeadline });
-  if (ms === null) return { open: true, until: null };
-  return { open: Date.now() <= ms, until: formatDeadline(Math.floor(ms / 1000)) };
+function windowOpen(settledAt: Date | null | undefined, ref: Ref): { open: boolean; until: string | null } {
+  if (ref.postSettleDeadline) {
+    const ms = Number(ref.postSettleDeadline) * 1000;
+    return { open: Date.now() <= ms, until: formatDeadline(ref.postSettleDeadline) };
+  }
+  const ceiling = postSettleDeadlineMs({ settledAt: settledAt ?? null, postSettleDeadline: null });
+  return { open: ceiling !== null && Date.now() <= ceiling, until: null };
 }
 
 function providerHoldsNotice(lead: string, settledAt: Date | null | undefined, ref: Ref): string {
-  const w = userMayStillDispute(settledAt, ref);
+  const w = windowOpen(settledAt, ref);
   if (!w.open) return lead;
-  return w.until
-    ? `${lead} The user may still open a dispute on this order until ${w.until}. ${STAKE_TAIL}`
-    : `${lead} The user may still open a dispute on this order for a short time. ${STAKE_TAIL}`;
+  return `${lead} The user may still open a dispute on this order ${w.until ? `until ${w.until}` : 'for a short time'}. ${PROVIDER_STAKE_SENTENCE}`;
+}
+
+function withdrawRefundedProviderBody(caseNo: string, settledAt: Date | null | undefined, ref: Ref): string {
+  const w = windowOpen(settledAt, ref);
+  const head = 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order,';
+  if (!w.open) return `${head} write to support@lolipay.app and name case ${caseNo}.`;
+  return `${head} you can open a dispute on it ${w.until ? `until ${w.until}` : 'for a short time'}, on Assignments in the provider app. It cannot bring the USDC back: lolipay has no step that does that.`;
 }
 
 const USER_DO_NOT_PAY =
@@ -187,9 +192,7 @@ function messageFor(
           }
         : {
             title: 'Order refunded',
-            body: userMayStillDispute(settledAt, ref).open
-              ? 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.'
-              : `The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, write to support@lolipay.app and name case ${caseNo}.`,
+            body: withdrawRefundedProviderBody(caseNo, settledAt, ref),
           };
     case 'DISPUTED': {
       const settled = Boolean(settledAt);

@@ -513,7 +513,7 @@ describe('IndexerService.applyEvent', () => {
   });
 
   it('hands the notice writer the settlement it just wrote, so the notice can read the dispute deadline', async () => {
-    const { svc, notifications, stellar } = make('FIAT_PAID');
+    const { svc, notifications, stellar } = make('FIAT_PAID', { orderOverrides: { settledAt: null, postSettleDeadline: null } });
     stellar.getTradeStatusStrict.mockResolvedValue({
       status: 'RELEASED',
       settledAt: 1_700_000_000,
