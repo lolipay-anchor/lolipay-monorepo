@@ -416,7 +416,20 @@ export class OrderService {
       serialized.lp_reputation = reputation;
     }
 
+    serialized.slash_deadline = await this.slashDeadlineFor(currentOrder);
+
     return serialized;
+  }
+
+  private async slashDeadlineFor(order: any): Promise<number | null> {
+    if (!order.resolution) return null;
+    try {
+      const onChain = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId);
+      const deadline = onChain?.slashDeadline ?? 0n;
+      return deadline > 0n ? Number(deadline) : null;
+    } catch {
+      return null;
+    }
   }
 
   async listOrders(userAddress: string, page: { take: number; skip: number } = { take: 50, skip: 0 }) {
@@ -638,7 +651,7 @@ export class OrderService {
       where: {
         lpId: lp.id,
         OR: [
-          { status: { in: ['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID'] } },
+          { status: { in: ['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID', 'DISPUTED'] } },
           { status: { in: ['RELEASED', 'REFUNDED'] }, settledAt: { gte: settledSince } },
         ],
       },
