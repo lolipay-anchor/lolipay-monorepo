@@ -940,22 +940,6 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
     expect(screen.getByText(/Provide 10\.00 USDC/)).toBeTruthy()
   })
 
-  it('also offers the post-settlement dispute link on a top-up RELEASED to the user, while the window is open', () => {
-    const stillOpen = new Date(Date.now() + 3600_000).toISOString()
-    render(
-      <TestProviders kit={fakeKit}>
-        <AssignmentCard
-          assignment={{
-            order: makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: stillOpen }),
-          }}
-          onRefetch={vi.fn()}
-        />
-      </TestProviders>,
-    )
-
-    expect(screen.getByTestId('lp-open-dispute')).toBeTruthy()
-  })
-
   it('MATCHED: LP waits for the seller to lock USDC (no Lock button)', () => {
     render(
       <TestProviders kit={fakeKit}>
@@ -1040,6 +1024,24 @@ describe('AssignmentCard — Open dispute (WITHDRAW FIAT_PAID)', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toMatch(/User rejected transaction/)
     })
+  })
+})
+
+describe('AssignmentCard — post-settlement dispute link (TOP_UP RELEASED)', () => {
+  it('also offers the post-settlement dispute link on a top-up RELEASED to the user, while the window is open', () => {
+    const stillOpen = new Date(Date.now() + 3600_000).toISOString()
+    render(
+      <TestProviders kit={fakeKit}>
+        <AssignmentCard
+          assignment={{
+            order: makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: stillOpen }),
+          }}
+          onRefetch={vi.fn()}
+        />
+      </TestProviders>,
+    )
+
+    expect(screen.getByTestId('lp-open-dispute')).toBeTruthy()
   })
 })
 
@@ -1321,6 +1323,7 @@ const RELEASE_CONFIRMED =
 const NOT_CONFIRMED =
   'This has not been confirmed yet. It may already have gone through, or may still: if so, this card updates by itself. If nothing has changed, try again now. It cannot happen twice.'
 const DISPUTE_NOT_CONFIRMED = `The dispute on Order #RDER-1 (99.50 USDC, Rp 1.500.000) has not been confirmed yet. It may already be open, or may still open until ${local(RETRY_AT)}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
+const DISPUTE_NOT_CONFIRMED_TOP_UP = DISPUTE_NOT_CONFIRMED.replace('99.50 USDC', '100.00 USDC')
 const CAPPED_MAX_TIME = 1_790_000_030
 
 const exactText = (text: string) => (_: string, el: Element | null) => el?.textContent === text
@@ -1835,18 +1838,18 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
     vi.mocked(apiClient.getRaiseDisputeTx).mockResolvedValueOnce({ xdr: 'XDR', networkPassphrase: NP })
     mockNetwork(async () => ({ status: 'NOT_FOUND' }))
     const order = makeOrder({
-      flow: 'WITHDRAW',
+      flow: 'TOP_UP',
       status: 'FIAT_PAID',
       post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString(),
     })
     const view = render(card(order))
 
     fireEvent.click(screen.getByTestId('lp-open-dispute'))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(DISPUTE_NOT_CONFIRMED))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(DISPUTE_NOT_CONFIRMED_TOP_UP))
 
     view.rerender(card({ ...order, status: 'RELEASED' }))
     expect(screen.getByTestId('lp-open-dispute')).toBeTruthy()
-    expect(screen.queryByText(DISPUTE_NOT_CONFIRMED)).toBeNull()
+    expect(screen.queryByText(DISPUTE_NOT_CONFIRMED_TOP_UP)).toBeNull()
   })
 
   it('an Open dispute pressed at FIAT_PAID whose outcome arrives after the card reads RELEASED leaves nothing under the post-settlement link', async () => {
@@ -1854,7 +1857,7 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
     const poll = createDeferred<unknown>()
     const { pollTransactionMock } = mockNetwork(() => poll.promise)
     const order = makeOrder({
-      flow: 'WITHDRAW',
+      flow: 'TOP_UP',
       status: 'FIAT_PAID',
       post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString(),
     })
@@ -1872,7 +1875,7 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
   it('a post-settlement Open dispute error raised on the RELEASED card is shown, even when the card was first rendered at FIAT_PAID', async () => {
     vi.mocked(apiClient.getRaiseDisputeTx).mockRejectedValueOnce(new Error('disputes are closed on this order'))
     const order = makeOrder({
-      flow: 'WITHDRAW',
+      flow: 'TOP_UP',
       status: 'FIAT_PAID',
       post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString(),
     })

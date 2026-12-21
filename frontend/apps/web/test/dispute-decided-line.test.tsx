@@ -112,6 +112,29 @@ describe('the support line on a settled order with no dispute button', () => {
     expect(screen.queryByTestId('open-dispute')).toBeNull()
   })
 
+  it.each([
+    ['CANCELLED', 'Order cancelled'],
+    ['EXPIRED', 'Order expired'],
+    ['DISPUTED', 'Dispute open — under review'],
+  ])('%s: no support line', async (status, anchor) => {
+    mockGetOrder.mockResolvedValue({ ...ORDER, status })
+    mount()
+    expect(await screen.findByText(anchor)).toBeTruthy()
+    expect(screen.queryByTestId('support-line')).toBeNull()
+  })
+
+  it('non-holder whose window has closed: support line, no button', async () => {
+    mockGetOrder.mockResolvedValue({
+      ...ORDER,
+      post_settle_dispute_until: new Date(Date.now() - 3600_000).toISOString(),
+    })
+    mount()
+    expect(await screen.findByTestId('support-line')).toHaveTextContent(
+      'If something is wrong with this order, write to support@lolipay.app and name case #ORD-W.',
+    )
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
+  })
+
   it('not shown beside the Open dispute button', async () => {
     mockGetOrder.mockResolvedValue({ ...ORDER, ...open() })
     mount()

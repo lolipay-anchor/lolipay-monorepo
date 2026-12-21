@@ -13,6 +13,7 @@ import {
   disputeFormKey,
   DISPUTE_DECIDED_LINE,
   DISPUTE_DECIDED_SENTENCE,
+  supportLine,
   DISPUTE_ONE_ONLY_ERROR,
   DISPUTE_ONE_ONLY_RAW,
   getConfirmReceiptMessage,
@@ -905,7 +906,7 @@ export function AssignmentCard({
       )}
       {settledNoButton && (
         <p className="text-xs text-lp-muted" data-testid="support-line">
-          If something is wrong with this order, write to support@lolipay.app and name case #{order.id.slice(-6).toUpperCase()}.
+          {supportLine(`#${order.id.slice(-6).toUpperCase()}`)}
         </p>
       )}
       </div>

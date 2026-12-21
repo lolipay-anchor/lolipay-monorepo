@@ -16,6 +16,9 @@ export const DISPUTE_DECIDED_SENTENCE = 'A dispute was opened on this order befo
 export const DISPUTE_RULE =
   'After an order is settled, you can open one dispute on it only if the USDC did not go to your wallet. If you have already opened yours, you cannot open another.'
 
+export const supportLine = (caseRef: string): string =>
+  `If something is wrong with this order, write to support@lolipay.app and name case ${caseRef}.`
+
 export const DISPUTE_DECIDED_LINE = `${DISPUTE_DECIDED_SENTENCE} ${DISPUTE_RULE}`
 
 export const DISPUTE_ONE_ONLY_RAW = 'already been resolved'

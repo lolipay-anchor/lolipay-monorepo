@@ -37,7 +37,7 @@ import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
 import { DISPUTE_GONE_PAGE_DECIDED, gonePageText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
-import { DISPUTE_DECIDED_LINE, DISPUTE_DECIDED_SENTENCE, disputeFormKey, disputePhase, settledWithDispute } from '@lolipay/api-client'
+import { DISPUTE_DECIDED_LINE, DISPUTE_DECIDED_SENTENCE, disputeFormKey, disputePhase, settledWithDispute, supportLine as supportSentence } from '@lolipay/api-client'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
@@ -246,7 +246,7 @@ export function OrderStatus({ id, submitFn }: Props) {
 
   const supportLine = !canPostSettleDispute ? (
     <p className="text-[12px] text-lp-ink-soft" data-testid="support-line">
-      If something is wrong with this order, write to support@lolipay.app and name case {caseId(order.id)}.
+      {supportSentence(caseId(order.id))}
     </p>
   ) : null
 

@@ -178,6 +178,26 @@ describe('the fixed line above Open dispute on a settled card', () => {
     expect(screen.queryByTestId('support-line')).toBeNull()
   })
 
+  it.each(['MATCHED', 'FUNDED', 'FIAT_PAID', 'DISPUTED', 'CANCELLED', 'EXPIRED'])(
+    '%s: no support line',
+    (status) => {
+      render(card(makeOrder({ status } as Partial<Order>)))
+      expect(screen.queryByTestId('support-line')).toBeNull()
+    },
+  )
+
+  it('non-holder whose window has closed: support line, no button', () => {
+    render(card(makeOrder({
+      status: 'RELEASED',
+      flow: 'TOP_UP',
+      post_settle_dispute_until: new Date(Date.now() - 3600_000).toISOString(),
+    })))
+    expect(screen.getByTestId('support-line')).toHaveTextContent(
+      'If something is wrong with this order, write to support@lolipay.app and name case #RDER-1.',
+    )
+    expect(screen.queryByTestId('lp-open-dispute')).toBeNull()
+  })
+
   it('Completed is not shown under DISPUTED', () => {
     render(card(makeOrder({ status: 'DISPUTED', dispute_at: AT })))
     expect(screen.queryByText('Completed')).toBeNull()
