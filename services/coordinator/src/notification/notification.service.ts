@@ -159,12 +159,12 @@ function messageFor(
             }
           : {
               title: 'Order refunded',
-              body: 'The USDC you locked was returned to your wallet in full. You can still open a dispute on this order for a short time.',
+              body: 'The USDC you locked was returned to your wallet in full. The user may still open a dispute on this order for a short time. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.',
             };
       return role === 'user'
         ? {
             title: 'Order refunded',
-            body: 'Your USDC was returned to your wallet in full. You can still open a dispute on this order for a short time.',
+            body: 'Your USDC was returned to your wallet in full.',
           }
         : {
             title: 'Order refunded',

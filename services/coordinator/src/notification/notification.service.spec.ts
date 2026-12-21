@@ -479,12 +479,12 @@ describe('NotificationService', () => {
       );
     });
 
-    it('TOP_UP/lp: the provider who locked the USDC is told it came back to their own wallet, and that a dispute is still open', async () => {
+    it('TOP_UP/lp: the provider who locked the USDC is told it came back to their own wallet, that the user may still dispute, and that a lost dispute can cost their stake', async () => {
       const { svc, prisma } = make();
       await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'TOP_UP' }, 'REFUNDED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GL').body).toBe(
-        'The USDC you locked was returned to your wallet in full. You can still open a dispute on this order for a short time.',
+        'The USDC you locked was returned to your wallet in full. The user may still open a dispute on this order for a short time. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.',
       );
     });
 
@@ -493,7 +493,7 @@ describe('NotificationService', () => {
       await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow: 'WITHDRAW' }, 'REFUNDED');
       const rows = prisma.notification.createMany.mock.calls[0][0].data;
       expect(rows.find((r: any) => r.address === 'GU').body).toBe(
-        'Your USDC was returned to your wallet in full. You can still open a dispute on this order for a short time.',
+        'Your USDC was returned to your wallet in full.',
       );
     });
 
