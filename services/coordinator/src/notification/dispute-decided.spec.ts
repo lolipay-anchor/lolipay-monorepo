@@ -95,3 +95,32 @@ describe('the decided notice, by the state of the chain read', () => {
     expect(m.body).not.toContain('you can open one more dispute until');
   });
 });
+
+describe('the pre-settlement verdict, read by the provider who now holds the USDC', () => {
+  const TAIL = 'If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.';
+  const chain = (pd: number | null) => ({ status: 'RELEASED', disputeAtSecs: null, postSettleDeadline: pd, slashDeadline: null });
+  const pre = (over: Partial<DecidedInput>) => base({ arm: 'pre', flow: 'WITHDRAW', released: true, settledStatus: 'RELEASED', chain: chain(NOW + 3600), ...over });
+
+  it('WITHDRAW released, deadline ahead: the provider is told the user may still dispute, with the date', () => {
+    const m = decidedMessage(pre({}), 'lp');
+    expect(m.body).toMatch(/ The user may still open a dispute on this order until .+ WIB\. /);
+    expect(m.body.endsWith(TAIL)).toBe(true);
+  });
+  it('TOP_UP refunded, deadline ahead: same', () => {
+    const m = decidedMessage(pre({ flow: 'TOP_UP', released: false, settledStatus: 'REFUNDED', chain: { ...chain(NOW + 3600), status: 'REFUNDED' } }), 'lp');
+    expect(m.body.endsWith(TAIL)).toBe(true);
+  });
+  it('deadline passed: no tail', () => {
+    expect(decidedMessage(pre({ chain: chain(NOW - 5) }), 'lp').body).not.toContain('may still open a dispute');
+  });
+  it('no deadline on the chain read: no tail', () => {
+    expect(decidedMessage(pre({ chain: chain(null) }), 'lp').body).not.toContain('may still open a dispute');
+    expect(decidedMessage(pre({ chain: null }), 'lp').body).not.toContain('may still open a dispute');
+  });
+  it('the provider does not hold the USDC (WITHDRAW refunded): no tail', () => {
+    expect(decidedMessage(pre({ released: false, settledStatus: 'REFUNDED' }), 'lp').body).not.toContain('may still open a dispute');
+  });
+  it('the user reading gets no provider tail', () => {
+    expect(decidedMessage(pre({}), 'user').body).not.toContain('taken from your stake');
+  });
+});

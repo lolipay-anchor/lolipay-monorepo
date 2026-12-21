@@ -480,6 +480,47 @@ describe('NotificationService', () => {
     });
   });
 
+  describe('the provider notice reads the dispute deadline', () => {
+    const DAY = 86_400_000;
+    const TAIL = 'If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.';
+    const send = async (flow: string, status: string, over: Record<string, unknown>, who: string) => {
+      const { svc, prisma } = make();
+      await svc.notifyOrderStatus({ id: 'o1', userAddress: 'GU', lpWallet: 'GL', flow, ...over } as any, status);
+      return prisma.notification.createMany.mock.calls[0][0].data.find((r: any) => r.address === who).body as string;
+    };
+    const future = { settledAt: new Date(Date.now() - DAY), postSettleDeadline: BigInt(Math.floor((Date.now() + DAY) / 1000)) };
+    const past = { settledAt: new Date(Date.now() - 3 * DAY), postSettleDeadline: BigInt(Math.floor((Date.now() - DAY) / 1000)) };
+    const pastNoLatch = { settledAt: new Date(Date.now() - 400 * DAY) };
+
+    it('WITHDRAW RELEASED/lp, deadline ahead: names the date', async () => {
+      const body = await send('WITHDRAW', 'RELEASED', future, 'GL');
+      expect(body).toMatch(/^The USDC was released to you\. Trade complete\. The user may still open a dispute on this order until \d{1,2} \w+ \d{4}(, | at )\d{2}:\d{2} WIB\. /);
+      expect(body.endsWith(TAIL)).toBe(true);
+    });
+    it('WITHDRAW RELEASED/lp, deadline passed: no dispute warning', async () => {
+      expect(await send('WITHDRAW', 'RELEASED', past, 'GL')).toBe('The USDC was released to you. Trade complete.');
+    });
+    it('WITHDRAW RELEASED/lp, deadline derived from settledAt and long gone: no dispute warning', async () => {
+      expect(await send('WITHDRAW', 'RELEASED', pastNoLatch, 'GL')).toBe('The USDC was released to you. Trade complete.');
+    });
+    it('TOP_UP REFUNDED/lp, deadline ahead: names the date', async () => {
+      const body = await send('TOP_UP', 'REFUNDED', future, 'GL');
+      expect(body).toMatch(/^The USDC you locked was returned to your wallet in full\. The user may still open a dispute on this order until .+ WIB\. /);
+      expect(body.endsWith(TAIL)).toBe(true);
+    });
+    it('TOP_UP REFUNDED/lp, deadline passed: no dispute warning', async () => {
+      expect(await send('TOP_UP', 'REFUNDED', past, 'GL')).toBe('The USDC you locked was returned to your wallet in full.');
+    });
+    it('WITHDRAW REFUNDED/lp, deadline passed: drops only the window clause', async () => {
+      expect(await send('WITHDRAW', 'REFUNDED', past, 'GL')).toBe(
+        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app.',
+      );
+    });
+    it('WITHDRAW REFUNDED/lp, deadline ahead: keeps the window clause', async () => {
+      expect(await send('WITHDRAW', 'REFUNDED', future, 'GL')).toContain('the window to do it is short.');
+    });
+  });
+
   describe('REFUNDED: the sentence names who the escrow actually paid, per order.params.ts mapRoles', () => {
     it('TOP_UP/user: the depositor is told the USDC went back to the merchant', async () => {
       const { svc, prisma } = make();

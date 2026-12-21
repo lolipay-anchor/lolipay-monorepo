@@ -7,7 +7,7 @@ import { OutboxService } from '../outbox/outbox.service';
 import { PersonService } from '../person/person.service';
 import { EMAIL_OUTBOX_KIND } from '../email/email.service';
 import { signingCutoffSecs } from '../config/contract-limits';
-import { refundOpensAt } from '../order/dispute.util';
+import { refundOpensAt, postSettleDeadlineMs } from '../order/dispute.util';
 import { formatDeadline } from '../sep24/interactive-page';
 import { decidedMessage, DecidedInput } from './dispute-decided';
 
@@ -25,6 +25,7 @@ export interface NoticeOrder {
   lpId?: string | null;
   flow: string;
   settledAt?: Date | null;
+  postSettleDeadline?: bigint | null;
   payDeadline?: bigint | number | null;
   confirmDeadline?: bigint | number | null;
   disputeClosedAt?: Date | null;
@@ -32,6 +33,7 @@ export interface NoticeOrder {
 }
 interface Ref {
   id: string;
+  postSettleDeadline?: bigint | null;
   payDeadline?: bigint | number | null;
   confirmDeadline?: bigint | number | null;
   disputeClosedAt?: Date | null;
@@ -58,6 +60,23 @@ function providerClosedBody(isBuy: boolean, ref: Ref): string {
 interface Msg {
   title: string;
   body: string;
+}
+
+const STAKE_TAIL =
+  'If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.';
+
+function userMayStillDispute(settledAt: Date | null | undefined, ref: Ref): { open: boolean; until: string | null } {
+  const ms = postSettleDeadlineMs({ settledAt: settledAt ?? null, postSettleDeadline: ref.postSettleDeadline });
+  if (ms === null) return { open: true, until: null };
+  return { open: Date.now() <= ms, until: formatDeadline(Math.floor(ms / 1000)) };
+}
+
+function providerHoldsNotice(lead: string, settledAt: Date | null | undefined, ref: Ref): string {
+  const w = userMayStillDispute(settledAt, ref);
+  if (!w.open) return lead;
+  return w.until
+    ? `${lead} The user may still open a dispute on this order until ${w.until}. ${STAKE_TAIL}`
+    : `${lead} The user may still open a dispute on this order for a short time. ${STAKE_TAIL}`;
 }
 
 const USER_DO_NOT_PAY =
@@ -149,7 +168,7 @@ function messageFor(
           : { title: 'Trade complete', body: 'The USDC was released to the buyer.' };
       return role === 'user'
         ? { title: 'Trade complete', body: 'Your USDC was released to the merchant.' }
-        : { title: 'USDC released 🎉', body: 'The USDC was released to you. Trade complete. The user may still open a dispute on this order for a short time. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.' };
+        : { title: 'USDC released 🎉', body: providerHoldsNotice('The USDC was released to you. Trade complete.', settledAt, ref) };
     case 'REFUNDED':
       if (isBuy)
         return role === 'user'
@@ -159,7 +178,7 @@ function messageFor(
             }
           : {
               title: 'Order refunded',
-              body: 'The USDC you locked was returned to your wallet in full. The user may still open a dispute on this order for a short time. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.',
+              body: providerHoldsNotice('The USDC you locked was returned to your wallet in full.', settledAt, ref),
             };
       return role === 'user'
         ? {
@@ -168,7 +187,9 @@ function messageFor(
           }
         : {
             title: 'Order refunded',
-            body: 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.',
+            body: userMayStillDispute(settledAt, ref).open
+              ? 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.'
+              : 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app.',
           };
     case 'DISPUTED': {
       const settled = Boolean(settledAt);

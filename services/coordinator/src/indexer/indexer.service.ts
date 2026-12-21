@@ -277,7 +277,7 @@ export class IndexerService {
           },
           data: { status: target as any, ...extra },
         });
-        if (w.count > 0) await this.notifications.writeOrderStatus(tx, order, target as any);
+        if (w.count > 0) await this.notifications.writeOrderStatus(tx, { ...order, ...extra }, target as any);
         return w;
       });
       if (res.count === 0) {
