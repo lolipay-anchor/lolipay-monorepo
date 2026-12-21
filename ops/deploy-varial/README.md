@@ -516,7 +516,7 @@ Pada `resolve`, `#13` berarti tidak ada dispute yang terbuka, biasanya karena su
 
 Pada `slash`, `#12` berarti tidak pernah ada dispute yang dibuka sesudah trade ini selesai, atau trade id-nya salah. `#17` berarti `--lp` adalah pihak lain di trade itu, yang justru harus dibayar, atau trade itu belum selesai. `#13` berarti alamat itu bukan pihak trade ini. `#18` berarti `slash_deadline` sudah lewat.
 
-**Tiga akun bisa mengirim slash yang masuk:** resolver, dan A atau B sebagai sumber `admin-call`. Sebelum admin menyiapkan slash, tanyakan kepada resolver di thread dispute apakah ia sedang mengirim slash untuk trade ini. Baca `slashed` sesudah jawabannya datang, bukan sebelumnya.
+**Paling sedikit tiga akun bisa mengirim slash yang masuk:** resolver, dan A atau B sebagai sumber `admin-call`. Perangkat cadangan 1/1/2 dan akun admin sebagai sumber di Lab juga bisa. Sebelum admin menyiapkan slash, tanyakan kepada resolver di thread dispute apakah ia sedang mengirim slash untuk trade ini. Baca `slashed` sesudah jawabannya datang, bukan sebelumnya. Kalau resolver belum menjawab dalam 15 menit, atau sisa waktu ke `slash_deadline` kurang dari 1 jam, baca `slashed` dan tetap kirim P. Bertanya hanya perlindungan tambahan. Yang menjaga adalah selalu mengirim P penuh.
 
 ### Memindahkan peran admin
 
