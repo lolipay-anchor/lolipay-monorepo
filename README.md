@@ -42,8 +42,8 @@ provider's.
 user's bank or e-wallet, uploads proof, and the user's confirmation releases the
 USDC to the provider.
 
-Either party can raise a dispute once a trade is awaiting confirmation, and for a
-bounded window after it settles. Before settlement, a dispute freezes the escrow
+Either party can raise a dispute once a trade is awaiting confirmation. After it settles, the escrow accepts one dispute from each party within a bounded window; lolipay's own apps offer that dispute only to the party that did not end up with the USDC.
+Before settlement, a dispute freezes the escrow
 and a resolver chooses release or refund — never a destination; if the resolver
 stays silent past its deadline, the administrator may resolve under the same
 restriction. After settlement nothing moves: the verdict leaves the payout where

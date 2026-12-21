@@ -244,6 +244,12 @@ export function OrderStatus({ id, submitFn }: Props) {
       </p>
     ) : null
 
+  const supportLine = !canPostSettleDispute ? (
+    <p className="text-[12px] text-lp-ink-soft" data-testid="support-line">
+      If something is wrong with this order, write to support@lolipay.app and name case {caseId(order.id)}.
+    </p>
+  ) : null
+
   const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
   const cannotRefresh =
     !!error || fetchStatus === 'paused' || wentOld || isPast(oldAtMs)
@@ -630,6 +636,7 @@ export function OrderStatus({ id, submitFn }: Props) {
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
             {decidedLine}
+            {supportLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button
@@ -679,6 +686,7 @@ export function OrderStatus({ id, submitFn }: Props) {
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
             {decidedLine}
+            {supportLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button

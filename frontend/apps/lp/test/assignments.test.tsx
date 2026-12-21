@@ -387,7 +387,7 @@ describe('AssignmentCard — Confirm receipt & release (FIAT_PAID)', () => {
     render(
       <TestProviders kit={fakeKit}>
         <AssignmentCard
-          assignment={{ order: makeOrder({ status: 'REFUNDED', post_settle_dispute_until: stillOpen }) }}
+          assignment={{ order: makeOrder({ status: 'REFUNDED', flow: 'WITHDRAW', post_settle_dispute_until: stillOpen }) }}
           onRefetch={vi.fn()}
         />
       </TestProviders>,
@@ -940,13 +940,13 @@ describe('AssignmentCard — WITHDRAW (LP pays fiat)', () => {
     expect(screen.getByText(/Provide 10\.00 USDC/)).toBeTruthy()
   })
 
-  it('also offers the post-settlement dispute link on a withdrawal RELEASED to the provider, while the window is open', () => {
+  it('also offers the post-settlement dispute link on a top-up RELEASED to the user, while the window is open', () => {
     const stillOpen = new Date(Date.now() + 3600_000).toISOString()
     render(
       <TestProviders kit={fakeKit}>
         <AssignmentCard
           assignment={{
-            order: makeOrder({ status: 'RELEASED', flow: 'WITHDRAW', post_settle_dispute_until: stillOpen }),
+            order: makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: stillOpen }),
           }}
           onRefetch={vi.fn()}
         />
@@ -1890,7 +1890,7 @@ describe('AssignmentCard — Lock USDC, Mark fiat paid and Open dispute whose ou
   it('an Open dispute error raised on the RELEASED card does not come back after the card passes through DISPUTED and returns to RELEASED', async () => {
     vi.mocked(apiClient.getRaiseDisputeTx).mockRejectedValueOnce(new Error('disputes are closed on this order'))
     const order = makeOrder({
-      flow: 'WITHDRAW',
+      flow: 'TOP_UP',
       status: 'RELEASED',
       post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString(),
     })

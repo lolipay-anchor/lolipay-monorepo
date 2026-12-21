@@ -44,7 +44,7 @@ function mount(submit: SubmitFn) {
 }
 
 const PLAIN = 'Your last try did not open a dispute. Nothing from it was sent to the network, even if you signed. If an earlier try was not confirmed, it may have opened one, so reload this page first. If you still need a dispute and this page offers one, open it again.'
-const DECIDED = 'Your try to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute was opened on this order before, by an earlier try of yours or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another. Check the order below.'
+const DECIDED = 'Your try to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute was opened on this order before, by an earlier try of yours or by someone else, and it has been decided. After an order is settled, you can open one dispute on it only if the USDC did not go to your wallet. If you have already opened yours, you cannot open another. Check the order below.'
 const OPEN = 'One of your tries to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute is open on this order now, and no other one can be opened while it is open.'
 
 describe('OrderStatus: a signature that is not confirmed yet', () => {

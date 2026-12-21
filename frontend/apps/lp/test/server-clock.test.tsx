@@ -526,7 +526,7 @@ describe('every comparison with a server time uses the corrected clock', () => {
   it('8a: the post-settle dispute window is counted with the server time', () => {
     serverIs(dev.fastBy10min)
     const until = new Date(Date.now() - 300_000).toISOString()
-    render(card(order({ status: 'RELEASED', post_settle_dispute_until: until, refund_opens_at: nowSecs() - 3600 })))
+    render(card(order({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: until, refund_opens_at: nowSecs() - 3600 })))
     expect(screen.getByTestId('lp-open-dispute')).toBeTruthy()
   })
   it('8b: the page announcement counts with the server time', async () => {

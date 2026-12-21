@@ -12,6 +12,7 @@ import {
   getOrder,
   disputeFormKey,
   DISPUTE_DECIDED_LINE,
+  DISPUTE_DECIDED_SENTENCE,
   DISPUTE_ONE_ONLY_ERROR,
   DISPUTE_ONE_ONLY_RAW,
   getConfirmReceiptMessage,
@@ -538,6 +539,7 @@ export function AssignmentCard({
     wasShowPay.current = showPay
   }, [doNotPay, showPay])
 
+  const settledNoButton = !canPostSettleDispute && (order.status === 'RELEASED' || order.status === 'REFUNDED')
   const DisputeLink = (
     <div>
       {settledAndDecided(order) && (
@@ -896,6 +898,16 @@ export function AssignmentCard({
         <p className="text-xs text-lp-muted">Completed</p>
       )}
       {canPostSettleDispute && DisputeLink}
+      {settledNoButton && settledAndDecided(order) && (
+        <p className="text-xs text-lp-ink" data-testid="dispute-decided-line">
+          {DISPUTE_DECIDED_SENTENCE}
+        </p>
+      )}
+      {settledNoButton && (
+        <p className="text-xs text-lp-muted" data-testid="support-line">
+          If something is wrong with this order, write to support@lolipay.app and name case #{order.id.slice(-6).toUpperCase()}.
+        </p>
+      )}
       </div>
     </Card>
   )

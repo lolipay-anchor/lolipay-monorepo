@@ -30,7 +30,7 @@ const ORDER = {
 }
 
 const FIRST = 'A dispute was opened on this order before, by you or by someone else, and it has been decided.'
-const WITH_BUTTON = `${FIRST} Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another.`
+const WITH_BUTTON = `${FIRST} After an order is settled, you can open one dispute on it only if the USDC did not go to your wallet. If you have already opened yours, you cannot open another.`
 const AT = '2026-12-20T00:00:00Z'
 const AT2 = '2026-12-20T00:10:00Z'
 const open = () => ({ post_settle_dispute_until: new Date(Date.now() + 3600_000).toISOString() })
@@ -51,7 +51,7 @@ beforeEach(() => {
 describe('the permanent line on a settled order that had a dispute', () => {
   it.each([
     ['RELEASED', { dispute_at: AT }],
-    ['REFUNDED', { dispute_at: AT }],
+    ['REFUNDED', { dispute_at: AT, flow: 'TOP_UP' }],
     ['RELEASED', { resolution: 'RELEASE' }],
   ])('%s with %o, button shown: the full line, beside the button', async (status, extra) => {
     mockGetOrder.mockResolvedValue({ ...ORDER, status, ...open(), ...extra })
@@ -99,5 +99,23 @@ describe('settled, then the reply is settled with a new dispute_at', () => {
     expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
     expect(fakeKit.signTransaction).not.toHaveBeenCalled()
     expect(submit).not.toHaveBeenCalled()
+  })
+})
+
+describe('the support line on a settled order with no dispute button', () => {
+  it.each([['RELEASED'], ['REFUNDED']])('%s: names the case and the address', async (status) => {
+    mockGetOrder.mockResolvedValue({ ...ORDER, status })
+    mount()
+    expect(await screen.findByTestId('support-line')).toHaveTextContent(
+      'If something is wrong with this order, write to support@lolipay.app and name case #ORD-W.',
+    )
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
+  })
+
+  it('not shown beside the Open dispute button', async () => {
+    mockGetOrder.mockResolvedValue({ ...ORDER, ...open() })
+    mount()
+    await screen.findByTestId('open-dispute')
+    expect(screen.queryByTestId('support-line')).toBeNull()
   })
 })

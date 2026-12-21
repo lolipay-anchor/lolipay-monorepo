@@ -41,6 +41,7 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
 const { AssignmentCard } = await import('@/app/assignments/page')
 const { StoodDownOrders } = await import('@/components/StoodDownOrders')
 const { readLimit } = await import('@/lib/dispute-notes')
+const { DISPUTE_DECIDED_SENTENCE } = await import('@lolipay/api-client')
 const AssignmentsPage = (await import('@/app/assignments/page')).default
 const apiClient = await import('@lolipay/api-client')
 const sdk = await import('@stellar/stellar-sdk')
@@ -55,13 +56,13 @@ const AT2 = '2026-12-20T00:10:00.000Z'
 
 const ENDING_OPEN_PRESS = 'A dispute is open on it now, and no other one can be opened while it is open.'
 const ENDING_OPEN_SIGNED = 'A dispute is open on it now, but it is not the one you just signed. No other one can be opened while it is open.'
-const ENDING_DECIDED = 'A dispute was opened on it before, by you or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another.'
+const ENDING_DECIDED = 'A dispute was opened on it before, by you or by someone else, and it has been decided. After an order is settled, you can open one dispute on it only if the USDC did not go to your wallet. If you have already opened yours, you cannot open another.'
 const ENDING_OTHER = 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
 const stoppedPress = (ending: string) => `${LABEL} has changed, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. ${ending}`
 const stoppedSigned = (ending: string) => `${LABEL} changed while your wallet was open. You signed, but the dispute was not sent to the network, so this press did not open one. ${ending}`
 const COULD_NOT_CHECK = `We could not check ${LABEL}, so your press was stopped. Your wallet was not asked to sign, and this press did not open a dispute. Try again.`
-const ONE_DISPUTE = 'Each party can open only one dispute after an order is settled. You already opened yours on this order, and it has been decided, so you cannot open another. Nothing was sent to the network.'
-const FIXED_LINE = 'A dispute was opened on this order before, by you or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another.'
+const ONE_DISPUTE = 'You can open only one dispute on an order after it is settled. You already opened yours on this order, and it has been decided, so you cannot open another. Nothing was sent to the network.'
+const FIXED_LINE = 'A dispute was opened on this order before, by you or by someone else, and it has been decided. After an order is settled, you can open one dispute on it only if the USDC did not go to your wallet. If you have already opened yours, you cannot open another.'
 const unconfirmed = (tail: string) =>
   `The dispute on ${LABEL} has not been confirmed yet. It may already be open, or may still open${tail}. If the order shows DISPUTED, is missing from this page, or has changed since your press, do not press Open dispute again: this try may have gone through. If you are not sure, write to support@lolipay.app and name the case. If the order has not changed, you can press again.`
 
@@ -139,7 +140,7 @@ describe('the fixed line above Open dispute on a settled card', () => {
     ['dispute_at', { dispute_at: AT }],
     ['resolution', { resolution: 'RELEASE' }],
   ])('is there when a settled order had a dispute (%s)', (_n, extra) => {
-    render(card(makeOrder({ status: 'RELEASED', post_settle_dispute_until: settledOpen(), ...extra })))
+    render(card(makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: settledOpen(), ...extra })))
     expect(screen.getByTestId('dispute-decided-line')).toHaveTextContent(FIXED_LINE)
   })
 
@@ -149,8 +150,32 @@ describe('the fixed line above Open dispute on a settled card', () => {
   })
 
   it('is not there when the settled order had no dispute', () => {
-    render(card(makeOrder({ status: 'RELEASED', post_settle_dispute_until: settledOpen() })))
+    render(card(makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: settledOpen() })))
     expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
+  })
+
+  it.each([
+    ['RELEASED', 'WITHDRAW'],
+    ['REFUNDED', 'TOP_UP'],
+  ])('holder (%s %s, no button): decided sentence and support line, no button', (status, flow) => {
+    render(card(makeOrder({ status, flow, dispute_at: AT } as Partial<Order>)))
+    expect(screen.getByTestId('dispute-decided-line')).toHaveTextContent(DISPUTE_DECIDED_SENTENCE)
+    expect(screen.getByTestId('dispute-decided-line').textContent).toBe(DISPUTE_DECIDED_SENTENCE)
+    expect(screen.getByTestId('support-line')).toHaveTextContent(
+      'If something is wrong with this order, write to support@lolipay.app and name case #RDER-1.',
+    )
+    expect(screen.queryByTestId('lp-open-dispute')).toBeNull()
+  })
+
+  it('holder with no dispute on record: support line only', () => {
+    render(card(makeOrder({ status: 'RELEASED', flow: 'WITHDRAW' })))
+    expect(screen.getByTestId('support-line')).toBeTruthy()
+    expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
+  })
+
+  it('non-holder with the button: no support line', () => {
+    render(card(makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: settledOpen() })))
+    expect(screen.queryByTestId('support-line')).toBeNull()
   })
 
   it('Completed is not shown under DISPUTED', () => {
@@ -163,10 +188,10 @@ describe('the fixed line above Open dispute on a settled card', () => {
     expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
   })
 
-  it('is not there when the button is not shown', () => {
+  it('is only the decided sentence when the button is not shown', () => {
     render(card(makeOrder({ status: 'RELEASED', dispute_at: AT })))
     expect(screen.queryByTestId('lp-open-dispute')).toBeNull()
-    expect(screen.queryByTestId('dispute-decided-line')).toBeNull()
+    expect(screen.getByTestId('dispute-decided-line').textContent).toBe(DISPUTE_DECIDED_SENTENCE)
   })
 })
 
@@ -201,8 +226,8 @@ describe('the press is checked against the order before the wallet', () => {
 
   it('settled to settled with a new dispute_at is stopped', async () => {
     network(success)
-    vi.mocked(apiClient.getOrder).mockResolvedValue(makeOrder({ status: 'RELEASED', dispute_at: AT2 }))
-    mountPage([makeOrder({ status: 'RELEASED', dispute_at: AT, post_settle_dispute_until: settledOpen() })])
+    vi.mocked(apiClient.getOrder).mockResolvedValue(makeOrder({ status: 'REFUNDED', dispute_at: AT2 }))
+    mountPage([makeOrder({ status: 'REFUNDED', flow: 'WITHDRAW', dispute_at: AT, post_settle_dispute_until: settledOpen() })])
     await press()
     await waitFor(() => expect(note()).toHaveTextContent(stoppedPress(ENDING_DECIDED)))
     expect(fakeKit.signTransaction).not.toHaveBeenCalled()
@@ -279,7 +304,7 @@ describe('the key is compared again after the signature', () => {
   it('settled to settled with a new dispute_at during the prompt', async () => {
     const send = network(success)
     const finish = slowWallet()
-    const settled = (at: string | null) => makeOrder({ status: 'RELEASED', dispute_at: at, post_settle_dispute_until: settledOpen() })
+    const settled = (at: string | null) => makeOrder({ status: 'REFUNDED', dispute_at: at, post_settle_dispute_until: settledOpen() })
     vi.mocked(apiClient.getOrder).mockResolvedValueOnce(settled(AT))
     mountPage([settled(AT)])
     await press()
@@ -364,7 +389,7 @@ describe('not confirmed, and refused after the signature: at page level', () => 
     })
     await waitFor(() => expect(screen.queryByTestId('lp-open-dispute')).toBeNull())
     expect(note()).toBeTruthy()
-    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', dispute_at: AT, post_settle_dispute_until: settledOpen() }) }] as never)
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', flow: 'TOP_UP', dispute_at: AT, post_settle_dispute_until: settledOpen() }) }] as never)
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['assignments'] })
     })
@@ -377,7 +402,7 @@ describe('not confirmed, and refused after the signature: at page level', () => 
     mountPage([makeOrder()])
     await press()
     await waitFor(() => expect(note()).toBeTruthy())
-    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', dispute_at: AT, post_settle_dispute_until: settledOpen() }) }] as never)
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', flow: 'TOP_UP', dispute_at: AT, post_settle_dispute_until: settledOpen() }) }] as never)
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['assignments'] })
     })
@@ -396,7 +421,7 @@ describe('not confirmed, and refused after the signature: at page level', () => 
     mountPage([makeOrder()])
     await press()
     await waitFor(() => expect(note()).toBeTruthy())
-    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', post_settle_dispute_until: settledOpen() }) }] as never)
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: settledOpen() }) }] as never)
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['assignments'] })
     })
@@ -574,7 +599,7 @@ describe('notes stay with their own order, at page level', () => {
     })
     await waitFor(() => expect(note()).toHaveTextContent(ENDING_OPEN_SIGNED))
     expect(note()).toHaveAttribute('role', 'status')
-    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', dispute_at: AT, post_settle_dispute_until: settledOpen() }) }] as never)
+    vi.mocked(apiClient.getAssignments).mockResolvedValue([{ order: makeOrder({ status: 'RELEASED', flow: 'TOP_UP', dispute_at: AT, post_settle_dispute_until: settledOpen() }) }] as never)
     await act(async () => {
       await queryClient.invalidateQueries({ queryKey: ['assignments'] })
     })
@@ -607,9 +632,9 @@ describe('notes stay with their own order, at page level', () => {
     }
     await list(makeOrder())
     expect(note()).toHaveTextContent(ENDING_OPEN_PRESS)
-    await list(makeOrder({ status: 'RELEASED', post_settle_dispute_until: settledOpen() }))
+    await list(makeOrder({ status: 'RELEASED', flow: 'TOP_UP', post_settle_dispute_until: settledOpen() }))
     expect(note()).toHaveTextContent(ENDING_OPEN_PRESS)
-    await list(makeOrder({ status: 'RELEASED', dispute_at: AT, post_settle_dispute_until: settledOpen() }))
+    await list(makeOrder({ status: 'RELEASED', flow: 'TOP_UP', dispute_at: AT, post_settle_dispute_until: settledOpen() }))
     await waitFor(() => expect(screen.queryByTestId('dispute-note')).toBeNull())
   })
 
