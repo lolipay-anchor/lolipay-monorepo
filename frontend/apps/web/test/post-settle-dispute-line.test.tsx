@@ -178,6 +178,18 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
   })
 
   it.each([
+    ['released top-up after a verdict for the user', { flow: 'TOP_UP', status: 'RELEASED', resolution: 'released' }],
+    ['refunded withdrawal after a verdict for the provider', { flow: 'WITHDRAW', status: 'REFUNDED', resolution: 'refunded' }],
+  ])('a %s was never decided against a provider holding the USDC: no "decided for you", no button, the support line stays', async (_n, extra) => {
+    await show({ ...BASE, ...extra, post_settle_dispute_until: null } as Order)
+    expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
+    expect(screen.getByTestId('support-line').textContent).toBe(
+      'If something is wrong with this order, write to support@lolipay.app and name case #ORD-PS.',
+    )
+  })
+
+  it.each([
     ['released top-up', { flow: 'TOP_UP', status: 'RELEASED' }],
     ['refunded withdrawal', { flow: 'WITHDRAW', status: 'REFUNDED' }],
   ])('%s: the user holds the USDC, the server sends no deadline, so there is no dispute button and the support line stays', async (_n, extra) => {
