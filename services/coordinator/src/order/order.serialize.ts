@@ -1,4 +1,4 @@
-import { canSeeFiling, postSettleDisputeDeadline, refundOpensAt } from './dispute.util';
+import { canSeeFiling, holderOf, postSettleDisputeDeadline, refundOpensAt } from './dispute.util';
 import { signingCutoffSecs } from '../config/contract-limits';
 
 export function serializeOrderBase(
@@ -48,6 +48,9 @@ export function serializeOrderBase(
     settled_status: order.settledStatus ?? null,
     resolver_disputed: order.resolverDisputed ?? false,
     on_chain_disputed_by: order.onChainDisputedBy ?? null,
-    post_settle_dispute_until: config ? postSettleDisputeDeadline(order) : null,
+    post_settle_dispute_until:
+      config && holderOf(order) !== viewer
+        ? postSettleDisputeDeadline(order)
+        : null,
   };
 }
