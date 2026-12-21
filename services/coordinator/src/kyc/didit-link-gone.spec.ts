@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { Sep12Service } from './sep12.service';
+import { IDENTITY_REFUSED_SENTENCE } from '../sep24/interactive-sentence';
 import { Sep24Service } from '../sep24/sep24.service';
 import { mintInteractiveToken } from '../sep24/interactive-token';
 
@@ -146,13 +147,24 @@ describe('a verification open at the provider with no usable link says so instea
     const d = sep24For(delivered, false);
     const dh = await d.svc.renderInteractive('tx-1', d.token);
     expect(/<h1>([^<]*)<\/h1>/.exec(dh)?.[1]).toBe('Checking your identity');
-    expect((await sep12For(delivered, false).get(REF)).message).toContain('still open at the provider');
+    expect((await sep12For(delivered, false).get(REF)).message).toBe(
+      'this verification is still open at the provider; if it has expired, submit your details again after a day and a new one will be opened',
+    );
 
     const accepted = row({ status: 'ACCEPTED', verifiedAt: fresh() });
     const a = sep24For(accepted, false);
     const ah = await a.svc.renderInteractive('tx-1', a.token);
     expect(/<h1>([^<]*)<\/h1>/.exec(ah)?.[1]).toBe('Checking your identity');
     expect((await sep12For(accepted, false).get(REF)).message).toContain('has not yet received');
+  });
+
+  it('answers REJECTED with the refused sentence for a link-less in-flight row whose person is refused under another wallet', async () => {
+    const prisma = prismaFor(noLink());
+    prisma.kycVerification.findFirst = jest.fn(async ({ where }: any) => (where.status === 'REJECTED' ? { customerRef: 'GOTHER' } : null));
+    const svc = new Sep12Service(prisma, people, {} as any, { kycRequireAml: false } as any, {} as any);
+    const answer = await svc.get(REF);
+    expect(answer.status).toBe('REJECTED');
+    expect(answer.message).toBe(IDENTITY_REFUSED_SENTENCE);
   });
 
   it('does not use the text for a stale row, which asks for the details again', async () => {
