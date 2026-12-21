@@ -416,12 +416,12 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       });
 
       it('once the dispute is on chain the other party gets the file', async () => {
-        const { proofs } = makeSvc({ ...FILED, status: 'DISPUTED' });
+        const { proofs } = makeSvc({ ...FILED, status: 'DISPUTED', onChainDisputedBy: USER_ADDR });
         expect((await proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).key).toBe(FILED.disputeEvidenceUrl);
       });
 
       it('a file stored under the old name is still read', async () => {
-        const { proofs } = makeSvc({ disputeBy: 'user', status: 'DISPUTED', disputeEvidenceUrl: 'evidence/order-1-user.jpg' });
+        const { proofs } = makeSvc({ disputeBy: 'user', status: 'DISPUTED', onChainDisputedBy: USER_ADDR, disputeEvidenceUrl: 'evidence/order-1-user.jpg' });
         expect((await proofs.getDisputeEvidenceFile('order-1', LP_ADDR)).key).toBe('evidence/order-1-user.jpg');
       });
     });

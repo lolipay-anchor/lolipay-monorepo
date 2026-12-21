@@ -216,8 +216,13 @@ describe('a filing is unsigned until the dispute is on chain', () => {
     expect(isUnsignedFiling({ disputeBy: 'lp', status: 'RELEASED' })).toBe(true);
   });
 
-  it('is signed once the status is DISPUTED', () => {
-    expect(isUnsignedFiling({ disputeBy: 'user', status: 'DISPUTED' })).toBe(false);
+  it('is signed once the dispute is on chain under the filing party', () => {
+    expect(isUnsignedFiling({ disputeBy: 'user', status: 'DISPUTED', userAddress: 'GUSER', lpWallet: 'GLP', onChainDisputedBy: 'GUSER' })).toBe(false);
+  });
+
+  it('is unsigned while the dispute is on chain with no signer or with the other party as signer', () => {
+    expect(isUnsignedFiling({ disputeBy: 'user', status: 'DISPUTED', userAddress: 'GUSER', lpWallet: 'GLP' })).toBe(true);
+    expect(isUnsignedFiling({ disputeBy: 'user', status: 'DISPUTED', userAddress: 'GUSER', lpWallet: 'GLP', onChainDisputedBy: 'GLP' })).toBe(true);
   });
 
   it('is not a filing when nobody filed, whatever disputeAt says', () => {
@@ -232,8 +237,13 @@ describe('a filing is unsigned until the dispute is on chain', () => {
     expect(canSeeFiling(o, undefined)).toBe(false);
   });
 
+  it('shows every filing to an admin, signed or not, whoever signed', () => {
+    expect(canSeeFiling({ disputeBy: 'user', status: 'DISPUTED', userAddress: 'GUSER', lpWallet: 'GLP', onChainDisputedBy: 'GLP' }, 'admin')).toBe(true);
+    expect(canSeeFiling({ disputeBy: 'user', status: 'DISPUTED' }, 'admin')).toBe(true);
+  });
+
   it('shows a signed filing to everyone', () => {
-    const o = { disputeBy: 'user', status: 'DISPUTED' };
+    const o = { disputeBy: 'user', status: 'DISPUTED', userAddress: 'GUSER', lpWallet: 'GLP', onChainDisputedBy: 'GUSER' };
     expect(canSeeFiling(o, 'lp')).toBe(true);
     expect(canSeeFiling(o, undefined)).toBe(true);
   });

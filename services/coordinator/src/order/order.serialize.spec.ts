@@ -90,7 +90,7 @@ describe('an unsigned filing is hidden from the other party', () => {
   });
 
   it('shows them to both sides once the dispute is on chain', () => {
-    const json = serializeOrderBase({ ...filed, status: 'DISPUTED' }, null, 'lp');
+    const json = serializeOrderBase({ ...filed, status: 'DISPUTED', onChainDisputedBy: 'GUSER' }, null, 'lp');
     expect(json.dispute_note).toBe('unsigned words');
   });
 
