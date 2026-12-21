@@ -379,10 +379,11 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       expect(prisma.adminAudit.create).toHaveBeenCalledTimes(1);
     });
 
-    it('the same party replacing its own unsigned draft is not recorded', async () => {
+    it('the same party replacing its own unsigned draft with different words is recorded once, holding the old draft', async () => {
       const { svc, prisma } = makeSvc({ status: 'FIAT_PAID', disputeBy: 'user', disputeReason: 'OTHER', disputeNote: 'draft' });
       await svc.postDispute('order-1', USER_ADDR, 'WRONG_AMOUNT', 'second draft', undefined);
-      expect(prisma.adminAudit.create).not.toHaveBeenCalled();
+      expect(prisma.adminAudit.create).toHaveBeenCalledTimes(1);
+      expect(prisma.adminAudit.create.mock.calls[0][0].data.before).toMatchObject({ disputeReason: 'OTHER', disputeNote: 'draft' });
     });
 
     it('a first filing is not recorded', async () => {

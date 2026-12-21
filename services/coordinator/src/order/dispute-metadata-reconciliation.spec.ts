@@ -82,6 +82,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       lpId: 'lp1',
       settledAt: null,
       disputeBy: null,
+      onChainDisputedBy: null,
       disputeReason: null,
       disputeNote: null,
       disputeEvidenceUrl: null,
@@ -104,7 +105,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: 'CTEST', escrowContractIdsExtra: [], adminAddresses: ['GADMIN'] } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
 
     const orderService = new OrderService(prisma, stellar, matching, cfg, markets, notifications, fakeStorage, makeUserReputationStub(), orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg));
     const userReputation = { recordDisputeLost: jest.fn().mockResolvedValue(undefined) } as any;
@@ -179,6 +180,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
       lpId: 'lp1',
       settledAt: null,
       disputeBy: 'user',
+      onChainDisputedBy: null,
       disputeReason: 'PAYMENT_NOT_RECEIVED',
       disputeNote: 'genuinely mine',
       disputeEvidenceUrl: null,
@@ -199,7 +201,7 @@ describe('a filing and a signature can disagree, and both are kept', () => {
     const matching = { pickLp: jest.fn() } as any;
     const cfg = { platformWallet: PLATFORM, escrowContractId: 'CTEST', escrowContractIdsExtra: [], adminAddresses: [] } as any;
     const markets = { getEnabled: jest.fn().mockResolvedValue({ code: 'IDR', enabled: true }) } as any;
-    const notifications = { notifyOrderStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const notifications = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
     const orderService = new OrderService(prisma, stellar, matching, cfg, markets, notifications, fakeStorage, makeUserReputationStub(), orderStatusFor(prisma, stellar, cfg), orderTxFor(prisma, stellar, cfg));
 
     const result = await orderService.postDispute(ORDER_ID, USER_ADDR, 'WRONG_AMOUNT', 'trying again', undefined);
