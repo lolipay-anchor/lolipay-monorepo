@@ -54,7 +54,7 @@ describe('GET dispute-evidence?statement=', () => {
 });
 
 describe('invisible characters are refused in both the statement and the filing note', () => {
-  const hidden = ['\u202E', '\u2066', '\u2069', '\u200B', '\u200E', '\u200F', '\u2060', '\uFEFF', '\u0085', '\u009F', '\u061C', '\u180E', '\u00AD', '\u206A', '\u206F', '\uFFF9', '\uFFFB', '\u2028', '\u2029', '\uDB40'];
+  const hidden = ['\u202E', '\u2066', '\u2069', '\u200B', '\u200E', '\u200F', '\u2060', '\uFEFF', '\u0085', '\u009F', '\u061C', '\u180E', '\u00AD', '\u206A', '\u206F', '\uFFF9', '\uFFFB', '\u2028', '\u2029', '\uDB40', '\u034F', '\u115F', '\u1160', '\u3164', '\uFFA0', '\u17B4', '\u17B5'];
 
   it.each(hidden)('refuses %j in a statement with one message', async (ch) => {
     expect(await problems(`pay 100${ch}000`)).toHaveLength(1);
@@ -73,5 +73,11 @@ describe('invisible characters are refused in both the statement and the filing 
     expect(await problems(`a${ch}b`)).toEqual([]);
     const errors = await validate(plainToInstance(PostDisputeDto, { reason: 'OTHER', note: `a${ch}b` }));
     expect(errors).toEqual([]);
+  });
+
+  it.each(['\u200C', '\u200D', '\u200C\u200D', ' \u200D \u200C'])('a note of only %j is empty', async (text) => {
+    expect(await problems(text)).toHaveLength(1);
+    const errors = await validate(plainToInstance(PostDisputeDto, { reason: 'OTHER', note: text }));
+    expect(errors.length).toBeGreaterThan(0);
   });
 });
