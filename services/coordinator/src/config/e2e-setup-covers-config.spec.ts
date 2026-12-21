@@ -55,6 +55,26 @@ describe('the test setups decide every setting the production config reads', () 
     expect(clashes).toEqual([]);
   });
 
+  it.each([
+    { name: 'unit', base: 'src', files: JSON.parse(text('package.json')).jest.setupFiles as string[] },
+    { name: 'e2e', base: '.', files: JSON.parse(text('test/jest-e2e.json')).setupFiles as string[] },
+  ])('$name: running the listed setup files leaves every other setting at the shared value', ({ base, files }) => {
+    const saved = { ...process.env };
+    const run = (paths: string[]) => {
+      for (const name of read) process.env[name] = 'from-the-shell';
+      jest.isolateModules(() => paths.forEach((p) => require(join(root, p))));
+      return Object.fromEntries(read.filter((n) => !SHELL_MAY_DECIDE.has(n) && n !== 'SEP10_SIGNING_KEY').map((n) => [n, process.env[n]]));
+    };
+    try {
+      const shared = run([SHARED]);
+      expect(Object.values(shared)).not.toContain('from-the-shell');
+      expect(run(files.map((f) => join(base, f.replace('<rootDir>/', ''))))).toEqual(shared);
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+      Object.assign(process.env, saved);
+    }
+  });
+
   it('keeps the shared settings file out of the production build', () => {
     const build = JSON.parse(text('tsconfig.json'));
     expect(build.exclude).toContain('test');
