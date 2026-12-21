@@ -517,9 +517,9 @@ describe('NotificationService', () => {
     it('TOP_UP REFUNDED/lp, deadline passed: no dispute warning', async () => {
       expect(await send('TOP_UP', 'REFUNDED', past, 'GL')).toBe('The USDC you locked was returned to your wallet in full.');
     });
-    it('WITHDRAW REFUNDED/lp, deadline passed: drops only the window clause', async () => {
+    it('WITHDRAW REFUNDED/lp, deadline passed: points to support, not to a dispute', async () => {
       expect(await send('WITHDRAW', 'REFUNDED', past, 'GL')).toBe(
-        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app.',
+        'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, write to support@lolipay.app and name case #O1.',
       );
     });
     it('WITHDRAW REFUNDED/lp, deadline ahead: keeps the window clause', async () => {

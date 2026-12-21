@@ -189,7 +189,7 @@ function messageFor(
             title: 'Order refunded',
             body: userMayStillDispute(settledAt, ref).open
               ? 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app now — the window to do it is short.'
-              : 'The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, open a dispute on it in the provider app.',
+              : `The USDC was returned to the seller and it did not come to you. If you already sent the rupiah for this order, write to support@lolipay.app and name case ${caseNo}.`,
           };
     case 'DISPUTED': {
       const settled = Boolean(settledAt);
