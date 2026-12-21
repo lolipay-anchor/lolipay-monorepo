@@ -440,7 +440,10 @@ export function AssignmentCard({
     const key = disputeFormKey(order)
     const label = orderLabel(order, usdcDisplay, fiatDisplay)
     const say = (text: string, kind: 'unconfirmed' | 'result', tone: 'alert' | 'status', opens = false, refusal = false) => {
-      if (notes) notes.add({ orderId: order.id, text, kind, tone, opens, refusal, status: pressedAt, disputeAt: order.dispute_at ?? null })
+      if (notes) {
+        const note = { orderId: order.id, text, kind, tone, opens, disputeAt: order.dispute_at ?? null }
+        notes.add(refusal ? { ...note, refusal, status: notes.current(order.id)?.status ?? pressedAt } : note)
+      }
       else setDisputeError({ status: pressedAt, text, unknown: kind === 'unconfirmed' })
     }
     const readOrder = () =>
@@ -474,10 +477,10 @@ export function AssignmentCard({
       }
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       signed = true
-      const newest = (await readOrder()) ?? latestOrder.current
-      if (disputeFormKey(newest) !== key) {
+      const newest = (await readOrder()) ?? (notes ? notes.current(order.id) : latestOrder.current)
+      if (!newest || disputeFormKey(newest) !== key) {
         onRefetch()
-        say(stoppedAfterWallet(label, newest), 'result', 'status', newest.status === 'DISPUTED')
+        say(stoppedAfterWallet(label, newest ?? order), 'result', 'status', newest?.status === 'DISPUTED')
         return
       }
       await submitFn(signedXdr, networkPassphrase)

@@ -16,6 +16,7 @@ export type NoteApi = {
   add: (note: DisputeNote) => void
   press: (orderId: string) => void
   confirmed: (orderId: string) => void
+  current: (orderId: string) => Order | undefined
 }
 
 type Newest = Pick<Order, 'status' | 'dispute_at' | 'resolution'>
