@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import base64, binascii, hashlib, io, os, random, runpy, string, subprocess, sys
+import base64, binascii, hashlib, io, os, random, runpy, string, subprocess, sys, time
 
 SCANNER = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_scan.py")
 
@@ -84,6 +84,10 @@ ROWS = [
     ("xox_alone", XOX + "1" * 12, 1),
     ("credential_alone", "pass" + 'word = "q7Rz9wKp2m"', 1),
     ("credential_placeholder_decoy", "pass" + 'word = "change' + 'me12"', 0),
+    ("sk_glued_decoy_digits_before", "s" + "k-example" + "1234567890123" + SK, 1),
+    ("sk_glued_decoy_letter_digit_before", "s" + "k-example" + "a1b2c3d4e5f6g" + SK, 1),
+    ("sk_placeholder_past_char_200_refused", "s" + "k-" + "a" * 250 + "example", 1),
+    ("xox_placeholder_past_char_200_refused", XOX + "a" * 250 + "example", 1),
     ("xox_glued_decoy", "z" + XOX + "example-" + XOX + "1" * 12, 1),
     ("aiza_glued_example_decoy", "k=" + "AI" + "za" + "example" + AIZA + "b", 1),
     ("aiza_glued_dummy_decoy", "k=" + "AI" + "za" + "dummy_" + AIZA + "b", 1),
@@ -140,13 +144,13 @@ PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", 
 SUFFIXES = ["", '"', "x", "Z", "-", "_", "-x", "\\n", "%22", ".", ",", "2", "S"]
 OWN_ALPHABET = "a fixed-length key followed by a character of its own alphabet reads as one longer string"
 ACCEPTED = [
-    ("skproj", "*", "*", "the sk- body stops at the dash after proj, so no sk-proj- key is ever matched", "854"),
+    ("skproj", "*", "*", "the sk- body stops at the dash after proj, so no sk-proj- key is ever matched", "852"),
     ("sk", "task", "*", "two letters before sk- are let through so words like task and disk stay quiet", "852"),
     ("sk", "<decoy>", "*", "a glued sk-example decoy puts two letters before the real key", "852"),
-    ("akia", "*", "Z", OWN_ALPHABET, "853"),
-    ("akia", "*", "2", OWN_ALPHABET, "853"),
-    ("akia", "*", "S", OWN_ALPHABET, "853"),
-    ("hex", "*", "2", OWN_ALPHABET, "853"),
+    ("akia", "*", "Z", OWN_ALPHABET, "856"),
+    ("akia", "*", "2", OWN_ALPHABET, "856"),
+    ("akia", "*", "S", OWN_ALPHABET, "856"),
+    ("hex", "*", "2", OWN_ALPHABET, "856"),
 ]
 
 fails = 0
@@ -181,4 +185,16 @@ unused = [a for a, n in zip(ACCEPTED, used) if n == 0]
 for a in unused:
     print(f"grid UNUSED accepted {a[:3]} row {a[4]}")
 print(f"grid {cells} cells, {misses} unaccepted miss, {stale} stale accepted, {len(unused)} unused accepted")
-sys.exit(1 if fails or misses or stale or unused else 0)
+
+SLOW = [
+    ("xox_placeholder_20k_under_1s", ("xo" + "xb-") * 4000 + "example"),
+    ("sk_placeholders_28k_under_1s", ("s" + "k-example" + "a" * 30) * 700),
+]
+slow = 0
+for name, line in SLOW:
+    start = time.perf_counter()
+    got = scan(line)
+    took = time.perf_counter() - start
+    slow += took >= 1
+    print(f"{name:42} rc={got} {took:.3f}s {'ok' if took < 1 else 'FAIL'}")
+sys.exit(1 if fails or misses or stale or unused or slow else 0)
