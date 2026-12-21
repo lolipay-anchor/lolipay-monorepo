@@ -214,7 +214,7 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
     expect(await prisma.adminAudit.count({ where: { targetId: order.id, action: 'order.disputeRoundClosed' } })).toBe(1);
   });
 
-  it('clears the filing, keeps its time, sets the marker, writes one audit row, ignores a replay, and lets the party file again', async () => {
+  it('clears the filing, keeps its time, sets the marker, writes one audit row, ignores a replay, and lets the other side file again', async () => {
     const order = await seedDisputedOrder();
 
     expect(await indexer.applyEvent(verdictFor(order.tradeId))).toBe(1);
@@ -248,13 +248,25 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       closed.disputeClosedAt?.getTime(),
     );
 
-    const jwt = await mintJwt(app, userKp);
+    const lp = await prisma.lp.upsert({
+      where: { stellarAddress: lpKp.publicKey() },
+      update: {},
+      create: {
+        stellarAddress: lpKp.publicKey(),
+        status: 'APPROVED',
+        contact: 'after-verdict@lp.test',
+        liquidityProof: 'proof',
+        approvedAt: new Date(),
+      },
+    });
+    await prisma.order.update({ where: { id: order.id }, data: { lpId: lp.id } });
+    const jwt = await mintJwt(app, lpKp);
     const res = await request(app.getHttpServer())
       .post(`/orders/${order.id}/dispute`)
       .set('Authorization', `Bearer ${jwt}`)
-      .send({ reason: 'USDC_NOT_RELEASED', note: 'still nothing after the verdict' });
+      .send({ reason: 'OTHER', note: 'still nothing after the verdict' });
     expect(res.status).toBeLessThan(300);
-    expect(res.body.order.dispute_by).toBe('user');
+    expect(res.body.order.dispute_by).toBe('lp');
     expect(new Date(res.body.order.dispute_at).getTime()).toBe(FILED_AT.getTime());
     expect(res.body.dispute_tx.xdr).toBe('raise-dispute-xdr');
   });
@@ -366,13 +378,17 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
         .send({ reason: 'OTHER', note });
     }
 
-    it.each(['FIAT_PAID', 'RELEASED'] as const)('filing twice without signing stores the second filing and never sets dispute_at (%s)', async (status) => {
+    it.each([
+      ['FIAT_PAID', 'user'],
+      ['RELEASED', 'lp'],
+    ] as const)('filing twice without signing stores the second filing and never sets dispute_at (%s, filed by the %s)', async (status, filer) => {
       const order = await seedFiatPaid(status);
-      expect((await file(userKp, order.id, 'first try')).status).toBe(200);
-      const second = await file(userKp, order.id, 'second try');
+      const kp = filer === 'user' ? userKp : lpKp;
+      expect((await file(kp, order.id, 'first try')).status).toBe(200);
+      const second = await file(kp, order.id, 'second try');
       expect(second.status).toBe(200);
       const row = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
-      expect(row).toMatchObject({ disputeBy: 'user', disputeNote: 'second try', disputeAt: null });
+      expect(row).toMatchObject({ disputeBy: filer, disputeNote: 'second try', disputeAt: null });
     });
 
     it('the provider files and then the user files: the user text is stored', async () => {
@@ -572,9 +588,9 @@ describe('a verdict closes the dispute round on the real database (ADR 0043, e2e
       await prisma.order.update({
         where: { id: order.id },
         data: {
-          status: 'RELEASED',
-          settledStatus: 'RELEASED',
-          resolution: 'released',
+          status: 'REFUNDED',
+          settledStatus: 'REFUNDED',
+          resolution: 'refunded',
           settledAt: new Date(Date.now() - 60_000),
           disputeAt: new Date(Date.now() - 120_000),
         },

@@ -15,7 +15,8 @@ import { ConfigCache } from '../config/config-cache';
 import { OrderStatusService } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
-import { canDispute } from './dispute.util';
+import { canDispute, holderOf } from './dispute.util';
+import { DISPUTE_HOLDER } from './dispute-statement.sentences';
 import { providerStoodDown } from '../lp/lp-standing';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 
@@ -215,6 +216,10 @@ export class OrderTxService {
       throw new ConflictException(
         'A dispute cannot be opened on this order now. Reload the page to see its status.',
       );
+    }
+    const callerRole = callerAddress === order.userAddress ? 'user' : callerAddress === order.lp?.stellarAddress ? 'lp' : null;
+    if (callerRole && holderOf(currentOrder) === callerRole) {
+      throw new ConflictException(DISPUTE_HOLDER(orderId));
     }
     try {
       return await this.stellar.buildRaiseDisputeTx(

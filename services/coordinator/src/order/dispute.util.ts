@@ -32,6 +32,13 @@ export function canDispute(
   return false;
 }
 
+export function holderOf(order: { flow: string; status: string }): 'user' | 'lp' | null {
+  const topUp = order.flow === 'TOP_UP';
+  if (order.status === 'RELEASED') return topUp ? 'user' : 'lp';
+  if (order.status === 'REFUNDED') return topUp ? 'lp' : 'user';
+  return null;
+}
+
 export const TOP_UP_DISPUTE_REASONS = ['USDC_NOT_RELEASED', 'PAID_WRONG_AMOUNT', 'OTHER'] as const;
 export const FIAT_PAYER_DISPUTE_REASONS = [
   'PAYMENT_NOT_RECEIVED',

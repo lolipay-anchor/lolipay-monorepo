@@ -159,8 +159,8 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
 
   it('RELEASED within the post-settle window → allowed', async () => {
     const { svc, tx } = makeSvc({ status: 'RELEASED', settledAt: new Date(Date.now() - 60_000) });
-    const result = await svc.postDispute('order-1', LP_ADDR, 'PAYMENT_NOT_RECEIVED', 'buyer says unpaid', undefined);
-    expect(result.order.dispute_by).toBe('lp');
+    const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'buyer says unpaid', undefined);
+    expect(result.order.dispute_by).toBe('user');
   });
 
   it('RELEASED PAST the post-settle window → 409', async () => {
@@ -175,8 +175,8 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
       status: 'REFUNDED',
       settledAt: new Date(Date.now() - (MAX_DISPUTE_WINDOW_SECS - 5) * 1000),
     });
-    const result = await svc.postDispute('order-1', USER_ADDR, 'PAYMENT_NOT_RECEIVED', 'edge case', undefined);
-    expect(result.order.dispute_by).toBe('user');
+    const result = await svc.postDispute('order-1', LP_ADDR, 'PAYMENT_NOT_RECEIVED', 'edge case', undefined);
+    expect(result.order.dispute_by).toBe('lp');
   });
 
   it('a never-disputable status (e.g. FUNDED) → 409', async () => {
@@ -560,7 +560,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
     const { svc, prisma, stellar } = makeSvc({ status: 'RELEASED', settledAt: new Date() });
     stellar.buildRaiseDisputeTx.mockRejectedValueOnce(new Error('simulation failed: HostError: Error(Contract, #19)'));
 
-    await expect(svc.postDispute('order-1', LP_ADDR, 'FAKE_PROOF', 'again', undefined)).rejects.toThrow(
+    await expect(svc.postDispute('order-1', USER_ADDR, 'FAKE_PROOF', 'again', undefined)).rejects.toThrow(
       /already been resolved/i,
     );
 
@@ -611,7 +611,7 @@ describe('OrderService — dispute metadata + post-settle window (Phase 5B Task 
 
     it('RELEASED within the post-settle window → NOW succeeds (previously would have 409ed)', async () => {
       const { svc, tx } = makeSvc({ status: 'RELEASED', settledAt: new Date(Date.now() - 60_000) });
-      const result = await tx.buildRaiseDisputeTx('order-1', LP_ADDR);
+      const result = await tx.buildRaiseDisputeTx('order-1', USER_ADDR);
       expect(result.xdr).toBe('DISPUTE_XDR');
     });
 

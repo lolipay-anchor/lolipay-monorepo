@@ -50,7 +50,8 @@ import {
 } from './order-status.service';
 import { OrderTxService } from './order-tx.service';
 import { generateRef } from './ref.util';
-import { canDispute, allowedDisputeReasons, isOwnEvidencePath } from './dispute.util';
+import { canDispute, allowedDisputeReasons, isOwnEvidencePath, holderOf } from './dispute.util';
+import { DISPUTE_HOLDER } from './dispute-statement.sentences';
 import { ObjectStorageService } from '../storage/object-storage.service';
 import { UserReputationService } from '../reputation/user-reputation.service';
 import { PROVIDER_LOST_WHERE } from '../reputation/dispute-outcome';
@@ -531,6 +532,10 @@ export class OrderService {
       throw new ConflictException(
         'A dispute cannot be opened on this order now. Reload the page to see its status.',
       );
+    }
+
+    if (holderOf(currentOrder) === role) {
+      throw new ConflictException(DISPUTE_HOLDER(orderId));
     }
 
     if (role === 'lp' && currentOrder.disputeBy === 'user') {
