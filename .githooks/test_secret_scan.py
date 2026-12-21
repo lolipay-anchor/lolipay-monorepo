@@ -89,7 +89,7 @@ ROWS = [
     ("ghp_placeholder_past_char_200_refused", GHP + "a" * 250 + "example", 1),
     ("ghp_decoy_short_stays_quiet", GHP + "example" + "1" * 23, 0),
     ("credential_lt_lt_gt_not_placeholder", LT_PASS + "<<>q7Rz9wKp" + '"', 1),
-    ("credential_angle_placeholder_quiet", LT_PASS + "<your token>" + '"', 0),
+    ("credential_angle_placeholder_quiet", LT_PASS + "<api-token-1>" + '"', 0),
     ("xox_alone", XOX + "1" * 12, 1),
     ("credential_alone", "pass" + 'word = "q7Rz9wKp2m"', 1),
     ("credential_placeholder_decoy", "pass" + 'word = "change' + 'me12"', 0),
@@ -201,7 +201,7 @@ SLOW = [
     ("credential_lt_160k_under_1s", LT_PASS + "<" * 160000 + '"'),
     ("credential_lt_160k_example_under_1s", LT_PASS + "<" * 160000 + 'example"'),
     ("ghp_short_bodies_165k_under_1s", (GHP + "a" * 29) * 5000 + "example"),
-    ("sk_run_of_sk_160k_under_1s", "s" + "k-" + "sk" * 80000 + "example"),
+    ("sk_decoy_then_run_of_sk_160k_under_1s", "s" + "k-example" + "sk" * 80000),
 ]
 slow = 0
 for name, line in SLOW:
