@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import sys, re, base64, binascii
+import sys, re, base64, binascii, traceback
 
 PLACEHOLDER = re.compile(
     r"your[_-]?|example|sample|dummy|placeholder|changeme|<[^>]+>|xxxx|test[_-]?key|redacted|\.\.\.",
@@ -46,4 +46,8 @@ def main():
     sys.exit(0)
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        sys.exit(2)
