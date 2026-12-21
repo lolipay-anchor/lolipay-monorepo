@@ -6,6 +6,7 @@ dist
 *.log
 .git
 test_snapshots
+test
 README.md
 anchor-tests
 .remember
