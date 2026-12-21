@@ -33,7 +33,7 @@ function record(flow: 'TOP_UP' | 'WITHDRAW', status: string, claimed: boolean, h
   } as unknown as Sep24Record;
 }
 
-describe('every record a wallet reads is served byte for byte as pinned', () => {
+describe('every record a wallet reads, except a refund with hashes, is served byte for byte as pinned', () => {
   it('serves each flow, status, claim and hash combination byte for byte', () => {
     const out: Record<string, string> = {};
     for (const flow of ['TOP_UP', 'WITHDRAW'] as const) {
