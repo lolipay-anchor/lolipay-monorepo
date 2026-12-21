@@ -66,11 +66,12 @@ describe('the test setups decide every setting the production config reads', () 
           try {
             require(resolve(root, p));
           } catch (error) {
-            throw new Error(`setup file ${p} could not be loaded: ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(`setup file ${p} could not be loaded: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
           }
           if (p.endsWith(SHARED)) afterShared = process.env.SEP10_SIGNING_KEY;
         }),
       );
+      if (list.length === 1) expect(process.env.SEP10_SIGNING_KEY).not.toBe('from-the-shell');
       return Object.fromEntries(
         read
           .filter((n) => !SHELL_MAY_DECIDE.has(n))
