@@ -15,7 +15,9 @@ PATTERNS = [
     (re.compile(r"(?=(xox[baprs]-[0-9A-Za-z-]{10,200}))"), "Slack token"),
     (re.compile(r"(?=((?<![A-Za-z]{2})sk-[A-Za-z0-9]{20,200}))"), "generic sk- key"),
     (re.compile(r"(?=sk-[A-Za-z0-9]*(sk-[A-Za-z0-9]{20,200}))"), "generic sk- key"),
-    (re.compile(r"(?=(ghp_[A-Za-z0-9]{30,36}))"), "GitHub token"),
+    (re.compile(r"(?=(gh[pousr]_[A-Za-z0-9]{30,36}))"), "GitHub token"),
+    (re.compile(r"(?=(gh[pousr]_[A-Za-z0-9_]{30,36}))"), "GitHub token"),
+    (re.compile(r"(?=(github_pat_[A-Za-z0-9_]{40,82}))"), "GitHub token"),
     (re.compile(r"(?i)(?:secret|private[_-]?key|seed|mnemonic|api[_-]?key|apikey|access[_-]?token|password|passwd|client[_-]?secret)\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"), "hardcoded credential"),
 ]
 

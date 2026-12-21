@@ -34,6 +34,8 @@ XOX = "xo" + "xb-"
 GHP = "gh" + "p_"
 GHP_REAL = GHP + "Q7r" * 12
 LT_PASS = "pass" + 'word = "'
+PAT = "git" + "hub_pat_"
+B = "Q7rK" * 30
 
 ROWS = [
     ("aiza_alone", AIZA + "b", 1),
@@ -88,6 +90,23 @@ ROWS = [
     ("ghp_glued_digits_then_example_after", GHP_REAL + "1" * 20 + "example", 1),
     ("ghp_placeholder_past_char_200_refused", GHP + "a" * 250 + "example", 1),
     ("ghp_decoy_short_stays_quiet", GHP + "example" + "1" * 23, 0),
+    ("gho_alone", "gh" + "o_" + "Q7r" * 12, 1),
+    ("ghu_alone", "gh" + "u_" + "Q7r" * 12, 1),
+    ("ghs_alone", "gh" + "s_" + "Q7r" * 12, 1),
+    ("ghr_alone", "gh" + "r_" + "Q7r" * 12, 1),
+    ("gho_after_env_name", "GH_TOKEN=" + "gh" + "o_" + "Q7r" * 12, 1),
+    ("ghp_underscore_in_first_30", GHP + "Q7r" * 9 + "Q_" + "Q7r" * 2, 1),
+    ("ghp_example_then_underscores_quiet", GHP + "example" + "_" * 23, 0),
+    ("ghp_window_32_then_xxxx_quiet", GHP + B[:32] + "xxxx", 0),
+    ("ghp_window_33_then_xxxx_refused", GHP + B[:33] + "xxxx", 1),
+    ("ghp_underscore_window_quiet", GHP + B[:5] + "_" + B[:26] + "xxxx", 0),
+    ("ghp_underscore_window_refused", GHP + B[:5] + "_" + B[:27] + "xxxx", 1),
+    *[("gh" + c + "_alnum_30_then_underscore_xxxx", "gh" + c + "_" + B[:30] + "_xxxx", 1) for c in "pousr"],
+    *[("gh" + c + "_underscore_after_5", "gh" + c + "_" + B[:5] + "_" + B[:30], 1) for c in "pousr"],
+    ("github_pat_alone", PAT + "Q7r" * 7 + "Q_" + "Q7r" * 20, 1),
+    ("github_pat_window_78_then_xxxx_quiet", PAT + B[:78] + "xxxx", 0),
+    ("github_pat_window_79_then_xxxx_refused", PAT + B[:79] + "xxxx", 1),
+    ("credential_lt_x_lt_gt_not_placeholder", LT_PASS + "<x<>abcdefgh" + '"', 1),
     ("credential_lt_lt_gt_not_placeholder", LT_PASS + "<<>q7Rz9wKp" + '"', 1),
     ("credential_angle_placeholder_quiet", LT_PASS + "<api-token-1>" + '"', 0),
     ("xox_alone", XOX + "1" * 12, 1),
@@ -149,6 +168,11 @@ SHAPES = {
     "ghp": ("gh" + "p_", "example", "gh" + "p_" + rs(36)),
     "hex": ("0" + "x", "example", "0" + "x" + rs(64, string.digits + "abcdef")),
     "pem": ("-----BEGIN ", "example", "-----BEGIN " + "PRIVATE KEY-----"),
+    "gho": ("gh" + "o_", "example", "gh" + "o_" + rs(36)),
+    "ghu": ("gh" + "u_", "example", "gh" + "u_" + rs(36)),
+    "ghs": ("gh" + "s_", "example", "gh" + "s_" + rs(36)),
+    "ghr": ("gh" + "r_", "example", "gh" + "r_" + rs(36)),
+    "ghpat": ("git" + "hub_pat_", "example", "git" + "hub_pat_" + rs(22) + "_" + rs(59)),
 }
 PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", "\\n", "\\t", "Bearer ", "key=", "task", "S", '{"k":"', "//", "\u00e9", "<decoy>", "<decoy-apart>", "<decoy-long>"]
 SUFFIXES = ["", '"', "x", "Z", "-", "_", "-x", "\\n", "%22", ".", ",", "2", "S"]
@@ -201,6 +225,8 @@ SLOW = [
     ("credential_lt_160k_under_1s", LT_PASS + "<" * 160000 + '"'),
     ("credential_lt_160k_example_under_1s", LT_PASS + "<" * 160000 + 'example"'),
     ("ghp_short_bodies_165k_under_1s", (GHP + "a" * 29) * 5000 + "example"),
+    ("ghp_prefix_run_200k_under_1s", (GHP + "xxxx") * 25000),
+    ("github_pat_prefix_run_200k_under_1s", (PAT + "xxxx") * 13000),
     ("sk_decoy_then_run_of_sk_160k_under_1s", "s" + "k-example" + "sk" * 80000),
 ]
 slow = 0
