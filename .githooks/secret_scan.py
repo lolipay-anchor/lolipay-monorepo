@@ -24,8 +24,7 @@ def main():
     for line in text.splitlines():
         body = line[1:] if line.startswith("+") else line
         for pat, label in PATTERNS:
-            m = pat.search(body)
-            if m and not PLACEHOLDER.search(m.group(0)):
+            if any(not PLACEHOLDER.search(m.group(0)) for m in pat.finditer(body)):
                 hits.append(label)
                 break
     if hits:
