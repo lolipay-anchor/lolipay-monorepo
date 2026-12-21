@@ -88,8 +88,8 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     expect(screen.queryByText(/^\d+:\d{2}$/)).toBeNull()
   })
 
-  it('refunded withdrawal: the rupiah sentence is not shown, because the user sent no rupiah', async () => {
-    await show({ ...BASE, flow: 'WITHDRAW' })
+  it('released withdrawal: the rupiah sentence is not shown, because the user sent no rupiah', async () => {
+    await show({ ...BASE, flow: 'WITHDRAW', status: 'RELEASED' })
     expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
     expect(screen.queryByText(/Sent the rupiah/)).toBeNull()
     expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
@@ -103,8 +103,8 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
     expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
   })
 
-  it('released panel: the bare countdown is replaced by the same date format', async () => {
-    await show({ ...BASE, status: 'RELEASED' })
+  it('released withdrawal panel: the bare countdown is replaced by the same date format', async () => {
+    await show({ ...BASE, flow: 'WITHDRAW', status: 'RELEASED' })
     expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
     expect(screen.queryByText(/^\d+:\d{2}$/)).toBeNull()
     expect(screen.queryByText(/Sent the rupiah/)).toBeNull()
@@ -164,17 +164,30 @@ describe('post-settlement dispute deadline shows a date, not a countdown', () =>
   })
 
   it.each([
-    ['released top-up after a verdict for the user', { flow: 'TOP_UP', status: 'RELEASED', resolution: 'released' }],
-    ['refunded withdrawal after a verdict for the provider', { flow: 'WITHDRAW', status: 'REFUNDED', resolution: 'refunded' }],
-  ])('a %s was never decided against a provider holding the USDC, so the dispute button stays', async (_n, extra) => {
+    ['refunded top-up after a verdict for the provider', { flow: 'TOP_UP', status: 'REFUNDED', resolution: 'refunded' }],
+    ['released withdrawal after a verdict for the provider', { flow: 'WITHDRAW', status: 'RELEASED', resolution: 'released' }],
+  ])('a %s was never decided for the user while the provider holds the USDC, so the dispute button stays', async (_n, extra) => {
     await show({ ...BASE, ...extra } as Order)
     expect(screen.getByTestId('open-dispute')).toBeTruthy()
     expect(screen.getByTestId('terminal-panel').textContent).not.toContain('decided for you')
   })
 
-  it('refunded withdrawal shows the labelled deadline', async () => {
-    await show({ ...BASE, flow: 'WITHDRAW' })
+  it('released withdrawal shows the labelled deadline', async () => {
+    await show({ ...BASE, flow: 'WITHDRAW', status: 'RELEASED' })
     expect(screen.getByTestId('post-settle-deadline').textContent).toBe(`Dispute deadline: ${UNTIL_TEXT}`)
+  })
+
+  it.each([
+    ['released top-up', { flow: 'TOP_UP', status: 'RELEASED' }],
+    ['refunded withdrawal', { flow: 'WITHDRAW', status: 'REFUNDED' }],
+  ])('%s: the user holds the USDC, the server sends no deadline, so there is no dispute button and the support line stays', async (_n, extra) => {
+    await show({ ...BASE, ...extra, post_settle_dispute_until: null } as Order)
+    expect(screen.queryByTestId('open-dispute')).toBeNull()
+    expect(screen.queryByTestId('post-settle-deadline')).toBeNull()
+    expect(screen.queryByTestId('post-settle-dispute-line')).toBeNull()
+    expect(screen.getByTestId('support-line').textContent).toBe(
+      'If something is wrong with this order, write to support@lolipay.app and name case #ORD-PS.',
+    )
   })
 
   const SETTLED_SENTENCE =
