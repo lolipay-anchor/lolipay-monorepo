@@ -236,7 +236,7 @@ describe('GET /customer tells a caller where their verification stands', () => {
     expect(res.body.fields).toBeUndefined();
   });
 
-  it('tells a customer whose session is in flight but has no stored link that the check cannot continue right now, and that nothing is refused', async () => {
+  it('tells a customer whose session is in flight but has no stored link that the check cannot continue right now, and that no refusal is on record', async () => {
     const kp = Keypair.random();
     const jwt = await anchorToken(app, kp);
     await prisma.kycVerification.create({
@@ -255,7 +255,7 @@ describe('GET /customer tells a caller where their verification stands', () => {
 
     expect(res.body.status).toBe('PROCESSING');
     expect(String(res.body.message)).toMatch(/^Your identity check cannot continue right now\./);
-    expect(String(res.body.message)).toContain('your identity was not refused');
+    expect(String(res.body.message)).toContain('we have no refusal of your identity on record');
   });
 
   it('hands an integrator the provider page while a session is open and the vendor has not spoken, so the SEP-12 door does not dead-end', async () => {

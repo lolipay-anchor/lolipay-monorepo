@@ -201,7 +201,9 @@ return.
 ## 6. The status mapping
 
 An order's SEP-24 status is derived, never stored twice. The function is
-`services/coordinator/src/sep24/sep24-status.ts`, and it is the single source of this table.
+`services/coordinator/src/sep24/sep24-status.ts`. One deposit row depends on more than the order:
+the row where this anchor holds back the provider's account is set in
+`services/coordinator/src/sep24/sep24-transaction.ts`.
 
 ### Deposit
 
@@ -212,6 +214,7 @@ An order's SEP-24 status is derived, never stored twice. The function is
 | `MATCHED` | `pending_anchor` | a provider is committed; the escrow is not funded |
 | `AWAITING_ONCHAIN` | `pending_anchor` | the funding transaction is in flight |
 | `FUNDED`, no claim yet | `pending_user_transfer_start` | the USDC is locked; the user must now send rupiah |
+| `FUNDED`, no claim yet, and this anchor holds back the provider's account | `pending_anchor` | the USDC is locked, but the user must not send rupiah now; `message` tells them what to do and `user_action_required_by` is absent. A wallet renders `message` and keeps polling: the status can go back to `pending_user_transfer_start`, with the original deadline |
 | `FUNDED`, transfer reported by the depositor | `pending_anchor` | the user said the rupiah was sent and the provider has been asked to check their account; the status word is the same as every other row mapped to `pending_anchor`; only `message` tells it apart from `FIAT_PAID` — this row carries one, a `FIAT_PAID` deposit carries none |
 | `FIAT_PAID` | `pending_anchor` | the deposit is marked paid on chain — by the attestor on the provider's signed receipt, or by the recipient — and release is pending |
 | `RELEASED` | `completed` | the USDC has been released on chain |

@@ -24,7 +24,7 @@ function projectingService(rawOrder: Record<string, unknown>) {
         };
       }),
     },
-    kycVerification: { findMany: jest.fn(async () => []) },
+    kycVerification: { findMany: jest.fn(async () => [{ personId: 'person-1', status: 'ACCEPTED' }]) },
   };
   const cfg = {
     anchorBaseUrl: 'https://api.lolipay.app',

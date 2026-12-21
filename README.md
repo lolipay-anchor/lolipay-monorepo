@@ -577,7 +577,7 @@ provider's wallet-signed receipt of the rupiah, submitted through
 `POST /admin/orders/:id/attest`. The depositor's own "I have paid" in the popup
 touches no key and nothing on chain: it records the claim, notifies the provider
 to check their account, and changes the SEP-24 status served for that
-transaction from `pending_user_transfer_start` to `pending_anchor`, with a
+transaction to `pending_anchor`, with a
 `message` saying so.
 The contract accepts the attestor only for a deposit, only while that trade is
 still funded, only inside the trade's deadline, and only if it is the exact
