@@ -72,7 +72,7 @@ export function decidedMessage(i: DecidedInput, reader: Reader): { title: string
     const pd = i.chain?.postSettleDeadline ?? null;
     const lpHolds = holderOf(i.flow, i.settledStatus) === 'lp';
     const providerTail =
-      reader === 'lp' && lpHolds && pd && pd * 1000 > i.nowSecs * 1000
+      reader === 'lp' && lpHolds && !chainDisputed && pd && pd * 1000 > i.nowSecs * 1000
         ? ` The user may still open a dispute on this order until ${formatDeadline(pd)}. If it is decided for them, up to the trade amount in total may be taken from your stake and paid to the user, so keep your bank records for this order.`
         : '';
     return { title, body: `${head} ${moved}${disagree}${providerTail}${addLine}` };

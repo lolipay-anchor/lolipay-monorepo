@@ -1,4 +1,5 @@
 import { NotificationService } from './notification.service';
+import { formatDeadline } from '../sep24/interactive-page';
 
 describe('NotificationService', () => {
   function make(
@@ -495,6 +496,7 @@ describe('NotificationService', () => {
     it('WITHDRAW RELEASED/lp, deadline ahead: names the date', async () => {
       const body = await send('WITHDRAW', 'RELEASED', future, 'GL');
       expect(body).toMatch(/^The USDC was released to you\. Trade complete\. The user may still open a dispute on this order until \d{1,2} \w+ \d{4}(, | at )\d{2}:\d{2} WIB\. /);
+      expect(body).toContain(`until ${formatDeadline(future.postSettleDeadline)}. `);
       expect(body.endsWith(TAIL)).toBe(true);
     });
     it('WITHDRAW RELEASED/lp, deadline passed: no dispute warning', async () => {
@@ -507,6 +509,10 @@ describe('NotificationService', () => {
       const body = await send('TOP_UP', 'REFUNDED', future, 'GL');
       expect(body).toMatch(/^The USDC you locked was returned to your wallet in full\. The user may still open a dispute on this order until .+ WIB\. /);
       expect(body.endsWith(TAIL)).toBe(true);
+    });
+    it('the latched deadline wins over the one derived from settledAt', async () => {
+      const latched = BigInt(Math.floor((Date.now() + 5 * DAY) / 1000));
+      expect(await send('WITHDRAW', 'RELEASED', { settledAt: future.settledAt, postSettleDeadline: latched }, 'GL')).toContain(`until ${formatDeadline(latched)}. `);
     });
     it('TOP_UP REFUNDED/lp, deadline passed: no dispute warning', async () => {
       expect(await send('TOP_UP', 'REFUNDED', past, 'GL')).toBe('The USDC you locked was returned to your wallet in full.');

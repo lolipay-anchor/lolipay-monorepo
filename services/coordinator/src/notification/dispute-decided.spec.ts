@@ -1,4 +1,5 @@
 import { decidedMessage, DecidedInput } from './dispute-decided';
+import { formatDeadline } from '../sep24/interactive-page';
 
 const NOW = 1_800_000_000;
 const base = (over: Partial<DecidedInput> = {}): DecidedInput => ({
@@ -103,7 +104,7 @@ describe('the pre-settlement verdict, read by the provider who now holds the USD
 
   it('WITHDRAW released, deadline ahead: the provider is told the user may still dispute, with the date', () => {
     const m = decidedMessage(pre({}), 'lp');
-    expect(m.body).toMatch(/ The user may still open a dispute on this order until .+ WIB\. /);
+    expect(m.body).toContain(` The user may still open a dispute on this order until ${formatDeadline(NOW + 3600)}. `);
     expect(m.body.endsWith(TAIL)).toBe(true);
   });
   it('TOP_UP refunded, deadline ahead: same', () => {
@@ -119,6 +120,11 @@ describe('the pre-settlement verdict, read by the provider who now holds the USD
   });
   it('the provider does not hold the USDC (WITHDRAW refunded): no tail', () => {
     expect(decidedMessage(pre({ released: false, settledStatus: 'REFUNDED' }), 'lp').body).not.toContain('may still open a dispute');
+  });
+  it('another dispute already open on the chain: no tail, only the added line', () => {
+    const m = decidedMessage(pre({ chain: { ...disputedChain(NOW - 50), postSettleDeadline: NOW + 3600 } }), 'lp');
+    expect(m.body).not.toContain('may still open a dispute');
+    expect(m.body).toContain('Another dispute is already open');
   });
   it('the user reading gets no provider tail', () => {
     expect(decidedMessage(pre({}), 'user').body).not.toContain('taken from your stake');
