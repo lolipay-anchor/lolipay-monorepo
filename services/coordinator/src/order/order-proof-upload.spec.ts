@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OrderService } from './order.service';
-import { makeUserReputationStub, orderStatusFor, orderTxFor, orderProofFor } from './test-helpers';
+import { makeUserReputationStub, onChainTradeFor, orderStatusFor, orderTxFor, orderProofFor } from './test-helpers';
 import { UploadedFileLike } from './upload.util';
 import { FakeObjectStorage } from '../storage/object-storage.fake';
 import { EVIDENCE_OBJECT_CAP } from './dispute.util';
@@ -101,6 +101,7 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
         }),
       },
       lp: { findUnique: jest.fn() },
+      $transaction: jest.fn(async (fn: any) => fn(prisma)),
     } as any;
 
     const stellar = {
@@ -487,6 +488,24 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
         const { proofs, storage } = makeSvc({ flow: 'TOP_UP', status: 'REFUNDED', ...settled });
         const put = jest.spyOn(storage, 'putObject');
         await expect(proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile())).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+        expect(put).not.toHaveBeenCalled();
+      });
+
+      it('the guard reads the refreshed order: the row says FIAT_PAID, the chain says RELEASED, and the user who now holds the USDC is refused', async () => {
+        const nowSecs = Math.floor(Date.now() / 1000);
+        const row = makeOrder({ flow: 'TOP_UP', status: 'FIAT_PAID' });
+        const { proofs, storage } = makeSvc(
+          { flow: 'TOP_UP', status: 'FIAT_PAID' },
+          {
+            stellarOverrides: {
+              getTradeStatus: jest.fn().mockResolvedValue(
+                onChainTradeFor(row, 'RELEASED', { settledAt: nowSecs, postSettleDeadline: BigInt(nowSecs + 3600) }),
+              ),
+            },
+          },
+        );
+        const put = jest.spyOn(storage, 'putObject');
+        await expect(proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).rejects.toThrow(DISPUTE_HOLDER('order-1'));
         expect(put).not.toHaveBeenCalled();
       });
 
