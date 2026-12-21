@@ -84,6 +84,7 @@ describe('a lock that lands after the provider stood down does not fund a top-up
     expect(statusWrites()).toEqual([]);
     expect(writes()).toEqual([{ where: { id: 'ord-1', lockTxHash: null }, data: { lockTxHash: HASH } }]);
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
   });
 
   it('a replay of the same event does the same and leaves the position alone', async () => {
@@ -98,6 +99,7 @@ describe('a lock that lands after the provider stood down does not fund a top-up
     await expect(land()).resolves.toBe(1);
     expect(statusWrites()[0].data.status).toBe('FUNDED');
     expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'FUNDED');
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'FUNDED');
   });
 
   it('an approved provider with no person link is not treated as refused', async () => {

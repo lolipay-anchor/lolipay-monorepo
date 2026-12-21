@@ -159,21 +159,24 @@ describe('refreshOrderStatus notifies the parties it advances, not only the inde
 
   it('writes neither the status nor the notice when the notice cannot be written, returns the old order, and writes both on the next read', async () => {
     const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const notifications = { writeOrderStatus: jest.fn().mockRejectedValueOnce(new Error('outbox down')).mockResolvedValue(undefined) };
-    const { svc, order, row } = makeSvc('MATCHED', 'FUNDED', notifications);
+    try {
+      const notifications = { writeOrderStatus: jest.fn().mockRejectedValueOnce(new Error('outbox down')).mockResolvedValue(undefined) };
+      const { svc, order, row } = makeSvc('MATCHED', 'FUNDED', notifications);
 
-    const first = await svc.refreshOrderStatus('order-1', order);
+      const first = await svc.refreshOrderStatus('order-1', order);
 
-    expect(first.status).toBe('MATCHED');
-    expect(row().status).toBe('MATCHED');
-    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('order-1'));
+      expect(first.status).toBe('MATCHED');
+      expect(row().status).toBe('MATCHED');
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('order-1'));
 
-    const second = await svc.refreshOrderStatus('order-1', order);
+      const second = await svc.refreshOrderStatus('order-1', order);
 
-    expect(second.status).toBe('FUNDED');
-    expect(row().status).toBe('FUNDED');
-    expect(notifications.writeOrderStatus).toHaveBeenCalledTimes(2);
-    warnSpy.mockRestore();
+      expect(second.status).toBe('FUNDED');
+      expect(row().status).toBe('FUNDED');
+      expect(notifications.writeOrderStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('never throws when notifications is not wired, since it is an optional dependency', async () => {

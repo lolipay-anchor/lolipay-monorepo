@@ -101,7 +101,8 @@ describe('IndexerService.applyEvent', () => {
       },
       adminAudit: { create: jest.fn().mockResolvedValue(undefined) },
     } as any;
-    prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
+    const tx = { ...prisma };
+    prisma.$transaction = jest.fn(async (fn: any) => fn(tx));
     const cfg = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [], ...opts.cfgOverrides } as any;
     const notifications = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), writeDisputeDecided: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
     const stellar = {
@@ -114,6 +115,7 @@ describe('IndexerService.applyEvent', () => {
       order,
       eventPos: () => eventPos,
       prisma,
+      tx,
       notifications,
       stellar,
       cfg,
@@ -122,7 +124,7 @@ describe('IndexerService.applyEvent', () => {
   }
 
   it('decodes trade_created → FUNDED, advances a pre-FUNDED order, and notifies', async () => {
-    const { svc, prisma, notifications } = make('MATCHED');
+    const { svc, prisma, notifications, tx } = make('MATCHED');
     const advanced = await svc.applyEvent({
       topic: [TOPIC_TRADE_CREATED, TOPIC_TRADE_ID],
       value: VALUE_EMPTY,
@@ -136,6 +138,8 @@ describe('IndexerService.applyEvent', () => {
       expect.objectContaining({ id: 'ord-1' }),
       'FUNDED',
     );
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'FUNDED');
+    expect(notifications.writeOrderStatus.mock.calls[0][0]).toBe(tx);
   });
 
   const LOCK_HASH = 'ab'.repeat(32);
@@ -211,6 +215,7 @@ describe('IndexerService.applyEvent', () => {
     expect(advanced).toBe(0);
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('REFUSING to bind'));
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('usdcAmount'));
@@ -234,6 +239,7 @@ describe('IndexerService.applyEvent', () => {
     expect(advanced).toBe(0);
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('usdcRecipient'));
     errSpy.mockRestore();
@@ -252,6 +258,7 @@ describe('IndexerService.applyEvent', () => {
     expect(advanced).toBe(0);
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
   });
 
@@ -319,6 +326,7 @@ describe('IndexerService.applyEvent', () => {
     expect(advanced).toBe(0);
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
   });
 
@@ -335,6 +343,7 @@ describe('IndexerService.applyEvent', () => {
       data: { status: 'FUNDED' },
     });
     expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'FUNDED');
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'FUNDED');
   });
 
   it('a genuinely raced-away update (updateMany count 0 despite a stale local status match) does not notify', async () => {
@@ -347,6 +356,7 @@ describe('IndexerService.applyEvent', () => {
     expect(advanced).toBe(0);
     expect(prisma.order.updateMany).toHaveBeenCalledTimes(1);
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
   });
 
@@ -356,6 +366,7 @@ describe('IndexerService.applyEvent', () => {
     expect(advanced).toBe(0);
     expect(prisma.order.findUnique).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
   });
 
@@ -372,6 +383,7 @@ describe('IndexerService.applyEvent', () => {
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: expect.any(Date) },
     });
     expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'RELEASED');
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 
   it('backfills settlementTxHash and notifies when another writer already set RELEASED, so a lost race loses neither', async () => {
@@ -402,6 +414,7 @@ describe('IndexerService.applyEvent', () => {
       expect.objectContaining({ id: 'ord-1' }),
       'RELEASED',
     );
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 
   it('backfills when another writer wins the race WHILE the indexer awaits the chain, which is the common case', async () => {
@@ -442,6 +455,7 @@ describe('IndexerService.applyEvent', () => {
       expect.objectContaining({ id: 'ord-1' }),
       'RELEASED',
     );
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 
   it('refuses to store a settlement hash that is not a transaction hash, whatever the RPC said', async () => {
@@ -477,6 +491,7 @@ describe('IndexerService.applyEvent', () => {
     });
     expect(nonSeedWrites(prisma)).toEqual([]);
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
   });
 
@@ -572,6 +587,7 @@ describe('IndexerService.applyEvent', () => {
       data: { status: 'REFUNDED', settledStatus: 'REFUNDED', settledAt: expect.any(Date) },
     });
     expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'REFUNDED');
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'REFUNDED');
   });
 
   it('trade_created (FUNDED target) never touches settledAt', async () => {
@@ -677,7 +693,7 @@ describe('IndexerService.applyEvent', () => {
     it.each(['FUNDED', 'FIAT_PAID', 'DISPUTED'])(
       'a raise on a %s row writes its position and then the status and the event time, in two writes of one transaction, the first requiring a newer position',
       async (status) => {
-        const { svc, prisma, notifications, stellar, eventPos } = make(status, { stellarOverrides: neverRead() });
+        const { svc, prisma, notifications, stellar, eventPos, tx } = make(status, { stellarOverrides: neverRead() });
         const eventTime = '2026-03-04T05:06:07.000Z';
         expect(await svc.applyEvent(raised(at(900, 2, 0), { ledgerClosedAt: eventTime }))).toBe(1);
         const pos = eventPosOf(at(900, 2, 0));
@@ -685,7 +701,9 @@ describe('IndexerService.applyEvent', () => {
         expect(calls[0][0]).toEqual({ where: { id: 'ord-1', eventPos: { lt: pos } }, data: { eventPos: pos } });
         expect(calls[1][0]).toEqual({ where: { id: 'ord-1' }, data: { status: 'DISPUTED', disputeAt: new Date(eventTime) } });
         expect(eventPos()).toBe(pos);
+        expect(notifications.writeOrderStatus.mock.calls[0][0]).toBe(tx);
         expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'DISPUTED', { disputedAt: new Date(eventTime) });
+        expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
         expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
       },
     );
@@ -715,6 +733,7 @@ describe('IndexerService.applyEvent', () => {
         expect(await svc.applyEvent(raised(at(900), { ledgerClosedAt: '2026-03-04T05:06:07.000Z' }))).toBe(1);
         expect(prisma.order.updateMany.mock.calls[1][0].data).toMatchObject({ status: 'DISPUTED', disputeAt: new Date('2026-03-04T05:06:07.000Z') });
         expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'DISPUTED', { disputedAt: new Date('2026-03-04T05:06:07.000Z') });
+        expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
       },
     );
 
@@ -732,6 +751,7 @@ describe('IndexerService.applyEvent', () => {
       });
       expect(await svc.applyEvent(raised(at(900)))).toBe(0);
       expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+      expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
       expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
       expect(stellar.getTradeStatusStrict).not.toHaveBeenCalled();
       expect(eventPos()).toBe(eventPosOf(at(1000)));
@@ -761,6 +781,7 @@ describe('IndexerService.applyEvent', () => {
         expect(write[0].where.eventPos).toEqual({ lt: eventPosOf(at(101)) });
         expect(eventPos()).toBe(eventPosOf(at(103)));
         expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+        expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
         expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
       },
     );
@@ -801,6 +822,7 @@ describe('IndexerService.applyEvent', () => {
       expect(await svc.applyEvent(raiseEv())).toBe(1);
       expect(eventPos()).toBe(eventPosOf(at(800, 4, 1)));
       expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'DISPUTED', { disputedAt: new Date('2026-03-04T05:06:09.000Z') });
+      expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
       const writes = prisma.order.updateMany.mock.calls.length;
       expect(await svc.applyEvent(settleEv())).toBe(0);
       expect(await svc.applyEvent(raiseEv())).toBe(0);
@@ -828,6 +850,7 @@ describe('IndexerService.applyEvent', () => {
       const { svc, notifications } = make('RELEASED', { orderOverrides: { settledAt: new Date('2026-03-04T05:06:08.000Z') } });
       expect(await svc.applyEvent(raised(at(900), { ledgerClosedAt: '2026-03-04T05:06:08.000Z' }))).toBe(1);
       expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'DISPUTED', { disputedAt: new Date('2026-03-04T05:06:08.000Z') });
+      expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
     });
 
     it('a settlement whose stale chain answer carries settledAt 0 is dated by its ledger close time, in the past (F1)', async () => {
@@ -851,6 +874,7 @@ describe('IndexerService.applyEvent', () => {
         const write = prisma.order.updateMany.mock.calls.find((c: any) => c[0].data.resolution === 'released');
         expect(write[0].data.settledAt).toEqual(new Date('2020-01-02T03:04:05.000Z'));
         expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'pre', released: true }));
+        expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
       },
     );
 
@@ -898,6 +922,7 @@ describe('IndexerService.applyEvent', () => {
       const { svc, notifications } = make('RELEASED', { orderOverrides: { settledAt: new Date('2026-03-04T05:06:08.000Z') } });
       expect(await svc.applyEvent(raised(at(900), { ledgerClosedAt: '2026-03-04T05:06:07.000Z' }))).toBe(1);
       expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+      expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
       expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
     });
 
@@ -905,6 +930,7 @@ describe('IndexerService.applyEvent', () => {
       const { svc, notifications } = make('RELEASED', { orderOverrides: { settledAt: new Date('2026-03-04T05:06:08.000Z') } });
       expect(await svc.applyEvent(raised(at(900), { ledgerClosedAt: '2026-03-04T05:06:09.000Z' }))).toBe(1);
       expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'DISPUTED', { disputedAt: new Date('2026-03-04T05:06:09.000Z') });
+      expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
     });
 
     it('a raise and its pre-settlement verdict in one ledger both apply', async () => {
@@ -1206,6 +1232,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
 
     expect(stellar.getTradeStatusStrict).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'pre', released: true }));
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 
   it('OLD-contract event with NO post_settle key at all: treated as post_settle=false (graceful default)', async () => {
@@ -1236,6 +1263,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     expect(advanced).toBe(0);
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
 
     expect(stellar.getTradeStatusStrict).toHaveBeenCalledWith('CXXX', TRADE_ID_A);
@@ -1267,6 +1295,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     expect(prisma.indexedEvent.createMany).toHaveBeenCalledWith({ data: [{ id: eventAt(100, 0, 789).id }], skipDuplicates: true });
     expect(prisma.order.update).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'post', released: false, settledStatus: 'RELEASED' }));
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 
   it('post_settle=true, order already NOT DISPUTED (re-seen event / already reconciled): updateMany no-ops, no notify', async () => {
@@ -1284,6 +1313,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     });
     expect(advanced).toBe(0);
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
   });
 
@@ -1303,6 +1333,7 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
     ).rejects.toThrow('rpc down');
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
   });
 
@@ -1323,12 +1354,13 @@ describe('IndexerService.applyEvent — resolved (post-settlement, Phase 5A)', (
       expect(advanced).toBe(0);
       expect(prisma.order.updateMany).not.toHaveBeenCalled();
       expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+      expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
       expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
     },
   );
 });
 
-it('post_settle=true while the chain shows a newer round open: the verdict is recorded, the old round closes, both parties are told, once', async () => {
+it('post_settle=true while the chain shows a newer round open: the verdict is recorded and both parties are told, once', async () => {
   const { svc, prisma, notifications } = makeBase('DISPUTED', {
     stellarOverrides: { getTradeStatusStrict: jest.fn().mockResolvedValue({ status: 'DISPUTED' }) },
     orderContractId: 'CEVENTCONTRACT',
@@ -1349,6 +1381,7 @@ it('post_settle=true while the chain shows a newer round open: the verdict is re
     expect.objectContaining({ arm: 'post', released: true }),
   );
   expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+  expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
   expect(await svc.applyEvent(event)).toBe(0);
   expect(notifications.writeDisputeDecided).toHaveBeenCalledTimes(1);
 });
@@ -1408,6 +1441,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: expect.any(Date) },
     });
     expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'RELEASED');
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 
   it('direct released event: on-chain read returns null (not found) — falls back to new Date()', async () => {
@@ -1483,6 +1517,7 @@ describe('IndexerService.applyEvent — settledAt uses on-chain settled_at (Anal
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: expect.any(Date), resolution: 'released' },
     });
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'pre', released: true }));
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 });
 
@@ -1504,6 +1539,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     expect(userReputation.recordDisputeLost).toHaveBeenCalledTimes(1);
     expect(userReputation.recordDisputeLost).toHaveBeenCalledWith('GUSER', 'ord-1');
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'pre', released: false }));
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'REFUNDED');
   });
 
   it('WITHDRAW resolved released → user lost the dispute: recordDisputeLost(userAddress) called once', async () => {
@@ -1621,6 +1657,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     expect(advanced).toBe(1);
     expect(userReputation.recordDisputeLost).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'post', released: false, settledStatus: 'RELEASED' }));
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
   });
 
   it('post-settle: a verdict that upholds a released WITHDRAW blames the user who lost it', async () => {
@@ -1708,6 +1745,7 @@ describe('IndexerService.applyEvent — resolved dispute-loss accrual (Phase 6 �
     expect(advanced).toBe(1);
     expect(nonSeedWrites(prisma)).toHaveLength(1);
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'pre', released: false }));
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'REFUNDED');
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('recordDisputeLost failed'));
     warnSpy.mockRestore();
   });
@@ -1941,6 +1979,7 @@ describe('IndexerService.applyEvent — contractId guard (defense-in-depth)', ()
     expect(prisma.order.update).not.toHaveBeenCalled();
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('contract mismatch'));
     warnSpy.mockRestore();
@@ -1978,6 +2017,7 @@ describe('IndexerService.applyEvent — contractId guard (defense-in-depth)', ()
     expect(prisma.order.update).not.toHaveBeenCalled();
     expect(prisma.order.updateMany).not.toHaveBeenCalled();
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
     expect(notifications.writeDisputeDecided).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('missing contractId'));
     warnSpy.mockRestore();
@@ -2033,6 +2073,7 @@ describe('IndexerService.applyEvent — disputed/resolved split-replay window (s
     expect(advancedDisputed).toBe(1);
     expect(order.status).toBe('DISPUTED');
     expect(notifications.writeOrderStatus).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'DISPUTED', { disputedAt: expect.any(Date) });
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'DISPUTED');
 
     const value = nativeToScVal({ released: true, post_settle: true });
     const advancedResolved = await svc.applyEvent({
@@ -2044,6 +2085,7 @@ describe('IndexerService.applyEvent — disputed/resolved split-replay window (s
     expect(advancedResolved).toBe(1);
     expect(order.status).toBe('RELEASED');
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ arm: 'post', released: true, settledStatus: 'RELEASED' }));
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
 
     expect(userReputation.recordDisputeLost).not.toHaveBeenCalled();
   });
@@ -2263,7 +2305,8 @@ function makeBase(
     },
     adminAudit: { create: jest.fn().mockResolvedValue(undefined) },
   } as any;
-  prisma.$transaction = jest.fn(async (fn: any) => fn(prisma));
+  const tx = { ...prisma };
+  prisma.$transaction = jest.fn(async (fn: any) => fn(tx));
   const cfg = { rpcUrl: 'x', escrowContractId: 'CXXX', escrowContractIdsExtra: [], ...opts.cfgOverrides } as any;
   const notifications = { writeOrderStatus: jest.fn().mockResolvedValue(undefined), writeDisputeDecided: jest.fn().mockResolvedValue(undefined), emitOrderStatus: jest.fn() } as any;
   const stellar = {
@@ -2274,6 +2317,7 @@ function makeBase(
   return {
     svc: withDefaultPosition(new IndexerService(prisma, cfg, notifications, stellar, userReputation) as any),
     prisma,
+    tx,
     notifications,
     stellar,
     cfg,
@@ -2541,8 +2585,10 @@ describe('IndexerService.applyEvent — a verdict closes the dispute round (ADR 
     expect(await svc.applyEvent(midRound)).toBe(1);
     expect(await svc.applyEvent(midRound)).toBe(0);
 
+    expect(prisma.order.updateMany.mock.calls.filter((c: any) => c[0].data.resolution !== undefined)).toHaveLength(1);
     expect(prisma.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1' }, data: { resolution: 'released' } });
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'ord-1' }), 'RELEASED');
     expect(notifications.writeDisputeDecided).toHaveBeenCalledTimes(1);
   });
 
@@ -2553,7 +2599,7 @@ describe('IndexerService.applyEvent — a verdict closes the dispute round (ADR 
 
     expect(await svc.applyEvent(verdict(true))).toBe(1);
 
-    expect(row()).toMatchObject({ resolution: 'released', disputeBy: null, onChainDisputedBy: null, disputeAt: FILED_AT });
+    expect(row()).toMatchObject({ status: 'RELEASED', resolution: 'released', disputeBy: null, onChainDisputedBy: null, disputeAt: FILED_AT });
     expect(row().disputeClosedAt).toBeInstanceOf(Date);
     expect(tx.adminAudit.create).toHaveBeenCalledTimes(1);
     expect(notifications.writeDisputeDecided).toHaveBeenCalledWith(

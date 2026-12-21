@@ -161,5 +161,6 @@ describe('OrderStatusService.refreshOrderStatus — realtime emit on chain-confi
     );
 
     await expect(svc.getOrder('order-1', USER_ADDR)).resolves.toBeTruthy();
+    expect(prisma.order.updateMany).toHaveBeenCalled();
   });
 });

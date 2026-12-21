@@ -91,6 +91,7 @@ describe('a lock that lands after the provider stood down, against a real databa
     expect(after.lockTxHash).toBe(HASH);
     expect(after.eventPos).toBe(0n);
     expect(notifications.writeOrderStatus).not.toHaveBeenCalled();
+    expect(notifications.emitOrderStatus).not.toHaveBeenCalled();
   });
 
   let eventNo = 0;

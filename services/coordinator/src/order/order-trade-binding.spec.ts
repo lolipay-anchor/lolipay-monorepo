@@ -196,6 +196,8 @@ describe('OrderService — an on-chain trade must bind to the order before it co
         'DISPUTED',
         { disputedAt: new Date(raisedAt * 1000) },
       );
+      expect(first.notifications.emitOrderStatus).toHaveBeenCalledTimes(1);
+      expect(first.notifications.emitOrderStatus).toHaveBeenCalledWith(expect.objectContaining({ id: 'order-1' }), 'DISPUTED');
 
       const raced = makeSvc(
         { status: 'FIAT_PAID' },
@@ -211,6 +213,7 @@ describe('OrderService — an on-chain trade must bind to the order before it co
       await expect(raced.svc.cancelOrder('order-1', USER_ADDR)).rejects.toThrow('cannot cancel order at this stage');
       expect(raced.prisma.order.updateMany).toHaveBeenCalled();
       expect(raced.notifications.writeOrderStatus).not.toHaveBeenCalled();
+      expect(raced.notifications.emitOrderStatus).not.toHaveBeenCalled();
     });
   });
 
