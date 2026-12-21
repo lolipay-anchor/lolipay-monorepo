@@ -106,9 +106,14 @@ mark a funded deposit paid, inside that trade's deadline. That moves the trade o
 of the funded state, and the permissionless refund applies only to a funded
 trade. So the key can take a deposit off the automatic refund path and make the
 provider's recovery depend on a dispute and a resolver instead. It moves no money
-and names no destination: it co-signs only alongside the resolver, and early
-release is closed. That is a liveness cost rather than a custody one, and it is
-the honest ceiling of this key **on its own**. It is not the ceiling of the
+and names no destination. Every money move it co-signs also needs the resolver,
+the administrator after the resolver's window, or, through early release, the
+provider. Early release is closed today only because its list is empty, and the
+administrator can reopen it. After the key marks a deposit paid, the money moves
+only when the provider releases it or a dispute is decided. In every case the
+money can reach only the trade's own parties. That is a liveness cost rather than
+a custody one, as long as the provider confirms the money arrived before it
+releases. It is the honest ceiling of this key **on its own**. It is not the ceiling of the
 keystore that holds it. The remedy is a fresh deploy with a new attestor key. It
 is proposed and not done.
 
@@ -399,20 +404,22 @@ that lost its race cannot emit a phantom event.
 
 ## Authentication and authorisation
 
-- **Each request made with a token works out its role again.** The role claim
-  inside a token is deliberately ignored. Every such request needs an active
-  wallet link, and a SEP-10 token always gets the plain user role. The SEP-24
-  interactive pages are the exception: they carry their own credential and do
-  not work out a role. A provider's
-  role is read from its provider record on each request, so suspending a provider
-  takes effect on its next request: it gets no new orders and is no longer given
+- **Each HTTP request made with a token works out its role again.** The role
+  claim inside a token is deliberately ignored. Every such request needs an
+  active wallet link, and a SEP-10 token always gets the plain user role. The
+  SEP-24 interactive pages carry their own short-lived credential instead. They
+  also need an active wallet link, and they do not work out a role. The SEP-24
+  status page needs no credential at all, as described below. A provider's role
+  is read from its provider record on each request, so suspending or revoking a
+  provider takes effect on its next request: it gets no new orders and is no longer given
   a user's bank account to pay. Its orders whose USDC lock has not been seen yet
   are cancelled. If a withdrawal's lock lands after that, the order reopens. Only
-  a top-up lock that lands late is held back, and the order stays as it was. Where USDC is already locked, the provider can still release a
-  top-up that was paid. It can also mark any funded withdrawal as paid, whether or
+  a top-up lock that lands late is held back, and the order stays as it was,
+  unless a paid mark or a release for that trade then lands on chain. Where USDC
+  is already locked, the provider can still release a top-up that was paid. It can also mark any funded withdrawal as paid, whether or
   not it paid the user, until that trade's confirmation deadline. The contract
   does not check the provider's standing, and the service still builds that
-  transaction for a suspended provider. Once a withdrawal is marked paid, no
+  transaction for a suspended or revoked provider. Once a withdrawal is marked paid, no
   automatic refund applies. The user's remedy is a dispute, decided by the
   resolver. The provider can also take back its stake, after the staking
   contract's waiting time. A newly approved provider gets access without a new
@@ -529,24 +536,24 @@ Stated plainly rather than omitted.
   deployed again with the administrator and the resolver set in the constructor
   to two separate wallets, both held by one person off the host, so no key on the
   host holds either role on the new deployment. The old contracts will then be
-  paused, and the old role accounts locked on chain so that those accounts can no
-  longer sign. As the entry on administrator and resolver below says, one person
+  paused. Once every trade on the old escrow has settled and every dispute has
+  its verdict, the old role accounts will be locked on chain so that those
+  accounts can no longer sign. As the entry on administrator and resolver below says, one person
   holding both is still one party. This moves the keys off the host, it does not
   separate control. The escrow
   constructor requires the administrator's signature and refuses any two of the
-  administrator, resolver and attestor being equal (`:43-62`). The staking
-  constructor requires the administrator's signature
-  (`contracts/staking/src/lib.rs:29-38`) but does not refuse an administrator
-  equal to the resolver, so the new deployment will keep them distinct by choice
-  of addresses, not by a check. The contract code will be built off the host
+  administrator, resolver and attestor being equal. The staking constructor
+  requires the administrator's signature, but its current source does not refuse
+  an administrator equal to the resolver, so the deploy checks must keep them
+  distinct. The contract code will be built off the host
   from a tagged commit, with its hash published beside the deploy transactions.
   The administrator will get an offline backup signer, and the old administrator
   and resolver identities will be removed from the host keystore and from the
-  local and off-site backups that hold them. The evidence will be
+  host's local encrypted backups, which keep them for about 60 days. The evidence will be
   on chain: the deploy transactions signed by the administrator, and
   `get_config` on both contracts. What stays on the host is a new attestor
   key, which cannot move funds on its own but can mark a top-up paid, which stops the
-  escrow's permissionless refund (`refund`, `:376-380`) and leaves the provider to recover the
+  escrow's permissionless refund (`refund`) and leaves the provider to recover the
   USDC through a dispute; and the refund fee payer and SEP-10 signing key, which
   no contract names. Moving keys off the host covers the administrator and the
   resolver only. The resolver stays a single key, not a multisig, so the dispute-resolution entry
