@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+PATH="$HOME/.cargo/bin:/usr/bin:/bin"
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
 net=(--rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015")

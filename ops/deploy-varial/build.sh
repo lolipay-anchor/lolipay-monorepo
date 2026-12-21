@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+PATH="$HOME/.cargo/bin:/usr/bin:/bin"
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(cd "$here/../.." && pwd -P)
 cd "$root"

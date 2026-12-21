@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+PATH="$HOME/.cargo/bin:/usr/bin:/bin"
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
 horizon=https://horizon-testnet.stellar.org
