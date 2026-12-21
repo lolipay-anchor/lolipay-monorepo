@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import sys, re
+import sys, re, base64, binascii
 
 PLACEHOLDER = re.compile(
     r"your[_-]?|example|sample|dummy|placeholder|changeme|<[^>]+>|xxxx|test[_-]?key|redacted|\.\.\.",
@@ -18,11 +18,20 @@ PATTERNS = [
     (re.compile(r"(?i)(secret|private[_-]?key|seed|mnemonic|api[_-]?key|apikey|access[_-]?token|password|passwd|client[_-]?secret)\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"), "hardcoded credential"),
 ]
 
+SEED_AT = re.compile(r"(?=(S[A-Z2-7]{55}))")
+
+def is_seed(s):
+    raw = base64.b32decode(s)
+    return raw[0] == 0x90 and binascii.crc_hqx(raw[:-2], 0) == int.from_bytes(raw[-2:], "little")
+
 def main():
     text = sys.stdin.read()
     hits = []
     for line in text.splitlines():
         body = line[1:] if line.startswith("+") else line
+        if any(is_seed(m.group(1)) for m in SEED_AT.finditer(body)):
+            hits.append("Stellar secret seed")
+            continue
         for pat, label in PATTERNS:
             if any(not PLACEHOLDER.search(m.group(0)) for m in pat.finditer(body)):
                 hits.append(label)
