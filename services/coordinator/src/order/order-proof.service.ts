@@ -20,12 +20,13 @@ import {
   UploadedFileLike,
 } from './upload.util';
 import { UploadProofDto } from './dto/upload-proof.dto';
-import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidenceUploadKey } from './dispute.util';
+import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidenceUploadKey, holderOf } from './dispute.util';
 import { serializeOrderBase } from './order.serialize';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 import { disputeTimeFrom } from './order-status.service';
 import {
+  DISPUTE_HOLDER,
   STATEMENT_ALREADY_SAVED,
   STATEMENT_ANOTHER_ROUND,
   STATEMENT_FILE_NOT_STORED,
@@ -303,6 +304,7 @@ export class OrderProofService {
     }
 
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
+    if (holderOf(currentOrder) === role) throw new ConflictException(DISPUTE_HOLDER(orderId));
     const closedAt = currentOrder.disputeClosedAt ?? null;
     let existing: string[];
     try {

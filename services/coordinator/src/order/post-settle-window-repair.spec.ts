@@ -81,7 +81,7 @@ const chainWith = (row: any, postSettleDeadline: bigint | undefined) => async ()
 const CALLERS: Array<[string, (h: ReturnType<typeof make>, who: string) => Promise<unknown>, (r: any) => void]> = [
   ['buildRaiseDisputeTx', (h, who) => h.tx.buildRaiseDisputeTx('order-1', who), (r) => expect(r.xdr).toBe('raise-xdr')],
   ['postDispute', (h, who) => h.svc.postDispute('order-1', who, 'USDC_NOT_RELEASED', 'not received', undefined), (r) => expect(r.dispute_tx.xdr).toBe('raise-xdr')],
-  ['uploadDisputeEvidence', (h) => h.proof.uploadDisputeEvidence('order-1', USER, jpgFile() as any), (r) => expect(r.evidence_url).toMatch(/^evidence\/order-1-user/)],
+  ['uploadDisputeEvidence', (h, who) => h.proof.uploadDisputeEvidence('order-1', who, jpgFile() as any), (r) => expect(r.evidence_url).toMatch(/^evidence\/order-1-(user|lp)/)],
 ];
 
 describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadline is repaired from the chain before a dispute is refused (row 813)', (status) => {

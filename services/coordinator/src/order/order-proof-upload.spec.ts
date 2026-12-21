@@ -9,6 +9,7 @@ import { makeUserReputationStub, orderStatusFor, orderTxFor, orderProofFor } fro
 import { UploadedFileLike } from './upload.util';
 import { FakeObjectStorage } from '../storage/object-storage.fake';
 import { EVIDENCE_OBJECT_CAP } from './dispute.util';
+import { DISPUTE_HOLDER } from './dispute-statement.sentences';
 import { OrderController } from './order.controller';
 import { ServiceUnavailableException } from '@nestjs/common';
 import 'reflect-metadata';
@@ -455,6 +456,50 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       const { svc, tx, proofs } = makeSvc({ status: 'FIAT_PAID' });
       const result = await proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile());
       expect(result.evidence_url).toMatch(/^evidence\/order-1-lp-[0-9a-f-]{36}\.jpg$/);
+    });
+
+    describe('after settlement the holder of the USDC may not upload evidence', () => {
+      const settled = { settledAt: new Date() };
+
+      it('WITHDRAW RELEASED: the provider holds the USDC, is refused, and nothing is stored', async () => {
+        const { proofs, storage } = makeSvc({ status: 'RELEASED', ...settled });
+        const put = jest.spyOn(storage, 'putObject');
+        await expect(proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile())).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+        expect(put).not.toHaveBeenCalled();
+        expect(storage.size()).toBe(0);
+      });
+
+      it('WITHDRAW REFUNDED: the user holds the USDC, is refused, and nothing is stored', async () => {
+        const { proofs, storage } = makeSvc({ status: 'REFUNDED', ...settled });
+        const put = jest.spyOn(storage, 'putObject');
+        await expect(proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+        expect(put).not.toHaveBeenCalled();
+      });
+
+      it('TOP_UP RELEASED: the user holds the USDC and is refused', async () => {
+        const { proofs, storage } = makeSvc({ flow: 'TOP_UP', status: 'RELEASED', ...settled });
+        const put = jest.spyOn(storage, 'putObject');
+        await expect(proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+        expect(put).not.toHaveBeenCalled();
+      });
+
+      it('TOP_UP REFUNDED: the provider holds the USDC and is refused', async () => {
+        const { proofs, storage } = makeSvc({ flow: 'TOP_UP', status: 'REFUNDED', ...settled });
+        const put = jest.spyOn(storage, 'putObject');
+        await expect(proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile())).rejects.toThrow(DISPUTE_HOLDER('order-1'));
+        expect(put).not.toHaveBeenCalled();
+      });
+
+      it('the party who does not hold the USDC still uploads', async () => {
+        const a = makeSvc({ status: 'RELEASED', ...settled });
+        await expect(a.proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).resolves.toBeDefined();
+        const b = makeSvc({ status: 'REFUNDED', ...settled });
+        await expect(b.proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile())).resolves.toBeDefined();
+        const c = makeSvc({ flow: 'TOP_UP', status: 'RELEASED', ...settled });
+        await expect(c.proofs.uploadDisputeEvidence('order-1', LP_ADDR, jpgFile())).resolves.toBeDefined();
+        const d = makeSvc({ flow: 'TOP_UP', status: 'REFUNDED', ...settled });
+        await expect(d.proofs.uploadDisputeEvidence('order-1', USER_ADDR, jpgFile())).resolves.toBeDefined();
+      });
     });
 
     const OWN = /^evidence\/order-1-user-[0-9a-f-]{36}\.jpg$/;
