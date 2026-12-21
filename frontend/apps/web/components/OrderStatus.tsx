@@ -37,7 +37,7 @@ import { TrustlineNotice } from '@/components/TrustlineNotice'
 import { DisputeForm } from '@/components/DisputeForm'
 import { DISPUTE_GONE_PAGE_DECIDED, gonePageText, submitErrorText, type GoneOrder } from '@/lib/submit-text'
 import { useSignOrderTx, type SubmitFn } from '@/hooks/useSignOrderTx'
-import { DISPUTE_DECIDED_LINE, DISPUTE_DECIDED_SENTENCE, disputeFormKey, disputePhase, settledWithDispute } from '@lolipay/api-client'
+import { DISPUTE_DECIDED_LINE, DISPUTE_DECIDED_SENTENCE, disputeFormKey, disputePhase, settledWithDispute, supportLine as supportSentence } from '@lolipay/api-client'
 import { useRealtimeChannel } from '@/hooks/useRealtimeChannel'
 import { useToast } from '@/components/Toast'
 
@@ -243,6 +243,12 @@ export function OrderStatus({ id, submitFn }: Props) {
         {canPostSettleDispute ? DISPUTE_DECIDED_LINE : DISPUTE_DECIDED_SENTENCE}
       </p>
     ) : null
+
+  const supportLine = !canPostSettleDispute ? (
+    <p className="text-[12px] text-lp-ink-soft" data-testid="support-line">
+      {supportSentence(caseId(order.id))}
+    </p>
+  ) : null
 
   const paymentWindowClosed = pastDeadline || isPast(payDeadlineMs)
   const cannotRefresh =
@@ -630,6 +636,7 @@ export function OrderStatus({ id, submitFn }: Props) {
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
             {decidedLine}
+            {supportLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button
@@ -679,6 +686,7 @@ export function OrderStatus({ id, submitFn }: Props) {
             </p>
             <SettlementLink hash={order.settlement_tx_hash} className="text-[13px] font-semibold" />
             {decidedLine}
+            {supportLine}
             {canPostSettleDispute && (
               <div className="mt-1 flex flex-col items-center gap-1">
                 <button

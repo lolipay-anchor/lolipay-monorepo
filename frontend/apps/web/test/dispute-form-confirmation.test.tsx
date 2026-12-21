@@ -155,7 +155,7 @@ describe('DisputeForm: the chain decides, not the network taking the transaction
     ],
     [
       'this dispute has already been resolved',
-      'Each party can open only one dispute after an order is settled. You already opened yours on this order, and it has been decided, so you cannot open another. Nothing was sent to the network.',
+      'You can open only one dispute on an order after it is settled. You already opened yours on this order, and it has been decided, so you cannot open another. Nothing was sent to the network.',
     ],
   ])('shows the app text for the server text "%s"', async (raw, shown) => {
     mockPostDispute.mockRejectedValue(new ApiError(409, raw))

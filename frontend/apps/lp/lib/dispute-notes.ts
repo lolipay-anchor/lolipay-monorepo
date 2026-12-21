@@ -1,4 +1,4 @@
-import { settledWithDispute } from '@lolipay/api-client'
+import { DISPUTE_RULE, settledWithDispute } from '@lolipay/api-client'
 import type { Order } from '@lolipay/api-client'
 
 export type DisputeNote = {
@@ -33,7 +33,7 @@ function ending(newest: Newest, signed: boolean) {
       : 'A dispute is open on it now, and no other one can be opened while it is open.'
   }
   if (settledAndDecided(newest)) {
-    return 'A dispute was opened on it before, by you or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another.'
+    return `A dispute was opened on it before, by you or by someone else, and it has been decided. ${DISPUTE_RULE}`
   }
   return 'Check the order before you press Open dispute again. An earlier try that was not confirmed may have opened one.'
 }

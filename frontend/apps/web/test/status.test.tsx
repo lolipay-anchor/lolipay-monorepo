@@ -726,10 +726,11 @@ describe('OrderStatus component', () => {
     expect(screen.getByTestId('dispute-reason-PAYMENT_NOT_RECEIVED')).toBeTruthy()
   })
 
-  it('RELEASED: shows the post-settle dispute link + dated deadline when post_settle_dispute_until is present and future', async () => {
+  it('RELEASED: shows (withdrawal, the user is not the USDC holder) the post-settle dispute link + dated deadline when post_settle_dispute_until is present and future', async () => {
     const order: Order = {
       ...BASE_ORDER,
       id: 'ord-ps1',
+      flow: 'WITHDRAW',
       status: 'RELEASED',
       post_settle_dispute_until: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
     }

@@ -1,4 +1,4 @@
-import { DISPUTE_ONE_ONLY_ERROR, DISPUTE_ONE_ONLY_RAW } from '@lolipay/api-client'
+import { DISPUTE_ONE_ONLY_ERROR, DISPUTE_ONE_ONLY_RAW, DISPUTE_RULE } from '@lolipay/api-client'
 import { SUBMISSION_WINDOW_CLOSED } from '@lolipay/wallet'
 import { OutcomeUnknown, NetworkRefused, retryAfter, retryAtMs, TRY_AGAIN_LATER } from '@/hooks/useSignOrderTx'
 
@@ -77,7 +77,7 @@ export const DISPUTE_GONE_PAGE =
   'Your last try did not open a dispute. Nothing from it was sent to the network, even if you signed. If an earlier try was not confirmed, it may have opened one, so reload this page first. If you still need a dispute and this page offers one, open it again.'
 
 export const DISPUTE_GONE_PAGE_DECIDED =
-  'Your try to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute was opened on this order before, by an earlier try of yours or by someone else, and it has been decided. Each party can open only one dispute after an order is settled. If you have already used yours on this order, you cannot open another. Check the order below.'
+  `Your try to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute was opened on this order before, by an earlier try of yours or by someone else, and it has been decided. ${DISPUTE_RULE} Check the order below.`
 
 export const DISPUTE_GONE_PAGE_OPEN =
   'One of your tries to open a dispute was stopped. It was not sent to the network, even if you signed. A dispute is open on this order now, and no other one can be opened while it is open.'
