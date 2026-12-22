@@ -38,7 +38,7 @@ steps="steps: admin-signers prove-backup resolver-signers check upload-escrow de
 stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
 curl() { "${clean[@]}" curl -q "$@"; }
 python3() { "${clean[@]}" python3 "$@"; }
-git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 git -c core.fsmonitor= "$@"; }
+git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 git --work-tree="$root" -c core.fsmonitor= "$@"; }
 shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
 
 no_dotenv() {
