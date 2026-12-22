@@ -66,7 +66,7 @@ describe('a funded deposit whose person is not accepted is held back in the wall
     expect(matched.message ?? '').not.toBe(HOLD);
   });
 
-  it('the status page says one text to every reader, and it no longer shares its first sentence with the wallet message', () => {
+  it('the hidden-account paragraph is a fixed constant, and the wallet message no longer shares its first sentence with it', () => {
     expect(PAYMENT_HIDDEN_PARAGRAPHS[0]).toBe('Do not send rupiah for this deposit. This page does not show an account to pay.');
     expect(HOLD.startsWith('Do not send rupiah for this deposit now.')).toBe(true);
   });

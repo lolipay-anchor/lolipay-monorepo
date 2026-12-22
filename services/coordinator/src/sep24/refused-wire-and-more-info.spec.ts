@@ -104,15 +104,14 @@ function moreInfoService(who: 'plain' | 'screened' | 'refused', order: Record<st
   return new Sep24Service(prisma, cfg, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, { isConfigured: false } as any);
 }
 
-const MI0 = '<p>Do not send rupiah for this deposit. This page does not show an account to pay.</p>';
-const MI1 = '<p>If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
+const MI_AWAITING =
+  '<p>This page shows no payment details, whoever opens it. The screen for this deposit is in the window the wallet opened for it. The link below can show that screen here, but only in the browser that showed that window, and only for a limited time.</p><p><a href="/sep24/interactive/tx-1">Open the screen for this deposit (only in the browser that showed its window)</a></p><p>If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 const FOOTER = '<p>If something is wrong with this deposit, write to support@lolipay.app.</p>';
 
 describe('the more-info page for a refused depositor', () => {
   it('hides the account and tells them to write to support', async () => {
     const html = await moreInfoService('refused', base('FUNDED', { settledAt: null })).moreInfo('tx-1');
-    expect(html).toContain(MI0);
-    expect(html).toContain(MI1);
+    expect(html).toContain(MI_AWAITING);
     expect(html).not.toContain('ACCT-SECRET-999');
     expect(html).not.toContain('sign in as described below');
     expect(html).not.toMatch(/refus|identity|verif/i);
@@ -128,16 +127,17 @@ describe('the more-info page for a refused depositor', () => {
     }
   });
 
-  it('gives a person who is not refused the same hidden paragraphs and the same support footer', async () => {
+  it('gives a person who is not refused the same page-owned text and the same support footer', async () => {
     const html = await moreInfoService('plain', base('FUNDED', { settledAt: null })).moreInfo('tx-1');
-    expect(html).toContain(MI0);
+    expect(html).toContain(MI_AWAITING);
     expect(html).toContain(FOOTER);
     expect(html).not.toContain('app.lolipay.app');
   });
 
-  it('positive control: a screened person still sees the account at FUNDED', async () => {
+  it('a screened person no longer sees the account on this page, and gets the page everyone gets', async () => {
     const html = await moreInfoService('screened', base('FUNDED', { settledAt: null })).moreInfo('tx-1');
-    expect(html).toContain('ACCT-SECRET-999');
+    expect(html).not.toContain('ACCT-SECRET-999');
+    expect(html).toBe(await moreInfoService('refused', base('FUNDED', { settledAt: null })).moreInfo('tx-1'));
   });
 
   it('leaves a refused withdrawer\'s footer as it was', async () => {

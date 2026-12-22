@@ -1,4 +1,5 @@
 import { Sep24Service } from './sep24.service';
+import { mintInteractiveToken } from './interactive-token';
 import { explorerTxUrl } from './explorer-url';
 
 const TESTNET = 'Test SDF Network ; September 2015';
@@ -26,6 +27,29 @@ function service(order: Record<string, unknown>) {
     kycRequireAml: true,
   } as any;
   return new Sep24Service(prisma, cfg, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, { isConfigured: false } as any);
+}
+
+function popup(order: Record<string, unknown>) {
+  const full = { id: 'order-1', personId: 'person-1', rail: 'BANK', lpPaymentLabel: null, userClaimedPaidAt: null, ...order };
+  const row = { id: 'tx-1', orderId: 'order-1', stellarAccount: 'GABC', personId: 'person-1', startedAt: new Date('2026-09-05T17:00:00.000Z'), flow: 'TOP_UP', order: full };
+  const accepted = { customerRef: 'GABC', personId: 'person-1', status: 'ACCEPTED', screenedAt: new Date(), deliveredAt: new Date() };
+  const prisma: any = {
+    sep24Transaction: { findUnique: jest.fn(async () => row) },
+    order: { findUnique: jest.fn(async () => full) },
+    kycVerification: { findUnique: jest.fn(async () => accepted), findFirst: jest.fn(async (a: any) => (a?.where?.status === 'REJECTED' ? null : accepted)) },
+  };
+  const cfg = {
+    anchorBaseUrl: 'https://api.lolipay.app',
+    usdcAssetCode: 'USDC',
+    usdcAssetIssuer: 'GISSUER',
+    networkPassphrase: TESTNET,
+    kycRequireAml: true,
+    jwtSecret: ['unit', 'test', 'key', '0123456789'].join('-'),
+    jwtIssuer: 'https://lolipay.app',
+    jwtAudience: 'lolipay-app',
+  } as any;
+  const svc = new Sep24Service(prisma, cfg, {} as any, {} as any, {} as any, { lookupPerson: async () => ({ id: 'person-1' }) } as any, {} as any, { refreshOrderStatus: async () => full } as any, { isConfigured: false } as any);
+  return svc.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GABC'));
 }
 
 const baseOrder = {
@@ -64,8 +88,8 @@ describe('the more-info page of a deposit', () => {
     expect(html).not.toContain('stellar.expert');
   });
 
-  it('tells a funded depositor where to send the rupiah, with the amount, the reference and the deadline, so a wallet that closed the popup still has them', async () => {
-    const html = await service({
+  it('tells a funded depositor, in the popup screen, where to send the rupiah, with the amount, the reference and the deadline', async () => {
+    const html = await popup({
       ...baseOrder,
       status: 'FUNDED',
       settlementTxHash: null,
@@ -73,11 +97,25 @@ describe('the more-info page of a deposit', () => {
       lpPaymentDetails: 'BCA 1234567890 a.n. Budi <Santoso>',
       ref: 'LP-42',
       payDeadline: 1_800_000_000n,
-    }).moreInfo('tx-1');
+    });
     expect(html).toContain('Send <strong>200.000</strong> IDR to:');
     expect(html).toContain('<pre dir="ltr">BCA 1234567890 a.n. Budi &lt;Santoso&gt;</pre>');
     expect(html).toContain('Reference: <strong>LP-42</strong>');
     expect(html).toContain('<strong>Send it before <time datetime="2027-01-15T08:00:00.000Z">15 January 2027 at 15:00 WIB</time>.</strong>');
+  });
+
+  it('shows the same funded depositor no account, amount, reference or deadline on the public page, and no status line', async () => {
+    const html = await service({
+      ...baseOrder,
+      status: 'FUNDED',
+      settlementTxHash: null,
+      settledAt: null,
+      lpPaymentDetails: 'BCA 1234567890 a.n. Budi <Santoso>',
+      ref: 'LP-42',
+      payDeadline: 4_000_000_000n,
+    }).moreInfo('tx-1');
+    for (const gone of ['How to pay', 'BCA', 'Santoso', 'LP-42', 'Send <strong>', 'Send it before', 'Status:']) expect(html).not.toContain(gone);
+    expect(html).toContain('href="/sep24/interactive/tx-1"');
   });
 
   it('tells a depositor to put the reference in the transfer note, on the line after the reference itself, because the provider recognises the payment by it', async () => {
@@ -90,7 +128,7 @@ describe('the more-info page of a deposit', () => {
       ref: 'LP-42',
       payDeadline: 1_800_000_000n,
     };
-    const html = await service(funded).moreInfo('tx-1');
+    const html = await popup(funded);
     expect(html).toContain('<p>Reference: <strong>LP-42</strong></p><p>Put this reference in the transfer note.</p>');
     expect(html.indexOf('Put this reference in the transfer note.')).toBeGreaterThan(html.indexOf('Reference: <strong>LP-42</strong>'));
   });
@@ -105,7 +143,7 @@ describe('the more-info page of a deposit', () => {
       ref: null,
       payDeadline: 1_800_000_000n,
     };
-    const html = await service(funded).moreInfo('tx-1');
+    const html = await popup(funded);
     expect(html).toContain('How to pay');
     expect(html).not.toContain('Put this reference in the transfer note.');
     expect(html).not.toContain('Reference:');
@@ -122,11 +160,15 @@ describe('the more-info page of a deposit', () => {
       payDeadline: 1_800_000_000n,
       confirmDeadline: 1_800_001_800n,
     };
+    const unclaimedPopup = await popup({ ...funded, userClaimedPaidAt: null });
+    expect(unclaimedPopup).toContain('How to pay');
+    expect(unclaimedPopup).toContain('BCA 1234567890');
+    expect(unclaimedPopup).toContain('Send it before');
     const unclaimed = await service({ ...funded, userClaimedPaidAt: null }).moreInfo('tx-1');
-    expect(unclaimed).toContain('Status: <strong>pending_user_transfer_start</strong>');
-    expect(unclaimed).toContain('How to pay');
-    expect(unclaimed).toContain('BCA 1234567890');
-    expect(unclaimed).toContain('Send it before');
+    expect(unclaimed).not.toContain('Status:');
+    expect(unclaimed).not.toContain('How to pay');
+    expect(unclaimed).not.toContain('BCA 1234567890');
+    expect(unclaimed).not.toContain('Send it before');
     expect(unclaimed).not.toContain('/paid');
 
     const claimed = await service({ ...funded, userClaimedPaidAt: new Date('2026-09-25T00:00:00.000Z') }).moreInfo('tx-1');

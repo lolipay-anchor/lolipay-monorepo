@@ -59,6 +59,16 @@ export const PAYMENT_HIDDEN_PARAGRAPHS = [
   'If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.',
 ] as const;
 
+const MORE_INFO_AWAITING_PARAGRAPH =
+  'This page shows no payment details, whoever opens it. The screen for this deposit is in the window the wallet opened for it. The link below can show that screen here, but only in the browser that showed that window, and only for a limited time.';
+
+const MORE_INFO_AWAITING_LINK_TEXT = 'Open the screen for this deposit (only in the browser that showed its window)';
+
+const DISPUTE_UNDECIDED_SENTENCE = 'This page cannot tell you when or how it will be decided.';
+
+const DISPUTE_APP_POINTER_SENTENCE =
+  'To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence.';
+
 const MORE_INFO_REFUNDED_MESSAGE =
   'This deposit closed without completing, so the escrow returned the USDC to the provider and sent none to you. If you sent no rupiah, there is nothing to do. If you did, keep your receipt and write to support@lolipay.app.';
 
@@ -98,9 +108,29 @@ function ownOrder<T extends { personId: string }>(row: { personId: string; order
   return row.order && row.order.personId === row.personId ? row.order : null;
 }
 
-function endedDepositText(status: string | undefined): string | null {
-  if (status === 'EXPIRED' || status === 'CANCELLED') return DEPOSIT_CLOSED_MESSAGE;
-  if (status === 'REFUNDED') return MORE_INFO_REFUNDED_MESSAGE;
+function awaitingTransfer(
+  flow: string,
+  o: { status: string; payDeadline: bigint | null; userClaimedPaidAt: Date | null } | null,
+  now: number,
+): boolean {
+  return flow === 'TOP_UP' && !!o && o.status === 'FUNDED' && !o.userClaimedPaidAt && Number(o.payDeadline) * 1000 > now;
+}
+
+const textOf = (sentence: string): string => `<p>${escapeHtml(sentence)}</p>`;
+
+function pageOwnedText(flow: string, o: { status: string; payDeadline: bigint | null; userClaimedPaidAt: Date | null } | null, now: number, id: string, popupLink: string): string | null {
+  if (flow === 'TOP_UP') {
+    if (awaitingTransfer(flow, o, now)) {
+      return `${textOf(MORE_INFO_AWAITING_PARAGRAPH)}<p>${popupLink}</p>${textOf(PAYMENT_HIDDEN_PARAGRAPHS[1])}`;
+    }
+    if (o?.status === 'EXPIRED' || o?.status === 'CANCELLED') return textOf(DEPOSIT_CLOSED_MESSAGE);
+    if (o?.status === 'REFUNDED') return textOf(MORE_INFO_REFUNDED_MESSAGE);
+    if (o?.status === 'DISPUTED') {
+      return `${textOf(`A dispute is open on this deposit. ${DISPUTE_UNDECIDED_SENTENCE}`)}<p>Do not send rupiah for this deposit. If you already sent some, keep your transfer receipt and this transaction id: <strong>${escapeHtml(id)}</strong>.</p>`;
+    }
+    return null;
+  }
+  if (o?.status === 'DISPUTED') return textOf(`A dispute is open on this withdrawal. ${DISPUTE_UNDECIDED_SENTENCE}`);
   return null;
 }
 
@@ -827,7 +857,7 @@ export class Sep24Service {
       '<p>A dispute is open on this deposit. It is reviewed and then decided, and we cannot tell you how long that takes.</p>',
       o.settledAt ? '' : '<p>The USDC stays in escrow until the dispute is decided.</p>',
       `<p>Do not send rupiah for this deposit. If you already sent some, keep your transfer receipt${receiptClause(o.ref)} this transaction id: <strong>${escapeHtml(id)}</strong>.</p>`,
-      '<p>To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence.</p>',
+      `<p>${DISPUTE_APP_POINTER_SENTENCE}</p>`,
     ].join('');
   }
 
@@ -854,9 +884,8 @@ export class Sep24Service {
     } | null;
   }, now: number): string {
     const o = row.order;
-    if (row.flow !== 'TOP_UP' || !o || o.status !== 'FUNDED' || o.userClaimedPaidAt) return '';
-    if (!o.payDeadline || Number(o.payDeadline) * 1000 <= now) return '';
-    const due = timeTag(o.payDeadline);
+    if (!o || !awaitingTransfer(row.flow, o, now)) return '';
+    const due = timeTag(o.payDeadline as bigint);
     const destination = o.lpPaymentLabel
       ? ` to the <span dir="ltr">${escapeHtml(o.lpPaymentLabel)}</span> ${escapeHtml(RAIL_WORDS[o.rail])} below`
       : ' to';
@@ -887,31 +916,33 @@ export class Sep24Service {
   async moreInfo(id: string, withdrawalOnly = false): Promise<string> {
     const row = await this.prisma.sep24Transaction.findUnique({
       where: { id },
-      include: { order: { select: { ...ORDER_FIELDS, lpPaymentDetails: true } } },
+      include: { order: { select: ORDER_FIELDS } },
     });
     if (!row || (withdrawalOnly && row.flow !== 'WITHDRAW')) {
       throw new NotFoundException('this anchor holds no such transaction');
     }
     const now = Date.now();
-    const people = await this.screenedPeople([row.personId]);
-    const tx = this.dressRow(row, { screened: people.screened, refused: new Set() }, now);
+    const tx = this.dressRow(row, { screened: new Set(), refused: new Set() }, now);
     const order = ownOrder(row);
-    const settled = tx.status === 'completed' || tx.status === 'refunded' ? (order?.settlementTxHash ?? null) : null;
+    const status = sep24Status(order, row.flow);
+    const settled = status === 'completed' || status === 'refunded' ? (order?.settlementTxHash ?? null) : null;
     const deposit = row.flow === 'TOP_UP';
     const noun = deposit ? 'deposit' : 'withdrawal';
-    const offered = this.paymentLine({ flow: row.flow, order }, now);
-    const payment = offered && !people.screened.has(row.personId) ? `<p>${PAYMENT_HIDDEN_PARAGRAPHS[0]}</p><p>${PAYMENT_HIDDEN_PARAGRAPHS[1]}</p>` : offered;
-    const ended = deposit ? endedDepositText(order?.status) : null;
+    const popupLink = `<a href="${escapeHtml(this.formAction(id, ''))}">${escapeHtml(MORE_INFO_AWAITING_LINK_TEXT)}</a>`;
+    const owned = pageOwnedText(row.flow, order, now, id, popupLink);
     const footer = deposit
       ? '<p>If something is wrong with this deposit, write to support@lolipay.app.</p>'
-      : '<p>If something is wrong with this withdrawal, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>';
+      : order?.status === 'DISPUTED'
+        ? `<p>${DISPUTE_APP_POINTER_SENTENCE}</p>`
+        : '<p>If something is wrong with this withdrawal, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>';
+    const statusLine = deposit && order?.status === 'FUNDED' && !order.userClaimedPaidAt ? '' : `<p>Status: <strong>${escapeHtml(status)}</strong></p>`;
     return page(
       `lolipay ${noun}`,
       [
-        `<p>Status: <strong>${escapeHtml(tx.status)}</strong></p>`,
+        statusLine,
         `<p>Started: ${escapeHtml(tx.started_at)}</p>`,
-        payment || (ended ? `<p>${ended}</p>` : tx.message ? `<p>${escapeHtml(tx.message)}</p>` : ''),
-        this.settlementLine(tx.status, settled),
+        owned ?? (tx.message ? `<p>${escapeHtml(tx.message)}</p>` : ''),
+        this.settlementLine(status, settled),
         footer,
       ].join(''),
     );
