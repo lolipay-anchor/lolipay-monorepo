@@ -110,7 +110,7 @@ function keysDiffering(a: Record<string, any>, b: Record<string, any>): string[]
   return [...all].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
 }
 
-describe('a depositor who told the popup they sent the rupiah is no longer shown the provider account by the order API', () => {
+describe('a depositor who told the popup they sent the rupiah is no longer shown the provider account by getOrder, and listOrders never carries the account in any status', () => {
   it('C1 withholds the account, the institution and any marker from a claimed, verified depositor before the deadline, and the whole body names neither', async () => {
     const { svc } = build(claimed());
     const body = await svc.getOrder('order-1', USER_ADDR);
@@ -169,7 +169,7 @@ describe('a depositor who told the popup they sent the rupiah is no longer shown
     const revealing: string[] = [];
     for (const status of ALL_STATUSES) {
       const body = await build(row({ status })).svc.getOrder('order-1', USER_ADDR);
-      if (body.payment_instructions === LP_BANK && body.payment_institution === LP_LABEL) revealing.push(status);
+      if (body.payment_instructions === LP_BANK || body.payment_institution === LP_LABEL) revealing.push(status);
     }
     expect(ALL_STATUSES.length).toBeGreaterThan(REVEALING.length);
     expect(revealing.sort()).toEqual(REVEALING);
@@ -188,6 +188,19 @@ describe('a depositor who told the popup they sent the rupiah is no longer shown
     expect(text).not.toContain('payment_instructions');
     expect(text).not.toContain('payment_institution');
     expect(wire(body).user_claimed_paid_at).toBe(CLAIMED_AT.toISOString());
+  });
+
+  it.each(ALL_STATUSES)('C7 in %s: the depositor listOrders body carries no account, institution or provider string, claimed or not', async (status) => {
+    for (const make of [row, claimed]) {
+      const { svc } = build(make({ status }));
+      const rows = await svc.listOrders(USER_ADDR);
+      expect(rows).toHaveLength(1);
+      const text = JSON.stringify(rows);
+      expect(text).not.toContain(LP_BANK);
+      expect(text).not.toContain(LP_LABEL);
+      expect(text).not.toContain('payment_instructions');
+      expect(text).not.toContain('payment_institution');
+    }
   });
 
   it('C-2 twin: the provider caller of getOrder gets a deep-equal body whether or not the order is claimed', async () => {
