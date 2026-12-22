@@ -24,7 +24,7 @@ import { OrderStatusService, REFRESH_FROM_CHAIN_STATUSES } from '../order/order-
 import { accountOf } from '../sep10/account-signers.service';
 import { AppConfigService } from '../config/app-config.service';
 import { baseUnitsToUsdc, fiatDigits, fiatInputAccepted, FIAT_INPUT_REFUSAL, quoteFiat, splitFees } from '../money/money';
-import { DEPOSIT_CLOSED_MESSAGE, DEPOSIT_REFUNDED_REFUSED_MESSAGE, serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
+import { DEPOSIT_CLOSED_MESSAGE, EARLY_CLAIMER_SENTENCES, DEPOSIT_REFUNDED_REFUSED_MESSAGE, serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
 import {
   SEP24_INTERACTIVE_LINK_TTL_SECS,
   mintInteractiveToken,
@@ -545,7 +545,7 @@ export class Sep24Service {
         ? [
             '<p>The provider has to see the money in their own account before the USDC can be released. We cannot tell you how long that takes.</p>',
             `<p>If it is not confirmed by <strong>${timeTag(refundAtSecs)}</strong>, the escrow can be returned to the provider and this deposit closes without one. <strong>Keep your transfer receipt.</strong></p>`,
-            '<p>If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.</p>',
+            `<p>${EARLY_CLAIMER_SENTENCES}</p>`,
           ]
         : [
             `<p>The provider was asked to check their own account for it, and the time for that ran out at <strong>${timeTag(refundAtSecs)}</strong>. This anchor can no longer record the transfer as received, and from that time the escrow can be returned to the provider — that route is open on chain to anyone, including them.</p>`,

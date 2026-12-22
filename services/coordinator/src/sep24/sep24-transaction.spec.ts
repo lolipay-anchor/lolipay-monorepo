@@ -308,8 +308,9 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
         BASE,
       );
       expect(out.message).toBe(
-        'You told this anchor you sent the rupiah, and the provider has been asked to check their account. Do not send it a second time. Keep your transfer receipt. If it is not confirmed by 2 October 2096 at 15:06 WIB, the escrow can be returned to the provider and this deposit closes.',
+        'You told this anchor you sent the rupiah, and the provider has been asked to check their account. Do not send it a second time. Keep your transfer receipt. If it is not confirmed by 2 October 2096 at 15:06 WIB, the escrow can be returned to the provider and this deposit closes. If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.',
       );
+      expect(out.message).toContain('If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.');
       expect(out.message).not.toMatch(/^send the rupiah/i);
       expect(out.message).not.toMatch(/nothing further is needed from you/i);
     });
@@ -325,6 +326,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
         expect(out.message).toBe(
           'You told this anchor you sent the rupiah, and the provider has been asked to check their account. The time to send it has passed — do not start a transfer now. Keep your transfer receipt. One already sent can still be confirmed until 9 September 2001 at 09:46 WIB; after that anyone, including the provider, can return the escrow to them.',
         );
+        expect(out.message).not.toMatch(/do not mark it as paid|send nothing now/i);
       } finally {
         jest.useRealTimers();
       }
@@ -342,6 +344,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
           'You told this anchor you sent the rupiah. The time to confirm it has passed, and anyone, including the provider, can now return the escrow to them. Do not send any more money for this deposit. Keep your transfer receipt.',
         );
         expect(out.message).not.toContain('WIB');
+        expect(out.message).not.toMatch(/do not mark it as paid/i);
       } finally {
         jest.useRealTimers();
       }
