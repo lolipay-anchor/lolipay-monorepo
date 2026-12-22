@@ -341,7 +341,7 @@ export class OrderProofService {
           throw disputeUnchecked(orderId);
         });
       if (probe === null) throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
-      if (probe && !(await this.status.tradeBindsToOrder(probe, refreshed))) {
+      if (!(await this.status.tradeBindsToOrder(probe, refreshed))) {
         throw new ConflictException(EVIDENCE_NEEDS_SUPPORT(orderId));
       }
     }

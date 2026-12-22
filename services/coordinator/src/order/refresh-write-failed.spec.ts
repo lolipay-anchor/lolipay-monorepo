@@ -302,6 +302,22 @@ describe('a status refresh that could not be written no longer decides on the st
       expect(await storage.listKeys('evidence/')).toEqual([]);
     });
 
+    it('T47: a TOP_UP row whose provider stands down between the two strict reads: the evidence 409 that sends to support, nothing stored', async () => {
+      const matched = row({ status: 'MATCHED' });
+      const readOf = (r: Read) => make(matched, null, r, false).stellar.getTradeStatusStrict.getMockImplementation();
+      const { proof, storage, stellar, prisma } = make(matched, null, null, false);
+      stellar.getTradeStatusStrict.mockImplementation(readOf({ status: 'FUNDED' }));
+      prisma.lp.findUnique.mockImplementation(async () => ({
+        status: stellar.getTradeStatusStrict.mock.calls.length < 2 ? 'APPROVED' : 'SUSPENDED',
+        personId: null,
+      }));
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(stellar.getTradeStatusStrict).toHaveBeenCalledTimes(2);
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(EVIDENCE_NEEDS_SUPPORT('order-1'));
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
     it('T43: the first strict read binds and the second returns a trade that does not: the evidence 409 that sends to support, nothing stored', async () => {
       const matched = () => row({ flow: 'WITHDRAW', status: 'MATCHED' });
       const readOf = (r: Read) => make(matched(), null, r, false).stellar.getTradeStatusStrict.getMockImplementation();
@@ -469,6 +485,15 @@ describe('a status refresh that could not be written no longer decides on the st
         const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
         expect(e.getStatus()).toBe(409);
         expect(e.message).toBe(PROOF_NOT_RECORDED('order-1'));
+      });
+
+      it('T46: at exactly the confirm deadline second by the coordinator clock, the same row still says not-recorded, as the contract refuses the refund and accepts mark-paid there', async () => {
+        at(CLOCK);
+        const { proof, storage } = make(funded(CLOCK, 'MATCHED'), { status: 'FUNDED' }, { status: 'FUNDED' }, true);
+        const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+        expect(e.getStatus()).toBe(409);
+        expect(e.message).toBe(PROOF_NOT_RECORDED('order-1'));
+        expect(await storage.listKeys('proofs/')).toEqual([]);
       });
     });
   });
