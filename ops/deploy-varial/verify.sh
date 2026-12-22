@@ -20,7 +20,8 @@ fixed_token=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
 stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
 curl() { "${clean[@]}" curl -q "$@"; }
 python3() { "${clean[@]}" python3 "$@"; }
-git() { "${clean[@]}" git "$@"; }
+git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 git "$@"; }
+shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
 
 no_dotenv() {
   local dir=$work
@@ -88,6 +89,7 @@ echo "mode: $mode"
 hashes=${HASHES:-$here/out/WASM.sha256}
 [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
 tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/home" "$tmp/work"
 work=$(cd "$tmp/work" && pwd -P)

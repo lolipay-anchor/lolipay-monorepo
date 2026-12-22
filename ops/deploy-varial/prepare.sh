@@ -37,7 +37,8 @@ steps="steps: admin-signers prove-backup resolver-signers check upload-escrow de
 stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
 curl() { "${clean[@]}" curl -q "$@"; }
 python3() { "${clean[@]}" python3 "$@"; }
-git() { "${clean[@]}" git "$@"; }
+git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 git "$@"; }
+shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
 
 no_dotenv() {
   local dir=$work
@@ -423,6 +424,7 @@ hashes=$(realpath -m -- "${HASHES:-$here/out/WASM.sha256}")
 admin_state=
 mkdir -p "$out"
 home=$(mktemp -d)
+home=$(cd "$home" && pwd -P)
 mkdir "$home/home" "$home/work"
 work=$(cd "$home/work" && pwd -P)
 trap 'status=$?; [[ $status -eq 0 ]] || rm -f "$out/$step.xdr"; rm -rf "$home"' EXIT

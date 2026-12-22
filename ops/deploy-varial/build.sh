@@ -22,15 +22,22 @@ for file in "$HOME/.cargo/config" "$HOME/.cargo/config.toml"; do
 done
 tools=(env -i HOME="$HOME" PATH="$bin:/usr/bin:/bin" CARGO_BUILD_JOBS=4 STELLAR_NO_UPDATE_CHECK=1)
 target=$(mktemp -d)
+target=$(cd "$target" && pwd -P)
 trap 'rm -rf "$target"' EXIT
 mkdir "$target/home"
-git() { env -i HOME="$target/home" PATH=/usr/bin:/bin git --work-tree="$root" -c core.fsmonitor= -c core.untrackedCache=false "$@"; }
+git() { env -i HOME="$target/home" PATH=/usr/bin:/bin GIT_NO_REPLACE_OBJECTS=1 git --work-tree="$root" -c core.fsmonitor= -c core.untrackedCache=false "$@"; }
 shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
 [[ "$("${tools[@]}" "$bin/rustc" --version)" == "rustc 1.96.0 (ac68faa20 2026-05-25)" ]] || die "wrong rustc: $("${tools[@]}" "$bin/rustc" --version)"
 [[ "$("${tools[@]}" "$bin/stellar" --version | sed -n 1p)" == "stellar 27.0.0 (5a7c5fe76530bf4248477ac812fc757146b98cc4)" ]] || die "wrong stellar-cli: $("${tools[@]}" "$bin/stellar" --version | sed -n 1p)"
 sources=(contracts Cargo.toml Cargo.lock rust-toolchain.toml rust-toolchain)
-git ls-files --error-unmatch rust-toolchain.toml >/dev/null || die "rust-toolchain.toml is not in the commit"
-git diff --cached --quiet HEAD -- "${sources[@]}" || die "contract sources differ from the commit"
+rc=0
+git ls-files --error-unmatch rust-toolchain.toml >/dev/null || rc=$?
+(( rc != 1 )) || die "rust-toolchain.toml is not in the commit"
+(( rc == 0 )) || die "git cannot read the commit, exit code $rc"
+rc=0
+git diff --cached --quiet HEAD -- "${sources[@]}" || rc=$?
+(( rc != 1 )) || die "contract sources differ from the commit"
+(( rc == 0 )) || die "git cannot read the commit, exit code $rc"
 listed=$(git ls-files -s -- "${sources[@]}") || die "git cannot list the contract sources"
 blobs=()
 paths=()
