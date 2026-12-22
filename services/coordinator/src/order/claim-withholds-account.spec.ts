@@ -1,3 +1,4 @@
+import { OrderStatus } from '../generated/prisma/enums';
 import { OrderService } from './order.service';
 import { serializeOrderBase } from './order.serialize';
 import {
@@ -161,12 +162,32 @@ describe('a depositor who told the popup they sent the rupiah is no longer shown
     }
   });
 
-  it('C6 withholds from a claimed depositor on a REFUNDED order whose provider is in good standing, with no marker', async () => {
-    const { svc } = build(claimed({ status: 'REFUNDED' }));
+  const ALL_STATUSES = Object.values(OrderStatus);
+  const REVEALING = ['DISPUTED', 'FIAT_PAID', 'FUNDED', 'REFUNDED', 'RELEASED'];
+
+  it('C6-set reveals to an unclaimed depositor in exactly FUNDED, FIAT_PAID, RELEASED, REFUNDED and DISPUTED, across every OrderStatus value', async () => {
+    const revealing: string[] = [];
+    for (const status of ALL_STATUSES) {
+      const body = await build(row({ status })).svc.getOrder('order-1', USER_ADDR);
+      if (body.payment_instructions === LP_BANK && body.payment_institution === LP_LABEL) revealing.push(status);
+    }
+    expect(ALL_STATUSES.length).toBeGreaterThan(REVEALING.length);
+    expect(revealing.sort()).toEqual(REVEALING);
+  });
+
+  it.each(ALL_STATUSES)('C1 and C6 in %s: the claimed depositor body carries no account, institution, marker or provider string', async (status) => {
+    const { svc } = build(claimed({ status }));
     const body = await svc.getOrder('order-1', USER_ADDR);
     expect(body.payment_instructions).toBeUndefined();
+    expect(body.payment_institution).toBeUndefined();
     expect(body.payment_instructions_withheld).toBeUndefined();
-    expect(JSON.stringify(body)).not.toContain(LP_BANK);
+    const text = JSON.stringify(body);
+    expect(text).not.toContain(LP_BANK);
+    expect(text).not.toContain(LP_LABEL);
+    expect(text).not.toContain('9876543210');
+    expect(text).not.toContain('payment_instructions');
+    expect(text).not.toContain('payment_institution');
+    expect(wire(body).user_claimed_paid_at).toBe(CLAIMED_AT.toISOString());
   });
 
   it('C-2 twin: the provider caller of getOrder gets a deep-equal body whether or not the order is claimed', async () => {

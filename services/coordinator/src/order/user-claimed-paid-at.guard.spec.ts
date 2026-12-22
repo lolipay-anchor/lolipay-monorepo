@@ -114,7 +114,7 @@ describe('userClaimedPaidAt is an unsigned claim that may only display or withho
   );
 
   it.each(files.map((f): [string, string] => [relative(srcRoot, f), f]))(
-    '%s reads userClaimedPaidAt if, and only if, it is one of the five allowlisted readers — the four sep24 readers and order/order.service.ts (getOrder and listOrders only, pinned by count below) — an EQUALITY check, not a subset check: a new reader anywhere reddens this row because the set grew, and a listed reader that stops reading it also reddens its own row because the set shrank',
+    '%s reads userClaimedPaidAt if, and only if, it is one of the five allowlisted readers — the four sep24 readers and order/order.service.ts (getOrder and listOrders only; the count below binds the number of uses, and the location is held by C5-neg and the listLpAssignments twin) — an EQUALITY check, not a subset check: a new reader anywhere reddens this row because the set grew, and a listed reader that stops reading it also reddens its own row because the set shrank',
     (relPath, file) => {
       const readsClaim = readFileSync(file, 'utf8').includes('userClaimedPaidAt');
       expect(readsClaim).toBe(USER_CLAIMED_PAID_AT_ALLOWED_READERS.includes(relPath));

@@ -88,7 +88,7 @@ describe('the popup warns a depositor, before and after they claim, what the cla
     expect(html).not.toContain('it only records that you say the transfer is on its way');
   });
 
-  it('(f) leaves the warning off the claim control shown after the pay deadline, where the account is already gone', async () => {
+  it('(f) leaves the warning off the claim control shown after the pay deadline, where the account is already gone from this window', async () => {
     const html = await render(null, { payDeadlineOffset: -60, confirmDeadlineOffset: 3600 });
     expect(html).toContain('<h2>Did you already send it?</h2>');
     expect(html).not.toContain('the account to pay again');
