@@ -83,12 +83,12 @@ const CLOSE = '<p>You may close this window.</p>';
 const DISPUTE_OPEN = '<p>A dispute is open on this deposit. It is reviewed and then decided, and we cannot tell you how long that takes.</p>';
 const ESCROW_STAYS = '<p>The USDC stays in escrow until the dispute is decided.</p>';
 const DISPUTE_KEEP = '<p>Do not send rupiah for this deposit. If you already sent some, keep your transfer receipt, the reference <strong>REF77</strong> and this transaction id: <strong>tx-1</strong>.</p>';
-const DISPUTE_WHERE = '<p>To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence.</p>';
+const DISPUTE_WHERE = '<p>To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence.</p>';
 const REFUSED_RELEASED = '<p>This deposit completed: the escrow released the USDC to this wallet. This refusal did not move it.</p>';
 const REFUSED_DISPUTED = '<p>Separately from your identity, this deposit is in a dispute. Do not send rupiah for it. If you already sent some, keep your receipt, the reference <strong>REF77</strong> and this transaction id: <strong>tx-1</strong>, and write to support@lolipay.app.</p>';
 const REFUSED_REFUNDED = '<p>This deposit closed without completing, so the escrow returned the USDC to the provider. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 const REFUSED_RECEIPT = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
-const OLD_RECEIPT_TAIL = 'sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.';
+const OLD_RECEIPT_TAIL = 'sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a> to see the order.';
 
 describe('an ended deposit page renders only the order that belongs to the token holder', () => {
   it.each(['RELEASED', 'REFUNDED'])('shows nothing of a %s order that belongs to another person', async (status) => {

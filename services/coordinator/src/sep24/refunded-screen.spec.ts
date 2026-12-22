@@ -53,7 +53,7 @@ function refundedDeposit(overrides: Record<string, unknown> = {}) {
 }
 
 const POINTER_PARAGRAPH =
-  '<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. That needs a wallet that can sign on Stellar — Freighter, or one that connects over WalletConnect.</p>';
+  '<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. That needs a wallet that can sign on Stellar — Freighter, or one that connects over WalletConnect.</p>';
 
 const SETTLEMENT_PARAGRAPH = `<p>Refunded on Stellar: <a href="https://stellar.expert/explorer/testnet/tx/${TX_HASH}" target="_blank" rel="noopener">${TX_HASH}</a></p>`;
 

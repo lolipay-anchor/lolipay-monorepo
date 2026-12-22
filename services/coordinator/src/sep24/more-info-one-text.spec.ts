@@ -118,7 +118,7 @@ const AWAIT_TEXT =
 const DISPUTED_TOP_UP =
   '<p>A dispute is open on this deposit. This page cannot tell you when or how it will be decided.</p><p>Do not send rupiah for this deposit. If you already sent some, keep your transfer receipt and this transaction id: <strong>tx-1</strong>.</p>';
 const DISPUTED_WITHDRAW = '<p>A dispute is open on this withdrawal. This page cannot tell you when or how it will be decided.</p>';
-const DISPUTE_APP_POINTER = '<p>To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence.</p>';
+const DISPUTE_APP_POINTER = '<p>To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence.</p>';
 const REFUNDED =
   '<p>This deposit closed without completing, so the escrow returned the USDC to the provider and sent none to you. If you sent no rupiah, there is nothing to do. If you did, keep your receipt and write to support@lolipay.app.</p>';
 

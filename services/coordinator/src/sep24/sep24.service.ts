@@ -44,7 +44,7 @@ import {
   TransactionQueryDto,
 } from './sep24-query.dto';
 
-const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a> to see the order.</p>';
+const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a> to see the order.</p>';
 
 const DEPOSIT_ORDER_RECEIPT_REFUSED_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 
@@ -67,7 +67,7 @@ const MORE_INFO_AWAITING_LINK_TEXT = 'Open the screen for this deposit (only in 
 const DISPUTE_UNDECIDED_SENTENCE = 'This page cannot tell you when or how it will be decided.';
 
 const DISPUTE_APP_POINTER_SENTENCE =
-  'To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence.';
+  'To see where the dispute stands, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence.';
 
 const MORE_INFO_REFUNDED_MESSAGE =
   'This deposit closed without completing, so the escrow returned the USDC to the provider and sent none to you. If you sent no rupiah, there is nothing to do. If you did, keep your receipt and write to support@lolipay.app.';
@@ -555,7 +555,7 @@ export class Sep24Service {
         [
           `<p>You told us at <strong>${timeTag(claimedSecs)}</strong> that you sent <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)}. That is recorded on this deposit.</p>`,
           ...middle,
-          '<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. That changes nothing about the deposit itself. To check on it later, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence.</p>',
+          '<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. That changes nothing about the deposit itself. To check on it later, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence.</p>',
         ].join(''),
         30,
       );
@@ -579,7 +579,7 @@ export class Sep24Service {
         [
           ...opening,
           this.settlementLine('refunded', o.settlementTxHash),
-          '<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. That needs a wallet that can sign on Stellar — Freighter, or one that connects over WalletConnect.</p>',
+          '<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. That needs a wallet that can sign on Stellar — Freighter, or one that connects over WalletConnect.</p>',
           claimed
             ? '<p>Do not send any more money for this deposit. Start a new one from your wallet when you are ready.</p>'
             : '<p>Start a new deposit from your wallet when you are ready.</p>',
@@ -938,7 +938,7 @@ export class Sep24Service {
       ? '<p>If something is wrong with this deposit, write to support@lolipay.app.</p>'
       : order?.status === 'DISPUTED'
         ? `<p>${DISPUTE_APP_POINTER_SENTENCE}</p>`
-        : '<p>If something is wrong with this withdrawal, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>';
+        : '<p>If something is wrong with this withdrawal, sign in with the same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>';
     const statusLine = deposit && order?.status === 'FUNDED' && !order.userClaimedPaidAt ? '' : `<p>Status: <strong>${escapeHtml(status)}</strong></p>`;
     return page(
       `lolipay ${noun}`,
