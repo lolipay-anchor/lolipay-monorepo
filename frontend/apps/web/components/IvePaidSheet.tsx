@@ -28,8 +28,14 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
     }
   }, [open, reset])
 
-  const fiatAmount = formatIDR(parseInt(order.fiat_amount, 10))
   const claimedAt = order.user_claimed_paid_at
+
+  React.useEffect(() => {
+    setChecked(false)
+  }, [claimedAt])
+
+  const fiatAmount = formatIDR(parseInt(order.fiat_amount, 10))
+  const paidLabel = claimedAt ? 'Yes, record it — sign' : "Yes, I've paid — sign"
   const title = claimedAt ? 'Record your transfer on Stellar?' : 'Did you already pay?'
 
   async function handleConfirm() {
@@ -49,20 +55,20 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
         <div className="mb-4 rounded-lg bg-lp-danger-soft p-3 text-sm text-lp-danger">
           <p>
             You already told us at {formatDeadline(Date.parse(claimedAt))} that you sent {fiatAmount}. Signing here also
-            records it on the Stellar network. After that, the escrow can no longer go back to the provider: it moves
-            only when the provider releases the USDC to you, or when a dispute is decided.{' '}
+            records it on the Stellar network. After that, the escrow is no longer returned to the provider when the time runs out: it moves
+            only when the provider releases the USDC to you, or when a dispute decides where it goes.{' '}
             <strong>Only sign if the money has actually left your account.</strong> If the provider does not find it,
             they can open a dispute.
           </p>
         </div>
       ) : (
-      <div className="mb-4 rounded-lg bg-lp-danger-soft p-3 text-sm text-lp-danger">
-        <p className="mb-1 font-semibold">Warning</p>
-        <p>
-          Only confirm AFTER your transfer is actually completed. Confirming
-          without paying can freeze your reputation and start a dispute.
-        </p>
-      </div>
+        <div className="mb-4 rounded-lg bg-lp-danger-soft p-3 text-sm text-lp-danger">
+          <p className="mb-1 font-semibold">Warning</p>
+          <p>
+            Only confirm AFTER your transfer is actually completed. Confirming
+            without paying can freeze your reputation and start a dispute.
+          </p>
+        </div>
       )}
 
       {}
@@ -100,12 +106,12 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
       {}
       {error && isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-ink-soft" role="status" data-testid="mark-paid-unconfirmed">
-          {submitErrorText('paid', error)}
+          {submitErrorText('paid', error, paidLabel)}
         </p>
       )}
       {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {submitErrorText('paid', error)}
+          {submitErrorText('paid', error, paidLabel)}
         </p>
       )}
 
@@ -122,7 +128,7 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
               ◌
             </span>
           ) : (
-            claimedAt ? 'Yes, record it — sign' : "Yes, I've paid — sign"
+            paidLabel
           )}
         </button>
         <button

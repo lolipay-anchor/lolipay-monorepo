@@ -10,13 +10,13 @@ function still(maxTime: number | undefined) {
     : ''
 }
 
-const UNCONFIRMED: Record<SubmitPlace, (maxTime: number | undefined) => string> = {
+const UNCONFIRMED: Record<SubmitPlace, (maxTime: number | undefined, label?: string) => string> = {
   lock: (t) =>
     `Your lock has not been confirmed yet. It may already have gone through${still(t)}: if so, this page changes by itself. If "Lock USDC — sign" is still here after a minute, reload this page and press it again. The USDC cannot be locked twice for this order.`,
   release: (t) =>
     `Your release has not been confirmed yet. It may already have gone through${still(t)}: if so, this page changes by itself. If "Hold to release USDC" is still here after a minute, reload this page and hold it again. The USDC cannot be sent twice.`,
-  paid: () =>
-    'Your "I\'ve paid" has not been confirmed yet. It may already have gone through: if so, this page changes by itself. Do not send the rupiah again, and keep your receipt. The payment window can run out, so do not wait: press "Yes, I\'ve paid — sign" again. The order cannot be marked as paid twice. If this form closes by itself, follow what the page says.',
+  paid: (_t, label = "Yes, I've paid — sign") =>
+    `Your "I've paid" has not been confirmed yet. It may already have gone through: if so, this page changes by itself. Do not send the rupiah again, and keep your receipt. The payment window can run out, so do not wait: press "${label}" again. The order cannot be marked as paid twice. If this form closes by itself, follow what the page says.`,
   dispute: () =>
     'Your dispute has not been confirmed yet. It may already be open. The time to open a dispute can run out, so do not wait: press "Submit dispute — sign" again. This cannot open it twice. If the app then refuses, reload this page after a minute. If it shows "Dispute open — under review", a dispute is open.',
   trustline: () =>
@@ -54,11 +54,11 @@ const PAID_SERVER_RAW = [
   'the trade is not in a state that allows this call',
 ]
 
-export function submitErrorText(place: SubmitPlace, error: Error): string {
+export function submitErrorText(place: SubmitPlace, error: Error, paidLabel?: string): string {
   if (place === 'paid' && error.message === TRY_AGAIN_LATER) return error.message + NOT_RUPIAH
   if (place === 'paid' && error.message === SUBMISSION_WINDOW_CLOSED) return error.message + NOT_RUPIAH
   if (place === 'paid' && PAID_SERVER_RAW.some((raw) => error.message.includes(raw))) return PAID_SERVER_TEXT
-  if (error instanceof OutcomeUnknown) return UNCONFIRMED[place](error.maxTime)
+  if (error instanceof OutcomeUnknown) return UNCONFIRMED[place](error.maxTime, paidLabel)
   if (error instanceof NetworkRefused) return REFUSED[place] + (error.code ? ` Code: ${error.code}.` : '')
   if (place === 'dispute') {
     const hit = SERVER_TEXTS.find(([raw]) => error.message.includes(raw))

@@ -51,6 +51,28 @@ describe('IvePaidSheet: the chain decides', () => {
     expect(screen.getByText("Yes, I've paid — sign").closest('button')).not.toBeDisabled()
   })
 
+  it('a claimed sheet with no answer names the button it shows', async () => {
+    rpcState.poll.mockRejectedValue(new Error('down'))
+    render(
+      <TestProviders>
+        <IvePaidSheet order={{ id: 'o1', fiat_amount: '1600000', payment_instructions: 'BCA 123', user_claimed_paid_at: '2026-12-22T10:00:00.000Z' }} open onClose={vi.fn()} onConfirmed={vi.fn()} />
+      </TestProviders>,
+    )
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByText('Yes, record it — sign'))
+    const text = (await screen.findByTestId('mark-paid-unconfirmed')).textContent ?? ''
+    expect(text).toContain('press "Yes, record it — sign" again')
+    expect(text).not.toContain("Yes, I've paid — sign")
+  })
+
+  it('an unclaimed sheet with no answer names the I have paid button', async () => {
+    rpcState.poll.mockRejectedValue(new Error('down'))
+    press(vi.fn())
+    const text = (await screen.findByTestId('mark-paid-unconfirmed')).textContent ?? ''
+    expect(text).toContain('press "Yes, I\'ve paid — sign" again')
+    expect(text).not.toContain('Yes, record it')
+  })
+
   it('SUCCESS confirms', async () => {
     rpcState.poll.mockResolvedValue({ status: 'SUCCESS' })
     const onConfirmed = vi.fn()

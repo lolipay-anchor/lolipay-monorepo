@@ -245,7 +245,7 @@ export function OrderStatus({ id, submitFn }: Props) {
     !!error || fetchStatus === 'paused' || wentOld || isPast(oldAtMs)
   const closedStale = cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed
   const dangerousStale =
-    cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
+    cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !claimed && !!order.payment_instructions
   const refundWindowOpen = refundElapsed || isPast(refundOpensAtMs)
 
   return (
@@ -339,7 +339,7 @@ export function OrderStatus({ id, submitFn }: Props) {
                 </p>
                 {refundWindowOpen ? (
                   <p className="text-[13px] text-lp-ink-soft">
-                    {`You told us at ${formatDeadline(Date.parse(order.user_claimed_paid_at!))} that you sent ${formatIDR(fiatAmount)}. The time for the provider to confirm it ran out at ${formatDeadline(refundOpensAtMs!)}, and from then the escrow can be returned to the provider. Do not send any more money for this order. Keep your transfer receipt. If the escrow is returned to the provider and you did pay, open a dispute from this page.`}
+                    {`You told us at ${formatDeadline(Date.parse(order.user_claimed_paid_at!))} that you sent ${formatIDR(fiatAmount)}. The time for the provider to confirm it ran out at ${formatDeadline(order.refund_opens_at * 1000)}, and from then the escrow can be returned to the provider. Do not send any more money for this order. Keep your transfer receipt. If the escrow is returned to the provider and you did pay, open a dispute from this page.`}
                   </p>
                 ) : (
                   <>
@@ -349,10 +349,12 @@ export function OrderStatus({ id, submitFn }: Props) {
                       {' Keep your transfer receipt.'}
                     </p>
                     <p className="mt-2 text-[13px] text-lp-ink-soft">
-                      {`If it is not confirmed by ${formatDeadline(refundOpensAtMs!)}, the escrow can be returned to the provider and this order closes without sending you USDC.`}
+                      {`If it is not confirmed by ${formatDeadline(order.refund_opens_at * 1000)}, the escrow can be returned to the provider and this order closes without sending you USDC.`}
                     </p>
                     <p className="mt-2 text-[13px] text-lp-ink-soft">
-                      If you pressed &quot;I have sent the rupiah&quot; before sending any money, send nothing now. This order closes without moving anything of yours.
+                      {paymentWindowClosed
+                        ? 'If you reported the transfer before sending any money, send nothing now. This order closes without moving anything of yours.'
+                        : 'If you reported the transfer before sending any money, send nothing now and do not press "I\'ve paid". This order then closes without moving anything of yours.'}
                     </p>
                   </>
                 )}
@@ -475,13 +477,13 @@ export function OrderStatus({ id, submitFn }: Props) {
             {!paymentWindowClosed && (
               <>
                 {!claimed && (
-                <div className="flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]">
-                  <AlertTriangle size={17} strokeWidth={1.8} className="mt-0.5 flex-none text-lp-amber" aria-hidden="true" />
-                  <span className="text-xs leading-[1.45] text-lp-ink">
-                    Send the rupiah from an account in your own name. lolipay does not check who
-                    sent it.
-                  </span>
-                </div>
+                  <div className="flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]">
+                    <AlertTriangle size={17} strokeWidth={1.8} className="mt-0.5 flex-none text-lp-amber" aria-hidden="true" />
+                    <span className="text-xs leading-[1.45] text-lp-ink">
+                      Send the rupiah from an account in your own name. lolipay does not check who
+                      sent it.
+                    </span>
+                  </div>
                 )}
 
                 <button
