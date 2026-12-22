@@ -489,6 +489,15 @@ describe('a declined document is final when a person decided it or a fraud findi
     expect(res.rejectionReason).toBeUndefined();
   });
 
+  it.each([
+    ['inside the decision', { reviews: [{ new_status: 'Approved' }] }, {}],
+    ['at the top of the payload', {}, { reviews: [{ new_status: 'Approved' }] }],
+  ])('does not read a review that did not decline as a person declining, %s', (_where, decision, over) => {
+    const res = readDiditDecision(declinedDocument(decision, over));
+    expect(res.status).toBe('NEEDS_INFO');
+    expect(res.rejectionReason).toBeUndefined();
+  });
+
   it('does not refuse an approved session because a code appears in it', () => {
     const res = readDiditDecision(payload({ decision: { aml_screenings: [clean], id_verifications: [{ status: 'Approved', warnings: [{ risk: 'FACE_IN_BLOCKLIST' }] }] } }));
     expect(res.status).toBe('ACCEPTED');
