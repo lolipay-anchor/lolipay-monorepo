@@ -341,7 +341,7 @@ Kerjakan langsung setelah bagian 6 berakhir `mode real: 19/19 match`, dan (untuk
 | 8 | `prove-key <B>` | kunci offline B | Set Options pada akun B sendiri: master 1, tidak ada yang lain | [CLI] |
 | 9 | `final-admin-signers` | kunci offline A | Set Options pada akun admin: signer = kunci B bobot 2, batas low 2 dan medium 2 | [CLI] |
 
-Transaksi 8 tidak mengubah apa pun. Gunanya membuktikan bahwa kunci B benar-benar bisa menandatangani **sebelum** B dipasang. `prepare.sh` menyimpan hash-nya dan menolak langkah 9 sampai Horizon menunjukkan hash itu berhasil dari akun B. Akun B juga harus tetap kosong dari kunci lain. Jadi kirim file yang terakhir disiapkan, jangan ubah akun B sesudahnya, dan jalankan langkah 8 dan 9 di komputer yang sama. Kalau langkah 9 menolak padahal transaksi 8 berhasil, hash yang terkirim bukan hash yang terakhir disiapkan: ulangi langkah 8. Kalau B tidak bisa menandatangani, tidak ada yang terpasang. Siapkan kunci B yang lain, isi `ADMIN_BACKUP_2` dengan alamatnya, lalu ulangi langkah 8.
+Transaksi 8 tidak mengubah apa pun. Gunanya membuktikan bahwa kunci B benar-benar bisa menandatangani **sebelum** B dipasang. `prepare.sh` menyimpan hash-nya dan menolak langkah 9 sampai Horizon menunjukkan hash itu berhasil dari akun B. Akun B juga harus tetap kosong dari kunci lain. Jadi kirim file yang terakhir disiapkan, jangan ubah akun B sesudahnya, dan jalankan langkah 8 dan 9 di komputer yang sama. Kalau langkah 9 menolak padahal transaksi 8 berhasil, hash yang terkirim bukan hash yang terakhir disiapkan: ulangi langkah 8. Kalau B tidak bisa menandatangani, tidak ada yang terpasang. Siapkan kunci B yang lain, isi `ADMIN_BACKUP_2` dengan alamatnya, lalu ulangi langkah 8. Sesudah langkah 9 berhasil dengan kunci itu, kirim `out/config.env` yang baru ke pendiri dan bawa perubahan itu ke komputer kedua, seperti di "Setelah kunci offline diganti" di bagian 8.
 
 Langkah 9 selalu mencetak `WARNING: never sign this after a theft`. Di bagian ini peringatan itu wajar: lanjutkan. Sesudah bagian 7 selesai, langkah 9 **tidak pernah** dijalankan lagi.
 
@@ -498,7 +498,7 @@ Contoh kalau A yang hilang. Siapkan kunci baru C seperti di atas. C membuktikan 
 
 Jalankan keduanya di komputer yang sama, karena `add-offline-key` membaca hash `prove-key` dari folder `out` komputer itu. Kalau Anda pindah ke komputer kedua di tengah jalan, ulangi `prove-key <C>` di sana dan kirim file yang terakhir disiapkan, sebelum `add-offline-key`.
 
-Sesudah kedua transaksi itu berhasil, ubah `out/config.env`: isi `ADMIN_BACKUP` dengan B dan `ADMIN_BACKUP_2` dengan C. Kirim `out/config.env` yang baru ke pendiri dan bawa perubahan itu ke komputer kedua, seperti di "Setelah kunci offline diganti". Baru sesudah itu B mencabut A:
+Sesudah kedua transaksi itu berhasil, ubah `out/config.env`: isi `ADMIN_BACKUP` dengan B dan `ADMIN_BACKUP_2` dengan C. Baru sesudah perubahan `config.env` itu, B mencabut A. Pencabutan ini tidak menunggu balasan pendiri. Kirim `out/config.env` yang baru ke pendiri dan bawa perubahan itu ke komputer kedua, seperti di "Setelah kunci offline diganti". Perintah pencabutannya:
 
 ```
 ./prepare.sh out/config.env remove-offline-key <B> <A>
