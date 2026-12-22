@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { FakeObjectStorage } from '../storage/object-storage.fake';
-import { DISPUTE_HOLDER } from './dispute-statement.sentences';
+import { DISPUTE_CANNOT_OPEN, DISPUTE_HOLDER } from './dispute-statement.sentences';
 import { disputeUnchecked } from './order-status.service';
 import { EVIDENCE_NEEDS_SUPPORT, EVIDENCE_NOT_NOW } from './evidence-upload.sentences';
 import { PROOF_NOT_RECORDED, PROOF_NOT_WAITING, PROOF_TIME_OVER, PROOF_UNCHECKED } from './proof-upload.sentences';
@@ -273,6 +273,48 @@ describe('a status refresh that could not be written no longer decides on the st
       expect(e.message).toBe(disputeUnchecked('order-1').message);
       expect(await storage.listKeys('evidence/')).toEqual([]);
     });
+
+    const flakyThen = (stellar: any) => {
+      const next = stellar.getTradeStatusStrict.getMockImplementation();
+      stellar.getTradeStatusStrict.mockReset();
+      stellar.getTradeStatusStrict.mockRejectedValueOnce(new Error('rpc blip')).mockImplementation(next);
+    };
+
+    it('T41: a non-binding RELEASED trade and the first strict read blips: 503 could-not-check, never the holder sentence, nothing stored', async () => {
+      const forged: Read = { status: 'RELEASED', extra: { usdcAmount: 1n } };
+      const { proof, storage, stellar } = make(row({ flow: 'WITHDRAW', status: 'MATCHED' }), forged, forged, false);
+      flakyThen(stellar);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GLP', jpgFile()));
+      expect(e.getStatus()).toBe(503);
+      expect(e.message).toBe(disputeUnchecked('order-1').message);
+      expect(stellar.getTradeStatusStrict).toHaveBeenCalledTimes(1);
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T42: a non-binding DISPUTED trade and the first strict read blips: 503 could-not-check, never the cannot-open sentence, nothing stored', async () => {
+      const forged: Read = { status: 'DISPUTED', extra: { usdcAmount: 1n } };
+      const { proof, storage, stellar } = make(row({ flow: 'WITHDRAW', status: 'MATCHED' }), forged, forged, false);
+      flakyThen(stellar);
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(e.getStatus()).toBe(503);
+      expect(e.message).not.toBe(DISPUTE_CANNOT_OPEN('order-1'));
+      expect(e.message).toBe(disputeUnchecked('order-1').message);
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
+
+    it('T43: the first strict read binds and the second returns a trade that does not: the evidence 409 that sends to support, nothing stored', async () => {
+      const matched = () => row({ flow: 'WITHDRAW', status: 'MATCHED' });
+      const readOf = (r: Read) => make(matched(), null, r, false).stellar.getTradeStatusStrict.getMockImplementation();
+      const { proof, storage, stellar } = make(matched(), null, null, false);
+      stellar.getTradeStatusStrict
+        .mockImplementationOnce(readOf({ status: 'FUNDED' }))
+        .mockImplementation(readOf({ status: 'FIAT_PAID', extra: { usdcAmount: 1n } }));
+      const e = await refusal(proof.uploadDisputeEvidence('order-1', 'GUSER', jpgFile()));
+      expect(stellar.getTradeStatusStrict).toHaveBeenCalledTimes(2);
+      expect(e.getStatus()).toBe(409);
+      expect(e.message).toBe(EVIDENCE_NEEDS_SUPPORT('order-1'));
+      expect(await storage.listKeys('evidence/')).toEqual([]);
+    });
   });
 
   describe('payment proof is decided on the live trade before anything is stored', () => {
@@ -385,7 +427,7 @@ describe('a status refresh that could not be written no longer decides on the st
         expect(rowNow().proofUrl).toBe('proofs/old.jpg');
       });
 
-      it('T38: boundary: at exactly the confirm deadline second the proof is admitted and stored, as the contract still accepts mark-paid there', async () => {
+      it('T38: boundary: at exactly the confirm deadline second, by the coordinator clock, the proof is admitted and stored, as the contract still accepts mark-paid there', async () => {
         at(CLOCK);
         const { proof, storage, rowNow } = make(funded(CLOCK), { status: 'FUNDED' }, { status: 'FUNDED' }, false);
         await proof.uploadProof('order-1', 'GLP', jpgFile());
@@ -393,10 +435,11 @@ describe('a status refresh that could not be written no longer decides on the st
         expect(rowNow().proofUrl).toMatch(/^proofs\//);
       });
 
-      it('T39: a FUNDED row past its deadline whose live trade is already FIAT_PAID: 409 not-waiting, not time-over', async () => {
+      it('T39: a FUNDED row whose refresh write failed, past its deadline, live trade already FIAT_PAID: 409 not-waiting, not time-over', async () => {
         at(CLOCK + 60);
-        const { proof } = make(funded(CLOCK), { status: 'FIAT_PAID' }, { status: 'FIAT_PAID' }, false);
+        const { proof, rowNow } = make(funded(CLOCK), { status: 'FIAT_PAID' }, { status: 'FIAT_PAID' }, true);
         const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+        expect(rowNow().status).toBe('FUNDED');
         expect(e.getStatus()).toBe(409);
         expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
       });
@@ -408,6 +451,24 @@ describe('a status refresh that could not be written no longer decides on the st
         const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
         expect(e.getStatus()).toBe(409);
         expect(e.message).toBe(PROOF_NOT_WAITING('order-1'));
+      });
+
+      it('T44: a MATCHED row whose refresh write failed, live FUNDED and binding, past the deadline: 409 time-over, never the retry sentence', async () => {
+        at(CLOCK + 60);
+        const { proof, storage, rowNow } = make(funded(CLOCK, 'MATCHED'), { status: 'FUNDED' }, { status: 'FUNDED' }, true);
+        const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+        expect(rowNow().status).toBe('MATCHED');
+        expect(e.getStatus()).toBe(409);
+        expect(e.message).toBe(PROOF_TIME_OVER('order-1'));
+        expect(await storage.listKeys('proofs/')).toEqual([]);
+      });
+
+      it('T45: the same row inside its deadline: 409 not-recorded, so the retry sentence is still said while a retry can work', async () => {
+        at(CLOCK - 60);
+        const { proof } = make(funded(CLOCK, 'MATCHED'), { status: 'FUNDED' }, { status: 'FUNDED' }, true);
+        const e = await refusal(proof.uploadProof('order-1', 'GLP', jpgFile()));
+        expect(e.getStatus()).toBe(409);
+        expect(e.message).toBe(PROOF_NOT_RECORDED('order-1'));
       });
     });
   });

@@ -10,6 +10,7 @@ import { AppModule } from '../app.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { onChainTradeFor } from './test-helpers';
+import { PROOF_NOT_WAITING } from './proof-upload.sentences';
 import { PRICE_ADAPTER } from '../rate/rate.module';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { OrderService } from './order.service';
@@ -248,11 +249,13 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
       .send({ quoteId: qRes.body.quote_id, userPaymentMethod: 'BNI still-matched' })
       .expect(201);
 
-    await request(app.getHttpServer())
+    stellarMock.getTradeStatusStrict.mockResolvedValue(null);
+    const res = await request(app.getHttpServer())
       .post(`/orders/${oRes.body.order.id}/proof`)
       .set('Authorization', `Bearer ${lpJwt}`)
       .attach('file', JPG, { filename: 'proof.jpg', contentType: 'image/jpeg' })
       .expect(409);
+    expect(res.body.message).toBe(PROOF_NOT_WAITING(oRes.body.order.id));
   });
 
   it('POST /orders/:id/proof — PNG bytes declared as image/jpeg → 400 (Content-Type not trusted)', async () => {

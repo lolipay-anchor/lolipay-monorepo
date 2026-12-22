@@ -11,7 +11,13 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
-import { OrderStatusService, REFRESH_FROM_CHAIN_STATUSES, PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
+import {
+  OrderStatusService,
+  REFRESH_FROM_CHAIN_STATUSES,
+  PRE_CHAIN_STATUSES,
+  settlementFieldsFrom,
+  disputeUnchecked,
+} from './order-status.service';
 import { EVIDENCE_NEEDS_SUPPORT, EVIDENCE_NOT_NOW } from './evidence-upload.sentences';
 import { PROOF_NOT_RECORDED, PROOF_NOT_WAITING, PROOF_TIME_OVER, PROOF_UNCHECKED } from './proof-upload.sentences';
 import { requireLp } from './order.params';
@@ -102,6 +108,9 @@ export class OrderProofService {
     if (currentOrder.status !== 'FUNDED') {
       if (!(await this.status.tradeBindsToOrder(live, currentOrder))) {
         throw new ConflictException(PROOF_NOT_WAITING(orderId));
+      }
+      if (BigInt(Math.floor(Date.now() / 1000)) > currentOrder.confirmDeadline) {
+        throw new ConflictException(PROOF_TIME_OVER(orderId));
       }
       throw new ConflictException(PROOF_NOT_RECORDED(orderId));
     }
@@ -328,7 +337,9 @@ export class OrderProofService {
     if (PRE_CHAIN_STATUSES.includes(refreshed.status)) {
       const probe = await this.chain
         .getTradeStatusStrict(this.status.contractIdFor(refreshed), refreshed.tradeId)
-        .catch(() => undefined);
+        .catch(() => {
+          throw disputeUnchecked(orderId);
+        });
       if (probe === null) throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
       if (probe && !(await this.status.tradeBindsToOrder(probe, refreshed))) {
         throw new ConflictException(EVIDENCE_NEEDS_SUPPORT(orderId));
