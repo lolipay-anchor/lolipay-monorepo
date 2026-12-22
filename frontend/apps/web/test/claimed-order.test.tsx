@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, within, fireEvent, cleanup } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TestProviders } from './helpers'
 import type { Order } from '@lolipay/api-client'
@@ -22,10 +22,11 @@ vi.mock('next/navigation', () => ({
 
 const mockGetOrder = vi.hoisted(() => vi.fn())
 const mockGetOrders = vi.hoisted(() => vi.fn())
+const mockGetMarkPaidTx = vi.hoisted(() => vi.fn())
 
 vi.mock('@lolipay/api-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lolipay/api-client')>()
-  return { ...actual, getOrder: mockGetOrder, getOrders: mockGetOrders }
+  return { ...actual, getOrder: mockGetOrder, getOrders: mockGetOrders, getMarkPaidTx: mockGetMarkPaidTx }
 })
 
 const { stepsFor, activeCountdown } = await import('@/lib/steps')
@@ -79,7 +80,7 @@ const paragraphs = (el: HTMLElement) => Array.from(el.querySelectorAll('p')).map
 const claimedLine = `You told us at ${when(Date.parse(CLAIMED_AT))} that you sent Rp 1.600.000.`
 const EARLY_BEFORE = 'If you reported the transfer before sending any money, send nothing now and do not press "I\'ve paid". This order then closes without moving anything of yours.'
 const EARLY_AFTER = 'If you reported the transfer before sending any money, send nothing now. This order closes without moving anything of yours.'
-const SHEET_BOX = `You already told us at ${when(Date.parse(CLAIMED_AT))} that you sent Rp 1.600.000. Signing here also records it on the Stellar network. After that, the escrow is no longer returned to the provider when the time runs out: it moves only when the provider releases the USDC to you, or when a dispute decides where it goes. Only sign if the money has actually left your account. If the provider does not find it, they can open a dispute.`
+const SHEET_BOX = `You already told us at ${when(Date.parse(CLAIMED_AT))} that you sent Rp 1.600.000. Signing here also records it on the Stellar network. After that, the escrow is no longer returned to the provider when the time for the provider to confirm runs out: it moves only when the provider releases the USDC to you, or when a dispute decides where it goes. Only sign if the money has actually left your account. If the provider does not find it, they can open a dispute.`
 
 async function show(order: Order) {
   mockGetOrder.mockResolvedValue(order)
@@ -288,6 +289,54 @@ describe('row 917: the claimed IvePaidSheet', () => {
     expect(screen.getByText('To')).toBeTruthy()
     expect(screen.getByText('I confirm I transferred exactly Rp 1.600.000 to the account above.')).toBeTruthy()
     expect(screen.getByRole('button', { name: "Yes, I've paid — sign" })).toBeTruthy()
+  })
+
+  it('a claim landing mid-signature on the page keeps the spinner, the sign button and go back disabled, and sends once', async () => {
+    queryClient.clear()
+    const plain = { ...CLAIMED }
+    delete plain.user_claimed_paid_at
+    mockGetMarkPaidTx.mockReset()
+    mockGetMarkPaidTx.mockReturnValue(new Promise(() => {}))
+    const slot = await show(plain)
+    fireEvent.click(within(slot).getByRole('button', { name: "I've paid" }))
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: "Yes, I've paid — sign" }))
+    expect(await screen.findByLabelText('loading')).toBeTruthy()
+    mockGetOrder.mockResolvedValue(CLAIMED)
+    await queryClient.invalidateQueries()
+    await waitFor(() => expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Record your transfer on Stellar?'))
+    const dialog = screen.getByRole('dialog')
+    const [sign, back] = Array.from(dialog.querySelectorAll('button')) as HTMLButtonElement[]
+    expect(screen.getByLabelText('loading')).toBeTruthy()
+    expect(sign.disabled).toBe(true)
+    expect(back.textContent).toBe('Not now — go back')
+    expect(back.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(sign)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByLabelText('loading')).toBeTruthy()
+    expect(back.disabled).toBe(true)
+    expect(mockGetMarkPaidTx).toHaveBeenCalledTimes(1)
+  })
+
+  it('the claimed page and its open sheet carry no account, institution or reference anywhere in the markup; the unclaimed page does', async () => {
+    queryClient.clear()
+    const markers = ['ACCTZZ', '987654321', 'ZEDHOLDER', 'INSTQQ', 'REFQQ77']
+    const fixture = { payment_instructions: 'ACCTZZ987654321 a.n. ZEDHOLDER', payment_institution: 'INSTQQ', ref: 'REFQQ77' }
+    const present = () => markers.filter((m) => document.body.innerHTML.includes(m))
+    const plain = { ...CLAIMED, ...fixture }
+    delete plain.user_claimed_paid_at
+    const unclaimedSlot = await show(plain)
+    await waitFor(() => expect(present()).toEqual(markers))
+    cleanup()
+    queryClient.clear()
+    const slot = await show({ ...CLAIMED, ...fixture })
+    await waitFor(() => expect(within(slot).getByTestId('claimed-card')).toBeTruthy())
+    expect(present()).toEqual([])
+    fireEvent.click(within(slot).getByRole('button', { name: "I've paid" }))
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(present()).toEqual([])
+    void unclaimedSlot
   })
 
   it('opened from a claimed order page', async () => {

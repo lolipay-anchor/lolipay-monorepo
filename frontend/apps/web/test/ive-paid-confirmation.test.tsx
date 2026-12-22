@@ -15,6 +15,9 @@ vi.mock('@lolipay/api-client', async (importOriginal) => {
 
 const { IvePaidSheet } = await import('@/components/IvePaidSheet')
 
+const CLAIMED_UNCONFIRMED = 'Your record on Stellar has not been confirmed yet. It may already have gone through: if so, this page changes by itself. What you told us earlier still stands. Do not send the rupiah again, and keep your receipt. The time to press "I\'ve paid" can run out, so do not wait: press "Yes, record it — sign" again. The order cannot be marked as paid twice. If this form closes by itself, follow what the page says.'
+const UNCLAIMED_UNCONFIRMED = 'Your "I\'ve paid" has not been confirmed yet. It may already have gone through: if so, this page changes by itself. Do not send the rupiah again, and keep your receipt. The payment window can run out, so do not wait: press "Yes, I\'ve paid — sign" again. The order cannot be marked as paid twice. If this form closes by itself, follow what the page says.'
+
 function press(onConfirmed: () => void) {
   render(
     <TestProviders>
@@ -61,7 +64,7 @@ describe('IvePaidSheet: the chain decides', () => {
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByText('Yes, record it — sign'))
     const text = (await screen.findByTestId('mark-paid-unconfirmed')).textContent ?? ''
-    expect(text).toContain('press "Yes, record it — sign" again')
+    expect(text).toBe(CLAIMED_UNCONFIRMED)
     expect(text).not.toContain("Yes, I've paid — sign")
   })
 
@@ -69,8 +72,34 @@ describe('IvePaidSheet: the chain decides', () => {
     rpcState.poll.mockRejectedValue(new Error('down'))
     press(vi.fn())
     const text = (await screen.findByTestId('mark-paid-unconfirmed')).textContent ?? ''
-    expect(text).toContain('press "Yes, I\'ve paid — sign" again')
+    expect(text).toBe(UNCLAIMED_UNCONFIRMED)
     expect(text).not.toContain('Yes, record it')
+  })
+
+  it('a claim landing mid-signature keeps the spinner and go back disabled, and signs once even after a re-tick and press', async () => {
+    mockGetMarkPaidTx.mockReset()
+    mockGetMarkPaidTx.mockReturnValue(new Promise(() => {}))
+    const el = (claimed?: string) => (
+      <TestProviders>
+        <IvePaidSheet order={{ id: 'o1', fiat_amount: '1600000', payment_instructions: 'BCA 123', user_claimed_paid_at: claimed }} open onClose={vi.fn()} onConfirmed={vi.fn()} />
+      </TestProviders>
+    )
+    const { rerender } = render(el())
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByText("Yes, I've paid — sign"))
+    expect(await screen.findByLabelText('loading')).toBeTruthy()
+    rerender(el('2026-12-22T10:00:00.000Z'))
+    const [sign, back] = Array.from(screen.getByRole('dialog').querySelectorAll('button')) as HTMLButtonElement[]
+    expect(screen.getByLabelText('loading')).toBeTruthy()
+    expect(sign.disabled).toBe(true)
+    expect(back.textContent).toBe('Not now — go back')
+    expect(back.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(sign)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.getByLabelText('loading')).toBeTruthy()
+    expect(back.disabled).toBe(true)
+    expect(mockGetMarkPaidTx).toHaveBeenCalledTimes(1)
   })
 
   it('SUCCESS confirms', async () => {

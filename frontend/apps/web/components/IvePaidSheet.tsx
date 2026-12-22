@@ -29,10 +29,11 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
   }, [open, reset])
 
   const claimedAt = order.user_claimed_paid_at
-
-  React.useEffect(() => {
+  const [seenClaim, setSeenClaim] = React.useState(claimedAt)
+  if (seenClaim !== claimedAt) {
+    setSeenClaim(claimedAt)
     setChecked(false)
-  }, [claimedAt])
+  }
 
   const fiatAmount = formatIDR(parseInt(order.fiat_amount, 10))
   const paidLabel = claimedAt ? 'Yes, record it — sign' : "Yes, I've paid — sign"
@@ -55,7 +56,7 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
         <div className="mb-4 rounded-lg bg-lp-danger-soft p-3 text-sm text-lp-danger">
           <p>
             You already told us at {formatDeadline(Date.parse(claimedAt))} that you sent {fiatAmount}. Signing here also
-            records it on the Stellar network. After that, the escrow is no longer returned to the provider when the time runs out: it moves
+            records it on the Stellar network. After that, the escrow is no longer returned to the provider when the time for the provider to confirm runs out: it moves
             only when the provider releases the USDC to you, or when a dispute decides where it goes.{' '}
             <strong>Only sign if the money has actually left your account.</strong> If the provider does not find it,
             they can open a dispute.
@@ -106,12 +107,12 @@ export function IvePaidSheet({ order, open, onClose, onConfirmed, submitFn }: Pr
       {}
       {error && isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-ink-soft" role="status" data-testid="mark-paid-unconfirmed">
-          {submitErrorText('paid', error, paidLabel)}
+          {submitErrorText('paid', error, !!claimedAt)}
         </p>
       )}
       {error && !isUnconfirmed && (
         <p className="mb-3 text-sm text-lp-danger" role="alert">
-          {submitErrorText('paid', error, paidLabel)}
+          {submitErrorText('paid', error, !!claimedAt)}
         </p>
       )}
 
