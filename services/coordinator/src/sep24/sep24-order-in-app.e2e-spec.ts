@@ -159,6 +159,7 @@ describe('a deposit opened through SEP-24 is readable in the app by the base acc
     expect(before.body.payment_instructions_withheld).toBeUndefined();
     expect(before.body.payment_institution).toBeUndefined();
     expect(JSON.stringify(before.body)).not.toContain(PROVIDER_DETAILS);
+    expect(JSON.stringify(before.body)).not.toContain(PROVIDER_LABEL);
 
     fund();
     const res = await read(order.id, session).expect(200);
