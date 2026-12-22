@@ -33,6 +33,15 @@ no_dotenv() {
   done
 }
 
+require_kit() {
+  local rc=0 extra
+  extra=$(git -C "$here" -c core.fsmonitor= -c core.untrackedCache=false ls-files --others --exclude-standard -- .) || die "git cannot list the files that are not in the commit"
+  [[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
+  git -C "$here" -c core.fsmonitor= -c core.untrackedCache=false diff --quiet HEAD -- . || rc=$?
+  (( rc != 1 )) || die "the files of the kit differ from the commit"
+  (( rc == 0 )) || die "git cannot read the commit, exit code $rc"
+}
+
 require_tagged() {
   local refs type id name tags=() tag message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
   refs=$(git -C "$here" for-each-ref --points-at HEAD --format='%(objecttype) %(objectname) %(refname:strip=2)' refs/tags) || die "git cannot list the tags on HEAD"
@@ -44,7 +53,7 @@ require_tagged() {
   read -r tag id <<<"${tags[0]}"
   echo "tag: $tag $id"
   message=$(git -C "$here" cat-file tag "$id") || die "git cannot read tag $tag"
-  [[ "$(git -C "$here" cat-file tag "$id" | git -C "$here" hash-object -t tag --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
+  [[ "$(git -C "$here" cat-file tag "$id" | git -C "$here" hash-object -t tag --literally --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
     grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
@@ -95,7 +104,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/home" "$tmp/work"
 work=$(cd "$tmp/work" && pwd -P)
 clean=(env -i -C "$work" HOME="$tmp/home" PATH=/usr/bin:/bin STELLAR_NO_UPDATE_CHECK=1)
-[[ -n "$rehearsal" ]] || require_tagged
+[[ -n "$rehearsal" ]] || { require_kit; require_tagged; }
 token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
 [[ -n "$rehearsal" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
 escrow=$(stellar contract id wasm --salt "$ESCROW_SALT" --source-account "$ADMIN" "${net[@]}")

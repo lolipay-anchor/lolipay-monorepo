@@ -54,6 +54,12 @@ for i in "${!blobs[@]}"; do
 done
 extra=$(git ls-files --others -- "${sources[@]}") || die "git cannot list the files that are not in the commit"
 [[ -z "$extra" ]] || die "files that are not in the commit sit among the contract sources, and cargo can still read them, first: ${extra%%$'\n'*}"
+rc=0
+git diff --quiet HEAD -- "$here" || rc=$?
+(( rc != 1 )) || die "the files of the kit differ from the commit"
+(( rc == 0 )) || die "git cannot read the commit, exit code $rc"
+extra=$(git ls-files --others --exclude-standard -- "$here") || die "git cannot list the files that are not in the commit"
+[[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
 mkdir -p "$here/out"
 rm -f "$here/out/WASM.sha256" "$here/out/"*.wasm
 "${tools[@]}" CARGO_TARGET_DIR="$target" "$bin/stellar" contract build --locked --optimize=true --out-dir "$here/out" 2>&1 | tee "$target/build.log"
@@ -76,7 +82,7 @@ done <<<"$refs"
 read -r tag id <<<"${tags[0]}"
 echo "tag: $tag $id"
 message=$(git -C "$root" cat-file tag "$id") || die "git cannot read tag $tag"
-[[ "$(git -C "$root" cat-file tag "$id" | git -C "$root" hash-object -t tag --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
+[[ "$(git -C "$root" cat-file tag "$id" | git -C "$root" hash-object -t tag --literally --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
 while read -r line; do
   grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
 done <<<"$hashes"

@@ -50,6 +50,15 @@ no_dotenv() {
   done
 }
 
+require_kit() {
+  local rc=0 extra
+  extra=$(git -C "$here" -c core.fsmonitor= -c core.untrackedCache=false ls-files --others --exclude-standard -- .) || die "git cannot list the files that are not in the commit"
+  [[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
+  git -C "$here" -c core.fsmonitor= -c core.untrackedCache=false diff --quiet HEAD -- . || rc=$?
+  (( rc != 1 )) || die "the files of the kit differ from the commit"
+  (( rc == 0 )) || die "git cannot read the commit, exit code $rc"
+}
+
 require_tagged() {
   local refs type id name tags=() tag message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
   [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
@@ -62,7 +71,7 @@ require_tagged() {
   read -r tag id <<<"${tags[0]}"
   echo "tag: $tag $id"
   message=$(git -C "$here" cat-file tag "$id") || die "git cannot read tag $tag"
-  [[ "$(git -C "$here" cat-file tag "$id" | git -C "$here" hash-object -t tag --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
+  [[ "$(git -C "$here" cat-file tag "$id" | git -C "$here" hash-object -t tag --literally --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
     grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
@@ -430,6 +439,7 @@ mkdir "$home/home" "$home/work"
 work=$(cd "$home/work" && pwd -P)
 trap 'status=$?; [[ $status -eq 0 ]] || rm -f "$out/$step.xdr"; rm -rf "$home"' EXIT
 clean=(env -i -C "$work" HOME="$home/home" PATH=/usr/bin:/bin STELLAR_NO_UPDATE_CHECK=1)
+[[ -n "$rehearsal" ]] || require_kit
 case "$step" in
   check | upload-escrow | upload-staking | deploy-escrow | deploy-staking) [[ -n "$rehearsal" ]] || require_tagged ;;
 esac
