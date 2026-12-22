@@ -178,6 +178,13 @@ describe('a depositor who told the popup they sent the rupiah is no longer shown
     expect(institution.sort()).toEqual(REVEALING);
   });
 
+  it.each(ALL_STATUSES.filter((s) => !REVEALING.includes(s)))('C6 in %s: the unclaimed depositor getOrder body carries no account, account digits or institution', async (status) => {
+    const text = JSON.stringify(await build(row({ status })).svc.getOrder('order-1', USER_ADDR));
+    expect(text).not.toContain(LP_BANK);
+    expect(text).not.toContain(LP_LABEL);
+    expect(text).not.toContain('9876543210');
+  });
+
   it.each(ALL_STATUSES)('C1 and C6 in %s: the claimed depositor body carries no account, institution, marker or provider string', async (status) => {
     const { svc } = build(claimed({ status }));
     const body = await svc.getOrder('order-1', USER_ADDR);
