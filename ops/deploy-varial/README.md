@@ -56,15 +56,18 @@ cargo install --locked stellar-cli --version 27.0.0
 ./ops/deploy-varial/build.sh
 ```
 
-Baris terakhir harus berbunyi `tag … : both hashes match the tag message`. Kalau muncul `REFUSED`, berhenti dan kirim seluruh keluarannya. Jangan lanjut dengan hash yang berbeda.
+Baris terakhir harus berbunyi `tag …: both hashes match the tag message`. Sebelumnya `build.sh` mencetak `tag: <nama tag> <id>`, yaitu tag yang dipakai. Kalau muncul `REFUSED`, berhenti dan kirim seluruh keluarannya. Jangan lanjut dengan hash yang berbeda.
 
 `build.sh` juga menolak kalau folder ini tidak persis sama dengan tag rilis:
 
 | Tulisan sesudah `REFUSED:` | Yang dilakukan |
 |---|---|
-| `ignored files under contracts, which cargo can still read, first: !! contracts/escrow/test_snapshots/…` atau `…/staking/test_snapshots/…` | Ini sisa `cargo test`. Hapus keduanya dari folder `lolipay-monorepo` dengan `rm -rf contracts/escrow/test_snapshots contracts/staking/test_snapshots`, lalu jalankan `build.sh` lagi |
-| `ignored files under contracts, which cargo can still read, first: …` dengan jalur lain | Jangan hapus apa pun. Berhenti dan kirim seluruh keluarannya |
-| `git is told to ignore changes to … tracked files (assume-unchanged or skip-worktree), first: …` | Clone ulang ke folder baru dengan perintah di atas, lalu jalankan `build.sh` dari sana |
+| `files that are not in the commit sit among the contract sources, and cargo can still read them, first: contracts/escrow/test_snapshots/…` atau `…/staking/test_snapshots/…` | Ini sisa `cargo test`. Hapus keduanya dari folder `lolipay-monorepo` dengan `rm -rf contracts/escrow/test_snapshots contracts/staking/test_snapshots`, lalu jalankan `build.sh` lagi |
+| `files that are not in the commit sit among the contract sources, …` dengan jalur lain | Jangan hapus apa pun. Berhenti dan kirim seluruh keluarannya |
+| `contract sources differ from the commit…` atau `a contract source in the commit cannot be read from disk` | Clone ulang ke folder baru dengan perintah di atas, lalu jalankan `build.sh` dari sana |
+| `… annotated tags point at HEAD, so it is not clear which one is the release: …` | Clone ulang ke folder baru dengan perintah di atas. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `a .env file exists at …, and stellar would load it` | `stellar` membaca file itu diam-diam dan memakai isinya. Jangan buka file itu. Berhenti dan kirim seluruh keluarannya |
+| `HOME is not set to an absolute path` atau `there is no stellar at …` | Buka terminal baru. Kalau masih muncul, jalankan lagi perintah `cargo install` di atas |
 
 **Mulai bagian 3, semua perintah dijalankan dari folder `ops/deploy-varial`.** Setiap kali membuka terminal baru, masuk dulu ke folder itu:
 
@@ -89,12 +92,18 @@ Token, platform wallet, biaya, dan batas waktu sudah tertanam di `prepare.sh` da
 
 Mode latihan hanya bisa dipilih dengan `--rehearsal` sebagai argumen pertama, misalnya `./verify.sh --rehearsal out/config.env deploy`. Tidak ada cara lain, dan mode ini tidak dipakai untuk deploy sungguhan. Kalau di terminal ada variabel `REHEARSAL`, walaupun kosong, kedua skrip menolak dengan `REHEARSAL is set in the environment. Unset it. A rehearsal is chosen only with --rehearsal as the first argument`. Jalankan `unset REHEARSAL`, lalu ulangi perintahnya.
 
-**Tag rilis.** `verify.sh` membaca lagi tag pada folder ini dan mencocokkan setiap baris `out/WASM.sha256` dengan pesan tag itu. `prepare.sh` melakukan hal yang sama pada `check`, `upload-escrow`, `upload-staking`, `deploy-escrow`, dan `deploy-staking`. Jadi folder ini harus tetap berada di tag rilis, dan `out/WASM.sha256` harus hasil `build.sh` di tag itu. Dua penolakan bisa muncul:
+**Tag rilis.** `verify.sh` membaca lagi tag pada folder ini dan mencocokkan setiap baris `out/WASM.sha256` dengan pesan tag itu. `prepare.sh` melakukan hal yang sama pada `check`, `upload-escrow`, `upload-staking`, `deploy-escrow`, dan `deploy-staking`. Jadi folder ini harus tetap berada di tag rilis, dan `out/WASM.sha256` harus hasil `build.sh` di tag itu. Keduanya mencetak `tag: <nama tag> <id>`, yaitu tag yang dipakai.
+
+**Selalu pakai clone terpisah. Jangan pernah menjalankan `git checkout` atau `build.sh` di folder yang dipakai server**, karena server menyajikan aplikasinya langsung dari folder itu, jadi checkout di sana sama dengan deploy. Penolakan yang bisa muncul:
 
 | Tulisan sesudah `REFUSED:` | Yang dilakukan |
 |---|---|
-| `HEAD has no annotated tag, so … is not anchored to a release. Check out the release tag and run build.sh again` | Jalankan `git checkout <tag rilis>` lalu `./build.sh`, lalu ulangi perintahnya |
+| `HEAD has no annotated tag, so … is not anchored to a release. Check out the release tag and run build.sh again` | Di clone terpisah, jalankan `git checkout <tag rilis>` lalu `./build.sh`, lalu ulangi perintahnya dari sana |
 | `the message of tag … does not contain: …` | Jalankan `./build.sh` lagi di tag rilis, lalu ulangi perintahnya. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `… annotated tags point at HEAD, so it is not clear which one is the release: …` atau `… has a line that is not a build hash: …` | Clone ulang ke folder baru, jalankan `./build.sh` di tag rilis, lalu ulangi perintahnya dari sana. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `git cannot list the tags on HEAD` | Baris di atasnya adalah pesan `git` sendiri. Kirim keduanya |
+| `a .env file exists at …, and stellar would load it` | `stellar` membaca file itu diam-diam dan memakai isinya. Jangan buka file itu. Berhenti dan kirim seluruh keluarannya |
+| `HOME is not set to an absolute path` atau `there is no stellar at …` | Buka terminal baru. Kalau masih muncul, jalankan lagi perintah `cargo install` di bagian 2 |
 
 ## 4. Cara menandatangani satu transaksi [BELUM dengan Varial dan Lab]
 
@@ -146,10 +155,10 @@ Ulangi bagian ini untuk setiap transaksi di bagian 5, 7, dan 8, **satu per satu*
 | Nomor 4 dan 6 | Siapkan dan kirim lagi. Upload kedua tidak merugikan |
 | Nomor 5 dan 7 | Siapkan lagi. Kalau ditolak dengan `the network would reject …`, biasanya kontraknya sudah ada: lanjut. Kalau ternyata belum ada, `deploy-staking` (sesudah nomor 5) atau `./verify.sh out/config.env deploy` (sesudah nomor 7) menolak |
 | Nomor 8 | Ulangi saja, lalu kirim file yang terakhir disiapkan. Transaksi ini tidak mengubah apa pun. Kalau ia menolak dengan `already has another role`, periksa nomor 9 di baris berikut. Kalau ia menolak dengan `is already a signer` atau dengan `the admin account lists`, **berhenti** dan kirim keluarannya |
-| Nomor 9 | `./verify.sh out/config.env final`. `19/19 match` berarti sudah berhasil |
+| Nomor 9 | `./verify.sh out/config.env final`. `mode real: 19/19 match` berarti sudah berhasil |
 | `prove-key` untuk kunci baru, sesudah bagian 7 | Ulangi saja, lalu kirim file yang terakhir disiapkan. Transaksi ini tidak mengubah apa pun. Kalau ia menolak dengan `is already a signer`: bagian 8, "Kunci ini sudah terpasang, apakah itu pencurian?" |
-| `add-offline-key` | `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Selama `config.env` masih berisi kunci lama, `19/19 match` berarti belum ada yang berubah, dan baris `admin signers` yang `FAIL` itu wajar. Baca daftar kunci sesudah `got`. Kunci baru ada di sana dengan bobot 2: sudah terpasang. Sebelum lanjut, baca bagian 8, "Kunci ini sudah terpasang, apakah itu pencurian?" |
-| `remove-offline-key` | Perintah yang sama, sesudah `config.env` berisi kedua kunci yang tetap dipakai. `19/19 match` berarti kunci lama sudah dicabut. Kalau hanya baris `admin signers` yang `FAIL`, dan bedanya hanya kunci lama dengan bobot 2 di daftar sesudah `got`, kunci itu belum dicabut |
+| `add-offline-key` | `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Selama `config.env` masih berisi kunci lama, `mode real: 19/19 match` berarti belum ada yang berubah, dan baris `admin signers` yang `FAIL` itu wajar. Baca daftar kunci sesudah `got`. Kunci baru ada di sana dengan bobot 2: sudah terpasang. Sebelum lanjut, baca bagian 8, "Kunci ini sudah terpasang, apakah itu pencurian?" |
+| `remove-offline-key` | Perintah yang sama, sesudah `config.env` berisi kedua kunci yang tetap dipakai. `mode real: 19/19 match` berarti kunci lama sudah dicabut. Kalau hanya baris `admin signers` yang `FAIL`, dan bedanya hanya kunci lama dengan bobot 2 di daftar sesudah `got`, kunci itu belum dicabut |
 | `repair-admin` | Jalankan lagi dengan kunci yang sama. `there is nothing to repair` berarti sudah berhasil |
 | `remove-device` | `./verify.sh out/config.env no-device`. Di baris `admin signers`, alamat admin harus berbobot 0 |
 | `resolver-signers` untuk resolver baru | Siapkan `set-resolver`. Selama belum berhasil, langkah itu menolak dengan `has not signed resolver-signers` |
@@ -193,7 +202,7 @@ Kalau pemeriksaannya tidak berhasil dan Anda tidak tahu sebabnya, berhenti dan k
 ./verify.sh out/config.env deploy
 ```
 
-Harus berakhir `19/19 match`. Perintah ini membaca kode, pengaturan, dan daftar kunci langsung dari jaringan. Kirim keluarannya bersama tujuh hash transaksi. Kirim juga `out/config.env`. Isinya hanya alamat publik dan dua angka acak.
+Harus berakhir `mode real: 19/19 match`. Perintah ini membaca kode, pengaturan, dan daftar kunci langsung dari jaringan. Kirim keluarannya bersama tujuh hash transaksi. Kirim juga `out/config.env`. Isinya hanya alamat publik dan dua angka acak.
 
 Simpan salinan `out/config.env` di komputer kedua yang sudah menjalankan bagian 2. File ini tidak berisi rahasia. Semua langkah di bagian 8 membutuhkannya, juga kalau komputer ini yang dicuri.
 
@@ -206,7 +215,7 @@ Selama belum ada uang pengguna di kontrak baru, deploy ulang adalah kerugian ter
 
 ## 7. Dua transaksi terakhir, sebelum cutover [CLI]
 
-Kerjakan langsung setelah bagian 6 berakhir `19/19 match`, dan (untuk deploy sungguhan) hanya kalau percobaan dengan akun Varial di bagian 9 sudah lulus.
+Kerjakan langsung setelah bagian 6 berakhir `mode real: 19/19 match`, dan (untuk deploy sungguhan) hanya kalau percobaan dengan akun Varial di bagian 9 sudah lulus.
 
 | # | Langkah `prepare.sh` | Akun penanda tangan | Yang harus terlihat di Operations | Bukti |
 |---|---|---|---|---|
@@ -223,7 +232,7 @@ Lalu periksa:
 ./verify.sh out/config.env final
 ```
 
-Harus berakhir `19/19 match`. Batas akun admin sekarang 2 / 2 / 2. Perangkat admin sendirian tidak bisa melakukan apa pun lagi, dan A atau B sendirian bisa melakukan semuanya.
+Harus berakhir `mode real: 19/19 match`. Batas akun admin sekarang 2 / 2 / 2. Perangkat admin sendirian tidak bisa melakukan apa pun lagi, dan A atau B sendirian bisa melakukan semuanya.
 
 **Mulai sekarang setiap tindakan admin perlu kunci offline:** pause, mengganti resolver, memutuskan dispute menggantikan resolver, dan slash. Kapan admin boleh memutuskan tertulis di ADR 0061, "When the admin may sign", yang ada pada pengelola server. Resolver yang diam 24 jam saja belum cukup. Simpan sekurangnya satu kunci offline di tempat yang bisa Anda jangkau dalam satu hari.
 
@@ -231,7 +240,7 @@ Kalau kunci B belum ada, **tunggu, dan tunda cutover**. `prepare.sh` juga menola
 
 **Setelah itu baru cutover**, yang dikerjakan pengelola server. Tepat sebelum server dipindahkan ke kontrak baru, pengelola menjalankan `verify.sh … final` sekali lagi. Kalau ada baris yang berbeda, peran admin mungkin sudah diambil: jangan pindah, deploy ulang. Perintah cutover lainnya ada pada pengelola server, jadi Anda tidak perlu menjalankan apa pun.
 
-Pengelola menjalankan `verify.sh … final` itu dari folder yang berada di tag rilis, dengan `out/WASM.sha256` hasil `build.sh` di tag itu. Dari folder lain `verify.sh` menolak, lihat "Tag rilis" di bagian 3.
+Pengelola menjalankan `verify.sh … final` itu dari clone terpisah yang berada di tag rilis, dengan `out/WASM.sha256` hasil `build.sh` di tag itu. Dari folder lain `verify.sh` menolak, lihat "Tag rilis" di bagian 3. **Jangan jalankan `git checkout` atau `build.sh` di folder yang dipakai server**: server menyajikan aplikasinya langsung dari folder itu, jadi checkout di sana sama dengan deploy.
 
 ## 8. Kalau ada kunci yang hilang atau dicuri
 
@@ -248,7 +257,7 @@ Pengelola menjalankan `verify.sh … final` itu dari folder yang berada di tag r
 
 `<A>` dan `<B>` adalah alamat di baris `ADMIN_BACKUP` dan `ADMIN_BACKUP_2` di `out/config.env`. `<C>` adalah alamat kunci offline **baru**: dompet baru dengan frasa pemulihan sendiri, yang akunnya sudah berisi saldo. Jalankan dari folder `ops/deploy-varial`, lalu tanda tangani dan kirim seperti di bagian 4. **Tidak yakin hilang atau dicuri? Anggap dicuri.** Tabel ini berlaku setelah bagian 7 selesai. Sebelum itu, lihat "Sebelum bagian 7 selesai" di bawah.
 
-**Setiap `verify.sh` di bagian ini juga harus dijalankan dari folder yang berada di tag rilis**, dengan `out/WASM.sha256` hasil `build.sh` di tag itu, seperti di bagian 3. Ini berlaku juga untuk komputer kedua di bagian 6. Langkah `prepare.sh` di tabel ini tidak membutuhkannya.
+**Setiap `verify.sh` di bagian ini juga harus dijalankan dari clone terpisah yang berada di tag rilis**, dengan `out/WASM.sha256` hasil `build.sh` di tag itu, seperti di bagian 3. Jangan pernah menjalankan `git checkout` atau `build.sh` di folder yang dipakai server. Ini berlaku juga untuk komputer kedua di bagian 6. Langkah `prepare.sh` di tabel ini tidak membutuhkannya.
 
 **Cara menghentikan platform di konsol admin:** masuk dengan **dompet yang biasa Anda pakai untuk konsol admin**. Alamatnya terdaftar di server (`ADMIN_ADDRESSES`). Itu bukan salah satu dompet baru dari bagian 1: akun `admin`, A, B, dan `resolver` tidak bisa dipakai untuk ini. Pastikan sekarang bahwa Anda masih bisa masuk, jangan menunggu sampai ada pencurian. Lalu buka halaman **Config**, nyalakan tombol **Paused**, lalu klik **Save changes**. Ini menghentikan order baru di server. Ini bukan pause kontrak di bagian paling bawah.
 
@@ -416,7 +425,7 @@ Kalau `repair-admin` sudah berhasil dan pemeriksaan di langkah 2 sesudahnya suda
 
 - Kalau C tidak bisa menandatangani `prove-key`, tidak ada yang terpasang. Siapkan kunci lain. **Tidak ada kunci yang dipasang sebelum kunci itu menandatangani `prove-key`**, dan akunnya tidak boleh diubah lagi sesudahnya.
 - Ubah `out/config.env` **hanya setelah `add-offline-key` berhasil**. Isi `ADMIN_BACKUP` dengan kunci yang tersisa dan `ADMIN_BACKUP_2` dengan kunci baru. Ganti juga salinannya di komputer kedua.
-- Lalu jalankan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Harus berakhir `19/19 match`. Kalau tidak, pakai daftar "Membaca hasil `verify.sh`" di atas.
+- Lalu jalankan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Harus berakhir `mode real: 19/19 match`. Kalau tidak, pakai daftar "Membaca hasil `verify.sh`" di atas.
 - Kunci yang sudah dicabut tidak pernah dipasang lagi. `prepare.sh` membaca riwayat akun admin dan menolak kunci yang pernah terpasang di sana (`was already a signer of the admin account`). Kalau muncul `WARNING: the history of the admin account could not be read completely`, pemeriksaan itu tidak selesai: tanda tangani hanya kalau Anda yakin kunci itu belum pernah terpasang. Pencuri bisa sengaja membuat riwayat itu terlalu panjang dengan banyak pembayaran kecil.
 
 ### Perangkat admin hilang atau dicuri [CLI]
@@ -434,8 +443,8 @@ Peran admin tidak pindah dan alamatnya tetap. Kunci offline tetap bisa melakukan
 - **`repair-admin` terkirim, padahal bagian 7 belum selesai dan tidak ada kunci yang dicuri:** tidak ada yang hilang, tetapi `final-admin-signers` akan menolak, karena batasnya sudah 2 / 2 / 2 dengan satu kunci offline. Kalau kontraknya belum dideploy, mulai lagi dengan akun admin baru. Kalau bagian 6 sudah lulus, pasang kunci kedua dengan cara di bawah. **Jangan pernah pakai cara ini setelah pencurian, juga kalau bentuk akunnya sama. Kunci yang dicuri akan terpasang lagi.**
   1. Kosongkan `ADMIN_BACKUP_2` di `out/config.env`, sehingga barisnya berbunyi `ADMIN_BACKUP_2=`.
   2. `./prepare.sh out/config.env prove-key <B>`, ditandatangani B.
-  3. `./prepare.sh out/config.env add-offline-key <A> <B>`, ditandatangani A. Kalau nomor 2 atau nomor ini menolak dengan `is already a signer` untuk B yang baru saja Anda pasang sendiri, lanjut ke nomor 4. Jangan jalankan `repair-admin`, karena itu mencabut B. Larangan ini hanya berlaku kalau nomor 4 berakhir `19/19 match`. Kalau tidak, baca daftar "Membaca hasil `verify.sh`".
-  4. Isi lagi `ADMIN_BACKUP_2` dengan alamat B, lalu jalankan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Harus berakhir `19/19 match`. Bagian 7 selesai.
+  3. `./prepare.sh out/config.env add-offline-key <A> <B>`, ditandatangani A. Kalau nomor 2 atau nomor ini menolak dengan `is already a signer` untuk B yang baru saja Anda pasang sendiri, lanjut ke nomor 4. Jangan jalankan `repair-admin`, karena itu mencabut B. Larangan ini hanya berlaku kalau nomor 4 berakhir `mode real: 19/19 match`. Kalau tidak, baca daftar "Membaca hasil `verify.sh`".
+  4. Isi lagi `ADMIN_BACKUP_2` dengan alamat B, lalu jalankan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Harus berakhir `mode real: 19/19 match`. Bagian 7 selesai.
 
 ### Kunci resolver hilang atau dicuri [CLI]
 
@@ -472,9 +481,10 @@ Ditandatangani A atau B. Tulis perintahnya lengkap: **tanpa `--paused true`, per
 
 **[BELUM]** Trade yang belum selesai, dan putusan yang menguatkan hasil trade.
 
-Baca dulu ADR 0061, "When the admin may sign", pada pengelola server. Perintah baca ini tidak mengirim apa pun dan tidak perlu kunci. Id escrow dan staking tercetak di awal hasil `./verify.sh out/config.env final`:
+Baca dulu ADR 0061, "When the admin may sign", pada pengelola server. Perintah baca ini tidak mengirim apa pun dan tidak perlu kunci. Id escrow dan staking tercetak di awal hasil `./verify.sh out/config.env final`. Jalankan dari folder baru yang kosong, karena `stellar` diam-diam membaca file `.env` di folder tempat ia dijalankan atau di folder mana pun di atasnya:
 
 ```
+cd "$(mktemp -d)"
 stellar contract invoke --id <id escrow> --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- get_trade --trade_id <trade id>
 stellar contract invoke --id <id escrow> --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- dispute_view --trade_id <trade id>
 stellar contract invoke --id <id staking> --source-account <alamat admin> --rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015" --send=no -- get_stake --lp <alamat yang di-slash>
@@ -590,11 +600,11 @@ Memindahkan peran admin ke akun lain **bukan** cara pemulihan biasa. Admin baru 
 
 1. Bagian 1 sampai 7.
 2. Minta pengelola server menyiapkan satu transaksi yang memasang dua kunci asing di akun admin percobaan: satu kunci hash (`X…`) dan satu transaksi yang ditandatangani di muka (`T…`). Tanda tangani dengan A di Varial dan kirim. `verify.sh … final` harus menunjukkan keduanya sesudah `got`. Kalau tidak, percobaan ini tidak membuktikan apa pun.
-3. `repair-admin <A>`, yang mencabut B dan kedua kunci asing itu. Periksa bahwa Varial menampilkan ketiganya dengan bobot 0. Lalu `prove-key <C>` dan `add-offline-key <A> <C>`. Isi `ADMIN_BACKUP_2` dengan C. `verify.sh … final` harus 19/19.
-4. `remove-device <A>`. `verify.sh … no-device` harus 19/19.
-5. `prove-key <D>`, lalu `add-offline-key <C> <D>`. Isi `ADMIN_BACKUP` dengan C dan `ADMIN_BACKUP_2` dengan D, lalu `remove-offline-key <C> <A>`. `verify.sh … no-device` harus 19/19.
-6. `restore-settings <C> escrow` dan `restore-settings <C> staking`. Terminal harus menulis `unchanged` di setiap nilai. `verify.sh … no-device` harus 19/19.
-7. Ganti resolver, ditandatangani C. `verify.sh … no-device` harus 19/19.
+3. `repair-admin <A>`, yang mencabut B dan kedua kunci asing itu. Periksa bahwa Varial menampilkan ketiganya dengan bobot 0. Lalu `prove-key <C>` dan `add-offline-key <A> <C>`. Isi `ADMIN_BACKUP_2` dengan C. `verify.sh … final` harus berakhir `mode real: 19/19 match`.
+4. `remove-device <A>`. `verify.sh … no-device` harus berakhir `mode real: 19/19 match`.
+5. `prove-key <D>`, lalu `add-offline-key <C> <D>`. Isi `ADMIN_BACKUP` dengan C dan `ADMIN_BACKUP_2` dengan D, lalu `remove-offline-key <C> <A>`. `verify.sh … no-device` harus berakhir `mode real: 19/19 match`.
+6. `restore-settings <C> escrow` dan `restore-settings <C> staking`. Terminal harus menulis `unchanged` di setiap nilai. `verify.sh … no-device` harus berakhir `mode real: 19/19 match`.
+7. Ganti resolver, ditandatangani C. `verify.sh … no-device` harus berakhir `mode real: 19/19 match`.
 8. Pause, lalu buka lagi, ditandatangani D.
 9. Coba cara memeriksa di bagian 4, "Kalau gagal, atau Anda tidak yakin sudah terkirim", pada tiga transaksi: satu yang berhasil dari percobaan ini, satu yang gagal (minta hash-nya ke pengelola server), dan satu pause yang Anda siapkan tetapi tidak Anda kirim. Untuk setiap transaksi, tulis dulu jawaban Anda, lalu cocokkan dengan yang sebenarnya.
 
