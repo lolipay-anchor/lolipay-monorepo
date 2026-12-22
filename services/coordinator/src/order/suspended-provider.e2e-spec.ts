@@ -70,8 +70,10 @@ describe('a stood-down provider finishes what has money in it and takes on nothi
     prisma = mod.get(PrismaService);
     await mod.get(ObjectStorageService).ensureBucket();
 
-    stellarMock.getTradeStatus.mockImplementation(async (_c: string, tid: string) =>
-      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), chain[tid] ?? 'FUNDED') as any);
+    const readChain = async (_c: string, tid: string) =>
+      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), chain[tid] ?? 'FUNDED') as any;
+    stellarMock.getTradeStatus.mockImplementation(readChain);
+    stellarMock.getTradeStatusStrict.mockImplementation(readChain);
 
     const cfg = {
       spreadBps: 150, platformFeeBps: 30, lpFeeBps: 120, minOrder: 50_000_000n, maxOrder: 10_000_000_000n, paused: false,

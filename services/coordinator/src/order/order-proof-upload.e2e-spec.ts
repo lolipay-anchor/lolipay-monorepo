@@ -169,6 +169,13 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
     adminJwt = await mintJwt(app, adminKp);
   });
 
+  function chainSays(status: string) {
+    const read = async (_c: string, tid: string) =>
+      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), status) as any;
+    stellarMock.getTradeStatus.mockImplementationOnce(read);
+    stellarMock.getTradeStatusStrict.mockImplementation(read);
+  }
+
   async function createFundedWithdrawOrder(): Promise<string> {
     const qRes = await request(app.getHttpServer())
       .post('/quotes')
@@ -182,8 +189,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
       .expect(201);
     const orderId = oRes.body.order.id as string;
 
-    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
-      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FUNDED') as any);
+    chainSays('FUNDED');
     await request(app.getHttpServer())
       .get(`/orders/${orderId}`)
       .set('Authorization', `Bearer ${userJwt}`)
@@ -414,8 +420,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
 
   it('POST /orders/:id/dispute-evidence — FIAT_PAID → 200 with an evidence_url; does not change order status', async () => {
     const orderId = await createFundedWithdrawOrder();
-    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
-      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FIAT_PAID') as any);
+    chainSays('FIAT_PAID');
     await request(app.getHttpServer())
       .get(`/orders/${orderId}`)
       .set('Authorization', `Bearer ${userJwt}`)
@@ -456,6 +461,11 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
       where: { id: orderId },
       data: { status: 'RELEASED', settledStatus: 'RELEASED', settledAt: new Date(Date.now() - 60_000), postSettleDeadline: BigInt(Math.floor(Date.now() / 1000) + 3000) },
     });
+    stellarMock.getTradeStatusStrict.mockImplementation(async (_c: string, tid: string) =>
+      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'RELEASED', {
+        settledAt: Math.floor(Date.now() / 1000) - 60,
+        postSettleDeadline: BigInt(Math.floor(Date.now() / 1000) + 3000),
+      }) as any);
 
     const res = await request(app.getHttpServer())
       .post(`/orders/${orderId}/dispute-evidence`)
@@ -467,8 +477,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
 
   it('POST /orders/:id/dispute-evidence — reupload by the same party lands under a new name and leaves the first file, user/lp stay separate', async () => {
     const orderId = await createFundedWithdrawOrder();
-    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
-      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FIAT_PAID') as any);
+    chainSays('FIAT_PAID');
     await request(app.getHttpServer())
       .get(`/orders/${orderId}`)
       .set('Authorization', `Bearer ${userJwt}`)
@@ -502,8 +511,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
 
   it('an unsigned filing and its file are hidden from the other party until the dispute is on chain', async () => {
     const orderId = await createFundedWithdrawOrder();
-    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
-      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FIAT_PAID') as any);
+    chainSays('FIAT_PAID');
     await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${userJwt}`).expect(200);
 
     const up = await request(app.getHttpServer())
@@ -527,8 +535,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
     await request(app.getHttpServer()).get(`/orders/${orderId}/dispute-evidence`).set('Authorization', `Bearer ${userJwt}`).expect(200);
 
     await prisma.order.update({ where: { id: orderId }, data: { status: 'DISPUTED', disputeAt: new Date(), onChainDisputedBy: userKp.publicKey() } });
-    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
-      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'DISPUTED') as any);
+    chainSays('DISPUTED');
     await request(app.getHttpServer()).get(`/orders/${orderId}/dispute-evidence`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
     const lpAfter = await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${lpJwt}`).expect(200);
     expect(lpAfter.body.dispute_note).toBe('unsigned words');
@@ -536,8 +543,7 @@ describe('Payment proof + dispute evidence uploads (e2e)', () => {
 
   it('the eleventh evidence upload of one party is refused with 409 on a real bucket, the other party is not affected', async () => {
     const orderId = await createFundedWithdrawOrder();
-    stellarMock.getTradeStatus.mockImplementationOnce(async (_c: string, tid: string) =>
-      onChainTradeFor(await prisma.order.findUnique({ where: { tradeId: tid } }), 'FIAT_PAID') as any);
+    chainSays('FIAT_PAID');
     await request(app.getHttpServer()).get(`/orders/${orderId}`).set('Authorization', `Bearer ${userJwt}`).expect(200);
 
     for (let i = 0; i < 10; i++) {
