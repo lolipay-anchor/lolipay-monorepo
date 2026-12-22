@@ -171,7 +171,7 @@ Mode latihan hanya bisa dipilih dengan `--rehearsal` sebagai argumen pertama, mi
 4. Kalau pesan pendiri yang terbaru memuat sha256 `config.env`, jalankan `sha256sum ~/lolipay-release/ops/deploy-varial/out/config.env`. Hasilnya harus sama dengan sha256 di pesan itu. Kalau Anda sudah mengirim perubahan `config.env` dan balasan pendiri belum datang, tunggu: jangan lanjutkan langkah ini sebelum pesan itu ada.
 5. Kembali ke folder kit: `cd ~/lolipay-release/ops/deploy-varial`.
 
-Setiap komputer dicocokkan dengan pesan pendiri, bukan dengan komputer lain. Jadi langkah ini tetap bisa dikerjakan kalau hanya satu komputer yang tersisa, misalnya karena komputer lain dicuri. Kalau `config.env` di komputer ini hilang, rusak, atau tertinggal, salinan dari komputer lain hanya boleh dipakai kalau `sha256sum` salinan itu sama dengan sha256 di pesan pendiri yang terbaru.
+Setiap komputer dicocokkan dengan pesan pendiri, bukan dengan komputer lain. Jadi langkah ini tetap bisa dikerjakan kalau hanya satu komputer yang tersisa, misalnya karena komputer lain dicuri. Kalau `config.env` di komputer ini hilang, rusak, atau tertinggal, salinan dari komputer lain hanya boleh dipakai kalau pesan pendiri yang terbaru memuat sha256 `config.env` dan `sha256sum` salinan itu sama dengan sha256 itu.
 
 Kalau salah satu langkah gagal atau hasilnya berbeda, jangan tanda tangani apa pun. Berhenti dan kirim seluruh keluarannya. Kalau Anda ragu folder itu diubah orang, clone ulang seperti di bagian 2 dengan tag yang baru, jangan pakai `fetch` di folder lama. Tambahan `--no-pager -c core.fsmonitor= -c core.hooksPath=/dev/null` pada perintah `git` tidak membuat git aman di clone yang sudah diubah orang: pengaturan lain di `.git/config`, misalnya filter, tetap berjalan.
 
