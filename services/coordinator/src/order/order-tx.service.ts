@@ -12,11 +12,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RecoveredFigureMovedError, StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ConfigCache } from '../config/config-cache';
-import { OrderStatusService, disputeUnchecked } from './order-status.service';
+import { OrderStatusService } from './order-status.service';
 import { mapRoles, Flow, getFiatPayer, requireLp } from './order.params';
 import { describeContractError, describeStakingError } from './contract-error';
-import { canDispute, holderOf } from './dispute.util';
-import { DISPUTE_CANNOT_OPEN, DISPUTE_HOLDER } from './dispute-statement.sentences';
+import { canDispute } from './dispute.util';
+import { DISPUTE_CANNOT_OPEN } from './dispute-statement.sentences';
 import { providerStoodDown } from '../lp/lp-standing';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 
@@ -216,7 +216,7 @@ export class OrderTxService {
       throw new ConflictException(DISPUTE_CANNOT_OPEN(orderId));
     }
     const callerRole = callerAddress === order.userAddress ? 'user' : callerAddress === order.lp?.stellarAddress ? 'lp' : null;
-    if (callerRole) await this.assertCallerMayRaise(currentOrder, callerRole);
+    if (callerRole) await this.status.assertCallerMayRaise(currentOrder, callerRole);
     let built;
     try {
       built = await this.stellar.buildRaiseDisputeTx(
@@ -227,24 +227,8 @@ export class OrderTxService {
     } catch (err) {
       throw this.escrowBuildFailure('buildRaiseDisputeTx', currentOrder, err);
     }
-    if (callerRole) await this.assertCallerMayRaise(currentOrder, callerRole, { attempts: 1 });
+    if (callerRole) await this.status.assertCallerMayRaise(currentOrder, callerRole, { attempts: 1 });
     return built;
-  }
-
-  private async assertCallerMayRaise(order: any, role: 'user' | 'lp', opts?: { attempts: number }): Promise<void> {
-    let live;
-    try {
-      live = await this.stellar.getTradeStatusStrict(this.status.contractIdFor(order), order.tradeId, opts);
-    } catch {
-      throw disputeUnchecked(order.id);
-    }
-    if (!live) throw disputeUnchecked(order.id);
-    if (holderOf(order) === role || holderOf({ flow: order.flow, status: live.status }) === role) {
-      throw new ConflictException(DISPUTE_HOLDER(order.id));
-    }
-    if (live.status === 'DISPUTED') {
-      throw new ConflictException(DISPUTE_CANNOT_OPEN(order.id));
-    }
   }
 
   private async assertDisputeSigner(contractId: string, callerAddress: string, contract: 'escrow' | 'staking contract'): Promise<void> {

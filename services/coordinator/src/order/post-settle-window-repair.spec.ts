@@ -100,7 +100,7 @@ describe.each(['RELEASED', 'REFUNDED'])('a %s row with no stored dispute deadlin
 
   it.each(CALLERS)('%s: the chain says the window really closed, so the answer is that the dispute cannot be opened', async (_n, run) => {
     const row = base();
-    await expect(run(make(row, chainWith(row, BigInt(NOW - 60))), who)).rejects.toThrow(/cannot be opened on this order now|can only be uploaded while/);
+    await expect(run(make(row, chainWith(row, BigInt(NOW - 60))), who)).rejects.toThrow(/cannot be opened on this order now|cannot take a dispute now/);
   });
 
   it.each([

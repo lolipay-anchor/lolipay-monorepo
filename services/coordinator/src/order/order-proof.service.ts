@@ -11,7 +11,15 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
-import { OrderStatusService } from './order-status.service';
+import {
+  OrderStatusService,
+  REFRESH_FROM_CHAIN_STATUSES,
+  PRE_CHAIN_STATUSES,
+  settlementFieldsFrom,
+  disputeUnchecked,
+} from './order-status.service';
+import { EVIDENCE_NEEDS_SUPPORT, EVIDENCE_NOT_NOW } from './evidence-upload.sentences';
+import { PROOF_NOT_RECORDED, PROOF_NOT_WAITING, PROOF_TIME_OVER, PROOF_UNCHECKED } from './proof-upload.sentences';
 import { requireLp } from './order.params';
 import {
   sniffFileType,
@@ -20,13 +28,12 @@ import {
   UploadedFileLike,
 } from './upload.util';
 import { UploadProofDto } from './dto/upload-proof.dto';
-import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidenceUploadKey, holderOf } from './dispute.util';
+import { canDispute, canSeeFiling, EVIDENCE_OBJECT_CAP, evidenceKeyFor, evidenceUploadKey } from './dispute.util';
 import { serializeOrderBase } from './order.serialize';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { assertResolverMayRead } from '../auth/resolver-scope';
 import { disputeTimeFrom } from './order-status.service';
 import {
-  DISPUTE_HOLDER,
   STATEMENT_ALREADY_SAVED,
   STATEMENT_ANOTHER_ROUND,
   STATEMENT_FILE_NOT_STORED,
@@ -81,8 +88,34 @@ export class OrderProofService {
     }
 
     const currentOrder = await this.status.refreshOrderStatus(orderId, order);
+    if (!['MATCHED', 'AWAITING_ONCHAIN', 'FUNDED'].includes(currentOrder.status)) {
+      throw new ConflictException(PROOF_NOT_WAITING(orderId));
+    }
+    let live;
+    try {
+      live = await this.chain.getTradeStatusStrict(this.status.contractIdFor(currentOrder), currentOrder.tradeId);
+    } catch {
+      throw new ServiceUnavailableException(PROOF_UNCHECKED(orderId));
+    }
+    if (!live) {
+      throw PRE_CHAIN_STATUSES.includes(currentOrder.status)
+        ? new ConflictException(PROOF_NOT_WAITING(orderId))
+        : new ServiceUnavailableException(PROOF_UNCHECKED(orderId));
+    }
+    if (live.status !== 'FUNDED') {
+      throw new ConflictException(PROOF_NOT_WAITING(orderId));
+    }
     if (currentOrder.status !== 'FUNDED') {
-      throw new ConflictException('order must be FUNDED to upload payment proof');
+      if (!(await this.status.tradeBindsToOrder(live, currentOrder))) {
+        throw new ConflictException(PROOF_NOT_WAITING(orderId));
+      }
+      if (BigInt(Math.floor(Date.now() / 1000)) > currentOrder.confirmDeadline) {
+        throw new ConflictException(PROOF_TIME_OVER(orderId));
+      }
+      throw new ConflictException(PROOF_NOT_RECORDED(orderId));
+    }
+    if (BigInt(Math.floor(Date.now() / 1000)) > currentOrder.confirmDeadline) {
+      throw new ConflictException(PROOF_TIME_OVER(orderId));
     }
 
     const rrn = meta.rrn ? meta.rrn.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null : null;
@@ -296,15 +329,32 @@ export class OrderProofService {
       throw new ForbiddenException('only a trade party may upload dispute evidence for this order');
     }
 
-    const currentOrder = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
-    if (!canDispute(currentOrder)) {
-      throw new ConflictException(
-        'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window',
-      );
-    }
-
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
-    if (holderOf(currentOrder) === role) throw new ConflictException(DISPUTE_HOLDER(orderId));
+    const refreshed = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
+    if (!REFRESH_FROM_CHAIN_STATUSES.includes(refreshed.status) && !canDispute(refreshed)) {
+      throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
+    }
+    if (PRE_CHAIN_STATUSES.includes(refreshed.status)) {
+      const probe = await this.chain
+        .getTradeStatusStrict(this.status.contractIdFor(refreshed), refreshed.tradeId)
+        .catch(() => {
+          throw disputeUnchecked(orderId);
+        });
+      if (probe === null) throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
+      if (!(await this.status.tradeBindsToOrder(probe, refreshed))) {
+        throw new ConflictException(EVIDENCE_NEEDS_SUPPORT(orderId));
+      }
+    }
+    const live = await this.status.assertCallerMayRaise(refreshed, role);
+    if (!(await this.status.tradeBindsToOrder(live, refreshed))) throw new ConflictException(EVIDENCE_NEEDS_SUPPORT(orderId));
+    const currentOrder = await this.status.withPostSettleDeadline({
+      ...refreshed,
+      status: live.status,
+      ...settlementFieldsFrom(live),
+    });
+    if (!canDispute(currentOrder)) {
+      throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
+    }
     const closedAt = currentOrder.disputeClosedAt ?? null;
     let existing: string[];
     try {

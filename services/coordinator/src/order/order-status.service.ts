@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StellarReadService } from '../stellar/stellar-read.service';
 import { AppConfigService } from '../config/app-config.service';
@@ -11,6 +11,8 @@ import { MAX_DISPUTE_WINDOW_SECS, RESOLVER_WINDOW_SECS } from '../config/contrac
 import { notYetBoundOnChain } from './trade-binding';
 import { providerStoodDown } from '../lp/lp-standing';
 import { Prisma } from '../generated/prisma/client';
+import { holderOf } from './dispute.util';
+import { DISPUTE_CANNOT_OPEN, DISPUTE_HOLDER } from './dispute-statement.sentences';
 
 export const REFRESH_FROM_CHAIN_STATUSES = [
   'MATCHED',
@@ -104,6 +106,23 @@ export class OrderStatusService {
 
   contractIdFor(order: { contractId?: string | null }): string {
     return contractIdFor(order, this.cfg);
+  }
+
+  async assertCallerMayRaise(order: any, role: 'user' | 'lp', opts?: { attempts: number }): Promise<TradeOnChain> {
+    let live;
+    try {
+      live = await this.stellar.getTradeStatusStrict(this.contractIdFor(order), order.tradeId, opts);
+    } catch {
+      throw disputeUnchecked(order.id);
+    }
+    if (!live) throw disputeUnchecked(order.id);
+    if (holderOf(order) === role || holderOf({ flow: order.flow, status: live.status }) === role) {
+      throw new ConflictException(DISPUTE_HOLDER(order.id));
+    }
+    if (live.status === 'DISPUTED') {
+      throw new ConflictException(DISPUTE_CANNOT_OPEN(order.id));
+    }
+    return live;
   }
 
   async tradeBindsToOrder(onChain: TradeOnChain, order: any): Promise<boolean> {

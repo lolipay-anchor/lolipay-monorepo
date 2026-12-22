@@ -114,7 +114,7 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       getTradeStatusStrict: jest.fn().mockImplementation(async () =>
         current.settledAt && (current.status === 'RELEASED' || current.status === 'REFUNDED')
           ? { status: current.status, settledAt: 0, postSettleDeadline: BigInt(Math.floor(current.settledAt.getTime() / 1000) + 3600) }
-          : null,
+          : { status: current.status, settledAt: 0 },
       ),
       ...opts.stellarOverrides,
     } as any;
