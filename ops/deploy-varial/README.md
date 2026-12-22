@@ -65,10 +65,10 @@ Baris terakhir harus berbunyi `tag …: both hashes match the tag message`. Sebe
 Cocokkan baris `tag:` itu. `<nama tag>` harus persis tag rilis yang Anda checkout. `<id>` harus sama dengan kolom pertama yang dicetak perintah ini:
 
 ```
-git ls-remote https://github.com/lolipay-anchor/lolipay-monorepo.git refs/tags/<tag rilis>
+(cd ~ && git ls-remote https://github.com/lolipay-anchor/lolipay-monorepo.git refs/tags/<tag rilis>)
 ```
 
-Kalau berbeda atau perintah itu tidak mencetak apa pun, berhenti dan kirim keduanya.
+Jalankan persis seperti itu, dengan `cd ~`, karena di dalam clone pengaturan `.git` bisa mengarahkan alamat itu ke tempat lain. Kalau berbeda atau perintah itu tidak mencetak apa pun, berhenti dan kirim keduanya.
 
 `build.sh` juga menolak kalau folder ini tidak persis sama dengan tag rilis:
 
