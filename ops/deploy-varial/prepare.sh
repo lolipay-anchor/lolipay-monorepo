@@ -54,9 +54,11 @@ no_dotenv() {
 same_as_commit() {
   local what=$1 rc=0 listed mode type blob path paths=() blobs=() bytes i
   shift
-  git -C "$root" diff --cached --quiet HEAD -- "$@" || rc=$?
+  git -C "$root" diff --cached --quiet --ita-visible-in-index HEAD -- "$@" || rc=$?
   (( rc != 1 )) || die "$what differ from the commit"
+  (( rc == 0 )) || die "git cannot read the commit, exit code $rc"
   listed=$(git -C "$root" ls-tree -r HEAD -- "$@") || die "git cannot read the commit, exit code $?"
+  [[ -n "$listed" ]] || die "$what are not in the commit"
   while read -r mode type blob path; do
     [[ "$mode" == 100644 || "$mode" == 100755 ]] || die "$path is not a plain file in the commit"
     blobs+=("$blob")
