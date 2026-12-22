@@ -117,7 +117,7 @@ cp ~/lolipay-release.lama/ops/deploy-varial/out/config.env ops/deploy-varial/out
 cp ~/lolipay-release.lama/ops/deploy-varial/out/prove-key.*.hash ops/deploy-varial/out/
 ```
 
-Kalau `cp` yang kedua menulis `No such file or directory`, itu wajar: belum pernah ada `prove-key` yang disiapkan. Kalau pesan pendiri tentang tag yang Anda checkout memuat sha256 `config.env`, jalankan `sha256sum ops/deploy-varial/out/config.env`. Hasilnya harus sama dengan sha256 di pesan itu. Kalau berbeda, jangan tanda tangani apa pun. Berhenti dan kirim file itu.
+Kalau `cp` yang kedua menulis `No such file or directory`, itu wajar: belum pernah ada `prove-key` yang disiapkan. Kalau pesan pendiri yang terbaru memuat sha256 `config.env`, jalankan `sha256sum ops/deploy-varial/out/config.env`. Hasilnya harus sama dengan sha256 di pesan itu. Kalau Anda sudah mengirim perubahan `config.env` dan balasan pendiri belum datang, tunggu: jangan lanjutkan langkah ini sebelum pesan itu ada. Kalau berbeda, jangan tanda tangani apa pun. Berhenti dan kirim file itu.
 
 Lalu, dalam kedua kasus, jalankan build dan periksa hasilnya persis seperti di atas:
 
@@ -152,7 +152,7 @@ Mode latihan hanya bisa dipilih dengan `--rehearsal` sebagai argumen pertama, mi
 
 **Tag rilis.** Di luar mode latihan, setiap langkah `verify.sh` dan `prepare.sh` membaca tag pada folder ini. HEAD harus punya tepat satu tag beranotasi, dan namanya harus sama dengan `RELEASE_TAG` di `config.env`. Keduanya mencetak `tag: <nama tag> <id>`, yaitu tag yang dipakai. `verify.sh`, dan `prepare.sh` pada `check`, `upload-escrow`, `upload-staking`, `deploy-escrow`, dan `deploy-staking`, juga mencocokkan setiap baris `out/WASM.sha256` dengan pesan tag itu. Jadi folder ini harus tetap berada di tag rilis, dan `out/WASM.sha256` harus hasil `build.sh` di tag itu. Cocokkan baris `tag:` dengan `git ls-remote` seperti di bagian 2.
 
-`RELEASE_TAG` hanya sebaik nilai yang Anda tulis. Komputer yang tertinggal di tag lama ditolak kalau `config.env`-nya sudah berisi nama tag yang baru. Komputer yang `config.env`-nya dan checkout-nya sama-sama lama tetap lolos di setiap langkah, karena keduanya cocok satu sama lain. Skrip tidak bisa tahu tag mana yang terbaru. Yang tahu adalah pesan pendiri yang mengumumkan tag rilis baru. Pesan itu memuat dua hal: nama tag, dan sha256 `config.env` yang `RELEASE_TAG`-nya sudah berisi nama itu. Karena itu, setiap kali pendiri mengumumkan tag rilis baru, kerjakan langkah di bawah di **setiap** komputer, juga di komputer kedua dari bagian 6, sebelum menjalankan perintah lain di sana.
+`RELEASE_TAG` hanya sebaik nilai yang Anda tulis. Komputer yang tertinggal di tag lama ditolak kalau `config.env`-nya sudah berisi nama tag yang baru. Komputer yang `config.env`-nya dan checkout-nya sama-sama lama tetap lolos di setiap langkah, karena keduanya cocok satu sama lain. Skrip tidak bisa tahu tag mana yang terbaru. Yang tahu adalah pesan pendiri yang mengumumkan tag rilis baru. Pesan itu memuat dua hal: nama tag, dan sha256 `config.env` yang `RELEASE_TAG`-nya sudah berisi nama itu. Setiap perubahan `config.env` sesudah itu, misalnya kunci offline atau resolver yang diganti di bagian 8, dikirim ke pendiri, dan pendiri membalas dengan pesan rilis baru yang memuat `RELEASE_TAG` dan sha256 `config.env` yang baru. Pesan yang terbaru menggantikan semua pesan sebelumnya. Di README ini, "pesan pendiri" selalu berarti pesan yang terbaru. Karena itu, setiap kali pendiri mengumumkan tag rilis baru, kerjakan langkah di bawah di **setiap** komputer, juga di komputer kedua dari bagian 6, sebelum menjalankan perintah lain di sana.
 
 **Kalau ada tag rilis baru.** Misalnya setelah biaya diubah. Di setiap komputer:
 
@@ -168,10 +168,10 @@ Mode latihan hanya bisa dipilih dengan `--rehearsal` sebagai argumen pertama, mi
 
    Baris terakhir harus `tag <tag rilis baru>: both hashes match the tag message`.
 3. Cocokkan baris `tag:` dengan `git ls-remote` yang dijalankan dengan `cd ~`, seperti di bagian 2.
-4. Jalankan `sha256sum ~/lolipay-release/ops/deploy-varial/out/config.env`. Hasilnya harus sama dengan sha256 `config.env` di pesan pendiri.
+4. Jalankan `sha256sum ~/lolipay-release/ops/deploy-varial/out/config.env`. Hasilnya harus sama dengan sha256 `config.env` di pesan pendiri yang terbaru. Kalau Anda sudah mengirim perubahan `config.env` dan balasan pendiri belum datang, tunggu: jangan lanjutkan langkah ini sebelum pesan itu ada.
 5. Kembali ke folder kit: `cd ~/lolipay-release/ops/deploy-varial`.
 
-Setiap komputer dicocokkan dengan pesan pendiri, bukan dengan komputer lain. Jadi langkah ini tetap bisa dikerjakan kalau hanya satu komputer yang tersisa, misalnya karena komputer lain dicuri. Kalau `config.env` di komputer ini hilang atau rusak, salinan dari komputer lain hanya boleh dipakai kalau `sha256sum` salinan itu sama dengan sha256 di pesan pendiri.
+Setiap komputer dicocokkan dengan pesan pendiri, bukan dengan komputer lain. Jadi langkah ini tetap bisa dikerjakan kalau hanya satu komputer yang tersisa, misalnya karena komputer lain dicuri. Kalau `config.env` di komputer ini hilang, rusak, atau tertinggal, salinan dari komputer lain hanya boleh dipakai kalau `sha256sum` salinan itu sama dengan sha256 di pesan pendiri yang terbaru.
 
 Kalau salah satu langkah gagal atau hasilnya berbeda, jangan tanda tangani apa pun. Berhenti dan kirim seluruh keluarannya. Kalau Anda ragu folder itu diubah orang, clone ulang seperti di bagian 2 dengan tag yang baru, jangan pakai `fetch` di folder lama. Tambahan `--no-pager -c core.fsmonitor= -c core.hooksPath=/dev/null` pada perintah `git` tidak membuat git aman di clone yang sudah diubah orang: pengaturan lain di `.git/config`, misalnya filter, tetap berjalan.
 
@@ -379,7 +379,7 @@ Pengelola menjalankan `verify.sh … final` itu dari clone `~/lolipay-release` (
 **Setiap `verify.sh` di bagian ini juga harus dijalankan dari clone `~/lolipay-release` (bagian 2) yang berada di tag rilis**, dengan `out/WASM.sha256` hasil `build.sh` di tag itu, seperti di bagian 3. Jangan pernah menjalankan `git checkout` atau `build.sh` di folder yang dipakai server. Ini berlaku juga untuk komputer kedua di bagian 6. Langkah `prepare.sh` di tabel ini juga membaca tag rilis: HEAD harus berada di tag yang namanya sama dengan `RELEASE_TAG` di `config.env`, dan file di `ops/deploy-varial` harus sama dengan commit, lihat tabel di bagian 3. Mereka tidak membaca `out/WASM.sha256`. Sebelum memakai komputer kedua di sini, periksa tiga hal di sana:
 
 1. `RELEASE_TAG` di `config.env`-nya sama dengan nama tag di pesan pendiri yang terbaru. Kalau tidak, kerjakan dulu "Kalau ada tag rilis baru" di bagian 3 di sana. Langkah itu hanya membutuhkan komputer ini dan pesan pendiri.
-2. Jalankan `cat out/config.env` dan cocokkan setiap alamat dengan sumbernya sendiri, seperti di bagian 6, dengan kunci yang sekarang dipakai. Kalau bedanya hanya kunci atau resolver yang Anda ganti sendiri sesudah salinan itu dibuat, ubah baris itu ke alamat yang sekarang, lalu cocokkan lagi. Selain itu, jangan tanda tangani apa pun: berhenti dan kirim keluarannya. Salinan yang tertinggal bisa membuat `repair-admin` mencabut kunci baru yang baik.
+2. Jalankan `cat out/config.env` dan cocokkan setiap alamat dengan sumbernya sendiri, seperti di bagian 6, dengan kunci yang sekarang dipakai. Kalau bedanya hanya kunci atau resolver yang Anda ganti sendiri sesudah salinan itu dibuat, ubah baris itu ke alamat yang sekarang, atau salin `config.env` dari komputer lain. Sesudahnya `sha256sum out/config.env` harus sama dengan sha256 di pesan pendiri yang terbaru. Kalau Anda sudah mengirim perubahan `config.env` dan balasan pendiri belum datang, tunggu: jangan lanjutkan langkah ini sebelum pesan itu ada. Kalau berbeda, atau ada beda alamat yang lain, jangan tanda tangani apa pun: berhenti dan kirim keluarannya. Salinan yang tertinggal bisa membuat `repair-admin` mencabut kunci baru yang baik.
 3. Baris `tag:` yang dicetak langkah pertama di sana: nama tag sama dengan `RELEASE_TAG`, dan id-nya sama dengan kolom pertama `git ls-remote` yang dijalankan dengan `cd ~`, seperti di bagian 2. Kalau berbeda, jangan tanda tangani apa pun: berhenti dan kirim keluarannya.
 
 **Cara menghentikan platform di konsol admin:** masuk dengan **dompet yang biasa Anda pakai untuk konsol admin**. Alamatnya terdaftar di server (`ADMIN_ADDRESSES`). Itu bukan salah satu dompet baru dari bagian 1: akun `admin`, A, B, dan `resolver` tidak bisa dipakai untuk ini. Pastikan sekarang bahwa Anda masih bisa masuk, jangan menunggu sampai ada pencurian. Lalu buka halaman **Config**, nyalakan tombol **Paused**, lalu klik **Save changes**. Ini menghentikan order baru di server. Ini bukan pause kontrak di bagian paling bawah.
@@ -498,7 +498,7 @@ Contoh kalau A yang hilang. Siapkan kunci baru C seperti di atas. C membuktikan 
 
 Jalankan keduanya di komputer yang sama, karena `add-offline-key` membaca hash `prove-key` dari folder `out` komputer itu. Kalau Anda pindah ke komputer kedua di tengah jalan, ulangi `prove-key <C>` di sana dan kirim file yang terakhir disiapkan, sebelum `add-offline-key`.
 
-Sesudah kedua transaksi itu berhasil, ubah `out/config.env`: isi `ADMIN_BACKUP` dengan B dan `ADMIN_BACKUP_2` dengan C. Baru sesudah itu B mencabut A:
+Sesudah kedua transaksi itu berhasil, ubah `out/config.env`: isi `ADMIN_BACKUP` dengan B dan `ADMIN_BACKUP_2` dengan C. Kirim `out/config.env` yang baru ke pendiri dan bawa perubahan itu ke komputer kedua, seperti di "Setelah kunci offline diganti". Baru sesudah itu B mencabut A:
 
 ```
 ./prepare.sh out/config.env remove-offline-key <B> <A>
@@ -549,7 +549,7 @@ Kalau `repair-admin` sudah berhasil dan pemeriksaan di langkah 2 sesudahnya suda
 ### Setelah kunci offline diganti
 
 - Kalau C tidak bisa menandatangani `prove-key`, tidak ada yang terpasang. Siapkan kunci lain. **Tidak ada kunci yang dipasang sebelum kunci itu menandatangani `prove-key`**, dan akunnya tidak boleh diubah lagi sesudahnya.
-- Ubah `out/config.env` **hanya setelah `add-offline-key` berhasil**. Isi `ADMIN_BACKUP` dengan kunci yang tersisa dan `ADMIN_BACKUP_2` dengan kunci baru. Ubah juga kedua baris itu dengan tangan di `config.env` komputer kedua, lalu cocokkan setiap alamat di sana dengan sumbernya sendiri, seperti di bagian 6. Kirim juga `out/config.env` yang baru.
+- Ubah `out/config.env` **hanya setelah `add-offline-key` berhasil**. Isi `ADMIN_BACKUP` dengan kunci yang tersisa dan `ADMIN_BACKUP_2` dengan kunci baru. Kirim `out/config.env` yang baru ke pendiri. Pendiri membalas dengan pesan rilis baru yang memuat sha256-nya. Bawa perubahan yang sama ke komputer kedua, dengan mengubah kedua baris itu atau dengan menyalin file itu. Sesudahnya `sha256sum out/config.env` di komputer kedua harus sama dengan sha256 di pesan itu. Kalau tidak sama, berhenti dan kirim keluarannya.
 - Lalu jalankan `./verify.sh out/config.env final`, atau `no-device` kalau perangkat admin sudah dicabut. Harus berakhir `mode real: 19/19 match`. Kalau tidak, pakai daftar "Membaca hasil `verify.sh`" di atas.
 - Kunci yang sudah dicabut tidak pernah dipasang lagi. `prepare.sh` membaca riwayat akun admin dan menolak kunci yang pernah terpasang di sana (`was already a signer of the admin account`). Kalau muncul `WARNING: the history of the admin account could not be read completely`, pemeriksaan itu tidak selesai: tanda tangani hanya kalau Anda yakin kunci itu belum pernah terpasang. Pencuri bisa sengaja membuat riwayat itu terlalu panjang dengan banyak pembayaran kecil.
 
@@ -575,7 +575,7 @@ Peran admin tidak pindah dan alamatnya tetap. Kunci offline tetap bisa melakukan
 
 Kalau kuncinya dicuri, hentikan dulu platform di konsol admin, karena setiap trade baru menambah yang bisa diambil pencurinya. Lalu tunjuk resolver baru di **kedua** kontrak. Siapkan dulu akun baru dengan frasa pemulihan sendiri dan isi saldonya.
 
-1. Ganti `RESOLVER` di `out/config.env` dengan alamat baru. Ubah juga baris itu dengan tangan di `config.env` komputer kedua, dan kirim `out/config.env` yang baru.
+1. Ganti `RESOLVER` di `out/config.env` dengan alamat baru. Kirim `out/config.env` yang baru ke pendiri. Pendiri membalas dengan pesan rilis baru yang memuat sha256-nya. Bawa perubahan yang sama ke komputer kedua, dengan mengubah baris itu atau dengan menyalin file itu. Sesudahnya `sha256sum out/config.env` di komputer kedua harus sama dengan sha256 di pesan itu. Kalau tidak sama, berhenti dan kirim keluarannya.
 2. Jalankan `./prepare.sh out/config.env resolver-signers` dan tanda tangani dengan **resolver baru**. Langkah ini tidak bisa dibatalkan. `set-resolver` menolak selama ini belum dilakukan.
 3. Tanda tangani kedua transaksi ini dengan kunci offline, escrow dulu:
 
