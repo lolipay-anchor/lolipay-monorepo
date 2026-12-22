@@ -7,8 +7,9 @@ bin=$HOME/.cargo/bin
 [[ -x "$bin/stellar" ]] || die "there is no stellar at $bin/stellar"
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd -P)
 net=(--rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015")
-names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT'
+names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT RELEASE_TAG'
 fixed='PLATFORM_WALLET=GDCPLKM7CKTQZVKJY4UXBNFLF6N3MT3ENKPTUG4FUGPIUTOQLXZISC6X
 PAYMENT_ASSET=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
 PLATFORM_FEE_BPS=30
@@ -20,7 +21,7 @@ fixed_token=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
 stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
 curl() { "${clean[@]}" curl -q "$@"; }
 python3() { "${clean[@]}" python3 "$@"; }
-git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 git "$@"; }
+git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 git -c core.fsmonitor= "$@"; }
 shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
 
 no_dotenv() {
@@ -33,27 +34,47 @@ no_dotenv() {
   done
 }
 
+same_as_commit() {
+  local what=$1 rc=0 listed mode type blob path paths=() blobs=() bytes i
+  shift
+  git -C "$root" diff --cached --quiet HEAD -- "$@" || rc=$?
+  (( rc != 1 )) || die "$what differ from the commit"
+  listed=$(git -C "$root" ls-tree -r HEAD -- "$@") || die "git cannot read the commit, exit code $?"
+  while read -r mode type blob path; do
+    [[ "$mode" == 100644 || "$mode" == 100755 ]] || die "$path is not a plain file in the commit"
+    blobs+=("$blob")
+    paths+=("$path")
+  done <<<"$listed"
+  bytes=$(printf '%s\n' "${paths[@]}" | git -C "$root" hash-object --no-filters --stdin-paths) || die "$what differ from the commit"
+  mapfile -t bytes <<<"$bytes"
+  for i in "${!blobs[@]}"; do
+    [[ "${bytes[i]}" == "${blobs[i]}" ]] || die "$what differ from the commit, first: ${paths[i]}"
+  done
+}
 require_kit() {
-  local rc=0 extra
-  extra=$(git -C "$here" -c core.fsmonitor= -c core.untrackedCache=false ls-files --others --exclude-standard -- .) || die "git cannot list the files that are not in the commit"
+  local extra
+  extra=$(git -C "$root" ls-files --others --exclude-standard -- ops/deploy-varial) || die "git cannot list the files that are not in the commit"
   [[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
-  git -C "$here" -c core.fsmonitor= -c core.untrackedCache=false diff --quiet HEAD -- . || rc=$?
-  (( rc != 1 )) || die "the files of the kit differ from the commit"
-  (( rc == 0 )) || die "git cannot read the commit, exit code $rc"
+  same_as_commit "the files of the kit" ops/deploy-varial
 }
 
-require_tagged() {
-  local refs type id name tags=() tag message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
+require_release() {
+  local refs type id name tags=()
   refs=$(git -C "$here" for-each-ref --points-at HEAD --format='%(objecttype) %(objectname) %(refname:strip=2)' refs/tags) || die "git cannot list the tags on HEAD"
   while read -r type id name; do
     [[ "$type" != tag ]] || tags+=("$name $id")
   done <<<"$refs"
   (( ${#tags[@]} > 0 )) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
   (( ${#tags[@]} == 1 )) || die "${#tags[@]} annotated tags point at HEAD, so it is not clear which one is the release: ${tags[*]}"
-  read -r tag id <<<"${tags[0]}"
-  echo "tag: $tag $id"
-  message=$(git -C "$here" cat-file tag "$id") || die "git cannot read tag $tag"
-  [[ "$(git -C "$here" cat-file tag "$id" | git -C "$here" hash-object -t tag --literally --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
+  read -r tag release_id <<<"${tags[0]}"
+  echo "tag: $tag $release_id"
+  [[ "$tag" == "$RELEASE_TAG" ]] || die "the release tag on HEAD is $tag, but RELEASE_TAG in the config is $RELEASE_TAG"
+  [[ "$(git -C "$here" cat-file tag "$release_id" | git -C "$here" hash-object -t tag --literally --stdin)" == "$release_id" ]] || die "tag $tag does not hash to its id $release_id"
+}
+
+require_tagged() {
+  local message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
+  message=$(git -C "$here" cat-file tag "$release_id") || die "git cannot read tag $tag"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
     grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
@@ -75,7 +96,7 @@ load_config() {
   done <"$1"
   for name in $names; do
     printf -v "$name" '%s' "${!name:-}"
-    [[ -n "${!name}" || ( "$name" == ADMIN_BACKUP_2 && "$phase" == deploy ) ]] || die "$name is empty"
+    [[ -n "${!name}" || ( "$name" == ADMIN_BACKUP_2 && "$phase" == deploy ) || ( "$name" == RELEASE_TAG && -n "$rehearsal" ) ]] || die "$name is empty"
   done
   while read -r line; do
     name=${line%%=*}
@@ -104,7 +125,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/home" "$tmp/work"
 work=$(cd "$tmp/work" && pwd -P)
 clean=(env -i -C "$work" HOME="$tmp/home" PATH=/usr/bin:/bin STELLAR_NO_UPDATE_CHECK=1)
-[[ -n "$rehearsal" ]] || { require_kit; require_tagged; }
+[[ -n "$rehearsal" ]] || { require_kit; require_release; require_tagged; }
 token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
 [[ -n "$rehearsal" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
 escrow=$(stellar contract id wasm --salt "$ESCROW_SALT" --source-account "$ADMIN" "${net[@]}")

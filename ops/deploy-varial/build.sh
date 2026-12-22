@@ -25,41 +25,42 @@ target=$(mktemp -d)
 target=$(cd "$target" && pwd -P)
 trap 'rm -rf "$target"' EXIT
 mkdir "$target/home"
-git() { env -i HOME="$target/home" PATH=/usr/bin:/bin GIT_NO_REPLACE_OBJECTS=1 git --work-tree="$root" -c core.fsmonitor= -c core.untrackedCache=false "$@"; }
+git() { env -i HOME="$target/home" PATH=/usr/bin:/bin GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 git --work-tree="$root" -c core.fsmonitor= "$@"; }
 shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
+same_as_commit() {
+  local what=$1 rc=0 listed mode type blob path paths=() blobs=() bytes i
+  shift
+  git -C "$root" diff --cached --quiet HEAD -- "$@" || rc=$?
+  (( rc != 1 )) || die "$what differ from the commit"
+  listed=$(git -C "$root" ls-tree -r HEAD -- "$@") || die "git cannot read the commit, exit code $?"
+  while read -r mode type blob path; do
+    [[ "$mode" == 100644 || "$mode" == 100755 ]] || die "$path is not a plain file in the commit"
+    blobs+=("$blob")
+    paths+=("$path")
+  done <<<"$listed"
+  bytes=$(printf '%s\n' "${paths[@]}" | git -C "$root" hash-object --no-filters --stdin-paths) || die "$what differ from the commit"
+  mapfile -t bytes <<<"$bytes"
+  for i in "${!blobs[@]}"; do
+    [[ "${bytes[i]}" == "${blobs[i]}" ]] || die "$what differ from the commit, first: ${paths[i]}"
+  done
+}
+require_kit() {
+  local extra
+  extra=$(git -C "$root" ls-files --others --exclude-standard -- ops/deploy-varial) || die "git cannot list the files that are not in the commit"
+  [[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
+  same_as_commit "the files of the kit" ops/deploy-varial
+}
 [[ "$("${tools[@]}" "$bin/rustc" --version)" == "rustc 1.96.0 (ac68faa20 2026-05-25)" ]] || die "wrong rustc: $("${tools[@]}" "$bin/rustc" --version)"
 [[ "$("${tools[@]}" "$bin/stellar" --version | sed -n 1p)" == "stellar 27.0.0 (5a7c5fe76530bf4248477ac812fc757146b98cc4)" ]] || die "wrong stellar-cli: $("${tools[@]}" "$bin/stellar" --version | sed -n 1p)"
+require_kit
 sources=(contracts Cargo.toml Cargo.lock rust-toolchain.toml rust-toolchain)
 rc=0
 git ls-files --error-unmatch rust-toolchain.toml >/dev/null || rc=$?
 (( rc != 1 )) || die "rust-toolchain.toml is not in the commit"
 (( rc == 0 )) || die "git cannot read the commit, exit code $rc"
-rc=0
-git diff --cached --quiet HEAD -- "${sources[@]}" || rc=$?
-(( rc != 1 )) || die "contract sources differ from the commit"
-(( rc == 0 )) || die "git cannot read the commit, exit code $rc"
-listed=$(git ls-files -s -- "${sources[@]}") || die "git cannot list the contract sources"
-blobs=()
-paths=()
-while read -r mode blob stage path; do
-  [[ "$mode" == 100644 || "$mode" == 100755 ]] || die "$path is not a plain file in the commit"
-  blobs+=("$blob")
-  paths+=("$path")
-done <<<"$listed"
-bytes=$(printf '%s\n' "${paths[@]}" | git hash-object --no-filters --stdin-paths) || die "a contract source in the commit cannot be read from disk"
-mapfile -t bytes <<<"$bytes"
-(( ${#bytes[@]} == ${#blobs[@]} )) || die "contract sources differ from the commit"
-for i in "${!blobs[@]}"; do
-  [[ "${bytes[i]}" == "${blobs[i]}" ]] || die "contract sources differ from the commit, first: ${paths[i]}"
-done
+same_as_commit "contract sources" "${sources[@]}"
 extra=$(git ls-files --others -- "${sources[@]}") || die "git cannot list the files that are not in the commit"
 [[ -z "$extra" ]] || die "files that are not in the commit sit among the contract sources, and cargo can still read them, first: ${extra%%$'\n'*}"
-rc=0
-git diff --quiet HEAD -- "$here" || rc=$?
-(( rc != 1 )) || die "the files of the kit differ from the commit"
-(( rc == 0 )) || die "git cannot read the commit, exit code $rc"
-extra=$(git ls-files --others --exclude-standard -- "$here") || die "git cannot list the files that are not in the commit"
-[[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
 mkdir -p "$here/out"
 rm -f "$here/out/WASM.sha256" "$here/out/"*.wasm
 "${tools[@]}" CARGO_TARGET_DIR="$target" "$bin/stellar" contract build --locked --optimize=true --out-dir "$here/out" 2>&1 | tee "$target/build.log"
