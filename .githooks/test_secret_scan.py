@@ -31,6 +31,13 @@ SHAPE = "S" + "B" * 55
 AIZA = "AI" + "za" + "b" * 34
 SK = "s" + "k-" + "Q7r" * 8
 XOX = "xo" + "xb-"
+GHP = "gh" + "p_"
+GHP_REAL = GHP + "Q7r" * 12
+LT_PASS = "pass" + 'word = "'
+PAT = "git" + "hub_pat_"
+B = "Q7rK" * 30
+SKD = "s" + "k-"
+K48 = ("Q7rK9mZ2" * 7)[:48]
 
 ROWS = [
     ("aiza_alone", AIZA + "b", 1),
@@ -81,12 +88,60 @@ ROWS = [
     ("akia_alone", "AK" + "IA" + "B" * 16, 1),
     ("hex_key_alone", "0" + "x" + "ab" * 32, 1),
     ("ghp_alone", "gh" + "p_" + "a" * 32, 1),
+    ("ghp_glued_decoy_digits_before", GHP + "example" + "1" * 20 + GHP_REAL, 1),
+    ("ghp_glued_digits_then_example_after", GHP_REAL + "1" * 20 + "example", 1),
+    ("ghp_placeholder_past_char_200_refused", GHP + "a" * 250 + "example", 1),
+    ("ghp_decoy_short_stays_quiet", GHP + "example" + "1" * 23, 0),
+    ("gho_alone", "gh" + "o_" + "Q7r" * 12, 1),
+    ("ghu_alone", "gh" + "u_" + "Q7r" * 12, 1),
+    ("ghs_alone", "gh" + "s_" + "Q7r" * 12, 1),
+    ("ghr_alone", "gh" + "r_" + "Q7r" * 12, 1),
+    ("gho_after_env_name", "GH_TOKEN=" + "gh" + "o_" + "Q7r" * 12, 1),
+    ("ghp_underscore_in_first_30", GHP + "Q7r" * 9 + "Q_" + "Q7r" * 2, 1),
+    ("ghp_example_then_underscores_quiet", GHP + "example" + "_" * 23, 0),
+    ("ghp_window_32_then_xxxx_quiet", GHP + B[:32] + "xxxx", 0),
+    ("ghp_window_33_then_xxxx_refused", GHP + B[:33] + "xxxx", 1),
+    ("ghp_underscore_window_quiet", GHP + B[:5] + "_" + B[:26] + "xxxx", 0),
+    ("ghp_underscore_window_refused", GHP + B[:5] + "_" + B[:27] + "xxxx", 1),
+    *[("gh" + c + "_alnum_30_then_underscore_xxxx", "gh" + c + "_" + B[:30] + "_xxxx", 1) for c in "pousr"],
+    *[("gh" + c + "_underscore_after_5", "gh" + c + "_" + B[:5] + "_" + B[:30], 1) for c in "pousr"],
+    ("github_pat_alone", PAT + "Q7r" * 7 + "Q_" + "Q7r" * 20, 1),
+    ("github_pat_window_78_then_xxxx_quiet", PAT + B[:78] + "xxxx", 0),
+    ("github_pat_window_79_then_xxxx_refused", PAT + B[:79] + "xxxx", 1),
+    ("sk48_then_example", SKD + K48 + "example", 1),
+    ("sk48_digits_then_example", SKD + K48 + "1" * 20 + "example", 1),
+    ("sk_decoy_letters_sk48_then_example", SKD + "exampleabc" + SKD + K48 + "example", 1),
+    ("sk_decoy_digits_sk48_then_example", SKD + "example123" + SKD + K48 + "example", 1),
+    ("sk_window_16_then_xxxx_quiet", SKD + B[:16] + "xxxx", 0),
+    ("sk_window_17_then_xxxx_refused", SKD + B[:17] + "xxxx", 1),
+    ("sk_decoy_inner_window_16_then_xxxx_quiet", SKD + "exampleabc" + SKD + B[:16] + "xxxx", 0),
+    ("sk_decoy_inner_window_17_then_xxxx_refused", SKD + "exampleabc" + SKD + B[:17] + "xxxx", 1),
+    ("sk_ant_alone", SKD + "ant-api03-" + "Q7r" * 31, 1),
+    ("sk_proj_alone", SKD + "proj-" + "Q7r" * 20, 1),
+    ("sk_svcacct_alone", SKD + "svcacct-" + "Q7r" * 20, 1),
+    ("sk_admin_alone", SKD + "admin-" + "Q7r" * 20, 1),
+    ("sk_dashed_window_16_then_xxxx_quiet", SKD + "ant-" + B[:16] + "xxxx", 0),
+    ("sk_dashed_window_17_then_xxxx_refused", SKD + "ant-" + B[:17] + "xxxx", 1),
+    ("sk_dashed_two_letters_before", "ta" + "sk-ant-api03-" + "Q7r" * 31, 1),
+    ("sk_dashed_glued_decoy_letters_before", "s" + "k-exampleabc" + "s" + "k-proj-" + "Q7r" * 20, 1),
+    ("xox_real_dash_then_example", XOX + "1" * 12 + "-" + "2" * 12 + "-" + "Q7r" * 8 + "-example", 1),
+    ("xox_dash_inside_window", XOX + "12345-67890-abc", 1),
+    ("xoxp_alone", "xo" + "xp-" + "1" * 12, 1),
+    ("sk_dashed_underscore_in_first_20", SKD + "ant-ab_" + "Q7r" * 10, 1),
+    ("ghp_underscore_body_of_exactly_30", GHP + B[:5] + "_" + B[:24], 1),
+    ("github_pat_body_of_40", PAT + B[:40], 1),
+    ("github_pat_body_of_39_quiet", PAT + B[:39], 0),
+    ("xox_window_6_then_xxxx_quiet", XOX + B[:6] + "xxxx", 0),
+    ("xox_window_7_then_xxxx_refused", XOX + B[:7] + "xxxx", 1),
+    ("credential_lt_x_lt_gt_not_placeholder", LT_PASS + "<x<>abcdefgh" + '"', 1),
+    ("credential_lt_lt_gt_not_placeholder", LT_PASS + "<<>q7Rz9wKp" + '"', 1),
+    ("credential_angle_placeholder_quiet", LT_PASS + "<api-token-1>" + '"', 0),
     ("xox_alone", XOX + "1" * 12, 1),
     ("credential_alone", "pass" + 'word = "q7Rz9wKp2m"', 1),
     ("credential_placeholder_decoy", "pass" + 'word = "change' + 'me12"', 0),
     ("sk_glued_decoy_digits_before", "s" + "k-example" + "1234567890123" + SK, 1),
     ("sk_glued_decoy_letter_digit_before", "s" + "k-example" + "a1b2c3d4e5f6g" + SK, 1),
-    ("accepted_gap_sk_glued_decoy_letters_before", "s" + "k-example" + "abcdefghijklm" + SK, 0),
+    ("sk_glued_decoy_letters_before", "s" + "k-example" + "abcdefghijklm" + SK, 1),
     ("sk_placeholder_past_char_200_refused", "s" + "k-" + "a" * 250 + "example", 1),
     ("xox_placeholder_past_char_200_refused", XOX + "a" * 250 + "example", 1),
     ("xox_glued_decoy", "z" + XOX + "example-" + XOX + "1" * 12, 1),
@@ -140,14 +195,18 @@ SHAPES = {
     "ghp": ("gh" + "p_", "example", "gh" + "p_" + rs(36)),
     "hex": ("0" + "x", "example", "0" + "x" + rs(64, string.digits + "abcdef")),
     "pem": ("-----BEGIN ", "example", "-----BEGIN " + "PRIVATE KEY-----"),
+    "gho": ("gh" + "o_", "example", "gh" + "o_" + rs(36)),
+    "ghu": ("gh" + "u_", "example", "gh" + "u_" + rs(36)),
+    "ghs": ("gh" + "s_", "example", "gh" + "s_" + rs(36)),
+    "ghr": ("gh" + "r_", "example", "gh" + "r_" + rs(36)),
+    "ghpat": ("git" + "hub_pat_", "example", "git" + "hub_pat_" + rs(22) + "_" + rs(59)),
+    "skant": ("s" + "k-", "example", "s" + "k-ant-api03-" + rs(80, ALNUM + "_-")),
 }
-PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", "\\n", "\\t", "Bearer ", "key=", "task", "S", '{"k":"', "//", "\u00e9", "<decoy>", "<decoy-apart>"]
+PREFIXES = ["", " ", '"', "'", "=", ":", "x", "A", "2", "_", "-", "%3D", "%22", "\\n", "\\t", "Bearer ", "key=", "task", "S", '{"k":"', "//", "\u00e9", "<decoy>", "<decoy-apart>", "<decoy-long>"]
 SUFFIXES = ["", '"', "x", "Z", "-", "_", "-x", "\\n", "%22", ".", ",", "2", "S"]
 OWN_ALPHABET = "a fixed-length key followed by a character of its own alphabet reads as one longer string"
 ACCEPTED = [
-    ("skproj", "*", "*", "the sk- body stops at the dash after proj, so no sk-proj- key is ever matched", "852"),
     ("sk", "task", "*", "two letters before sk- are let through so words like task and disk stay quiet", "852"),
-    ("sk", "<decoy>", "*", "a glued sk-example decoy puts two letters before the real key", "852"),
     ("akia", "*", "Z", OWN_ALPHABET, "856"),
     ("akia", "*", "2", OWN_ALPHABET, "856"),
     ("akia", "*", "S", OWN_ALPHABET, "856"),
@@ -169,7 +228,7 @@ used = [0] * len(ACCEPTED)
 cells = misses = stale = 0
 for shape, (family, word, token) in SHAPES.items():
     for pre in PREFIXES:
-        text = {"<decoy>": family + word, "<decoy-apart>": family + word + token[len(family + word):] + " "}.get(pre, pre)
+        text = {"<decoy>": family + word, "<decoy-long>": family + word + "1" * 30, "<decoy-apart>": family + word + token[len(family + word):] + " "}.get(pre, pre)
         for suf in SUFFIXES:
             cells += 1
             got = scan(text + token + suf)
@@ -188,8 +247,15 @@ for a in unused:
 print(f"grid {cells} cells, {misses} unaccepted miss, {stale} stale accepted, {len(unused)} unused accepted")
 
 SLOW = [
-    ("xox_placeholder_20k_under_1s", ("xo" + "xb-") * 4000 + "example"),
+    ("xox_placeholder_200k_under_1s", ("xo" + "xb-xxxx") * 22223),
     ("sk_short_bodies_32k_under_1s", ("s" + "k-12345") * 4000 + "example"),
+    ("credential_lt_160k_under_1s", LT_PASS + "<" * 160000 + '"'),
+    ("credential_lt_160k_example_under_1s", LT_PASS + "<" * 160000 + 'example"'),
+    ("ghp_short_bodies_165k_under_1s", (GHP + "a" * 29) * 5000 + "example"),
+    ("ghp_prefix_run_200k_under_1s", (GHP + "xxxx") * 25000),
+    ("github_pat_prefix_run_200k_under_1s", (PAT + "xxxx") * 13000),
+    ("sk_dashed_prefix_run_200k_under_1s", (SKD + "ant-xxxx1") * 15000),
+    ("sk_decoy_then_run_of_sk_160k_under_1s", "s" + "k-example" + "sk" * 80000),
 ]
 slow = 0
 for name, line in SLOW:
