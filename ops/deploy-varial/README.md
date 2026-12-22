@@ -48,7 +48,9 @@ sudo apt install build-essential pkg-config libdbus-1-dev libudev-dev
 
 Daftar paket ini belum pernah dicoba di komputer yang benar-benar baru. Kalau `cargo install` gagal, kirim pesannya.
 
-**Jalankan semua perintah di README ini dari sesi login yang baru**, misalnya sesi SSH baru, dan jangan `export` variabel apa pun sebelumnya. Skrip di folder ini mempercayai lingkungan (environment) shell yang menjalankannya: loader program, dan interpreter seperti perl, membaca lingkungan itu sebelum baris pertama skrip berjalan, dan skrip sendiri memakai `HOME` untuk menemukan `stellar` dan `rustc`. Pemeriksaan di dalam skrip tidak bisa melihat apa yang terjadi sebelum baris pertamanya.
+**Jalankan semua perintah di README ini dari sesi login yang baru**, misalnya sesi SSH baru, dan jangan `export` variabel apa pun sebelumnya. Skrip di folder ini mempercayai lingkungan (environment) shell yang menjalankannya: loader program membaca lingkungan itu sebelum baris pertama program berjalan, dan skrip sendiri memakai `HOME` untuk menemukan `stellar` dan `rustc`. Pemeriksaan di dalam skrip tidak bisa melihat apa yang terjadi sebelum baris pertamanya.
+
+Skrip juga mempercayai akun Anda dan clone ini. Siapa pun yang bisa menulis ke clone atau ke `HOME` juga bisa mengubah file kit itu sendiri di `ops/deploy-varial`, dan tidak ada pemeriksaan yang mencocokkan file-file itu dengan commit. Jadi pemeriksaan git melindungi dari folder yang usang atau keliru, bukan dari orang yang sengaja mengubahnya. Contoh file di `HOME` yang dipercayai: `~/.gitconfig`, `~/.cargo`, `~/.rustup`, dan `~/lolipay-release` beserta `.git`-nya. Sesi login baru menghapus variabel yang di-`export` dengan tangan, tetapi tidak menolong kalau file-file itu sudah diubah orang.
 
 Clone ke folder `~/lolipay-release`, bukan ke folder yang dipakai server:
 
@@ -62,13 +64,13 @@ cargo install --locked stellar-cli --version 27.0.0
 
 Baris terakhir harus berbunyi `tag …: both hashes match the tag message`. Sebelumnya `build.sh` mencetak `tag: <nama tag> <id>`, yaitu tag yang dipakai. Kalau muncul `REFUSED`, berhenti dan kirim seluruh keluarannya. Jangan lanjut dengan hash yang berbeda.
 
-Cocokkan baris `tag:` itu. `<nama tag>` harus persis tag rilis yang Anda checkout. `<id>` harus sama dengan kolom pertama yang dicetak perintah ini:
+Cocokkan baris `tag:` itu. `<nama tag>` harus persis tag rilis yang Anda checkout. Perintah ini harus mencetak tepat satu baris, dengan kolom kedua persis `refs/tags/<tag rilis>`, dan `<id>` harus sama dengan kolom pertama baris itu:
 
 ```
 (cd ~ && git ls-remote https://github.com/lolipay-anchor/lolipay-monorepo.git refs/tags/<tag rilis>)
 ```
 
-Jalankan persis seperti itu, dengan `cd ~`, karena di dalam clone pengaturan `.git` bisa mengarahkan alamat itu ke tempat lain. Kalau berbeda atau perintah itu tidak mencetak apa pun, berhenti dan kirim keduanya.
+Jalankan persis seperti itu, dengan `cd ~`, karena di dalam clone pengaturan `.git` bisa mengarahkan alamat itu ke tempat lain. Kalau berbeda, perintah itu tidak mencetak apa pun, atau mencetak lebih dari satu baris, berhenti dan kirim keduanya.
 
 `build.sh` juga menolak kalau folder ini tidak persis sama dengan tag rilis:
 
@@ -78,6 +80,7 @@ Jalankan persis seperti itu, dengan `cd ~`, karena di dalam clone pengaturan `.g
 | `files that are not in the commit sit among the contract sources, …` dengan jalur lain | Jangan hapus apa pun. Berhenti dan kirim seluruh keluarannya |
 | `contract sources differ from the commit…`, `a contract source in the commit cannot be read from disk`, `rust-toolchain.toml is not in the commit` atau `… is not a plain file in the commit` | Clone ulang, lihat di bawah tabel ini |
 | `… annotated tags point at HEAD, so it is not clear which one is the release: …` | Clone ulang, lihat di bawah tabel ini. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `tag … does not hash to its id …` | Isi `.git` clone ini rusak atau sudah diubah. Jangan pakai hash yang dicetak dan jangan tanda tangani apa pun. Berhenti dan kirim seluruh keluarannya |
 | `HEAD has no annotated tag, so these hashes are provisional and prepare.sh will not use them` | Folder ini tidak berada di tag rilis. Di `~/lolipay-release`, jalankan `git checkout <tag rilis>`, lalu `build.sh` lagi |
 | `git cannot read the commit, exit code …`, `git cannot list the contract sources`, `git cannot list the files that are not in the commit`, `git cannot list the tags on HEAD` atau `git cannot read tag …` | Baris di atasnya adalah pesan `git` sendiri. Kirim keduanya |
 | `wrong stellar-cli: …` | Jalankan lagi perintah `cargo install` di atas, lalu `build.sh` lagi. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
@@ -92,12 +95,16 @@ cd ~
 mv -T ~/lolipay-release ~/lolipay-release.lama
 ```
 
-Kalau `mv` menolak karena `~/lolipay-release.lama` sudah ada, berhenti dan kirim pesannya. Kalau berhasil, jalankan lagi tiga baris pertama perintah di atas (`git clone`, `cd`, `git checkout`). Kalau clone lama sudah punya folder `ops/deploy-varial/out` (mulai bagian 3), salin folder itu ke clone baru sebelum `build.sh`, supaya `config.env` dan file lain di sana ikut:
+Kalau `mv` menolak karena `~/lolipay-release.lama` sudah ada, berhenti dan kirim pesannya. Kalau berhasil, jalankan lagi tiga baris pertama perintah di atas (`git clone`, `cd`, `git checkout`). Kalau clone lama sudah punya `ops/deploy-varial/out/config.env` (mulai bagian 3), salin hanya `config.env` dan file `prove-key.*.hash` ke clone baru sebelum `build.sh`. Jangan salin seluruh folder `out`:
 
 ```
-cp -r ~/lolipay-release.lama/ops/deploy-varial/out ops/deploy-varial/
+mkdir -p ops/deploy-varial/out
+cp ~/lolipay-release.lama/ops/deploy-varial/out/config.env ops/deploy-varial/out/
+cp ~/lolipay-release.lama/ops/deploy-varial/out/prove-key.*.hash ops/deploy-varial/out/
 ./ops/deploy-varial/build.sh
 ```
+
+Kalau `cp` untuk `prove-key.*.hash` menulis `No such file or directory`, itu wajar: belum pernah ada `prove-key` yang disiapkan. Kalau salinan `config.env` di komputer kedua sudah ada (bagian 6), jalankan `sha256sum ops/deploy-varial/out/config.env` di sini dan `sha256sum` pada salinan itu di komputer kedua. Kalau kedua hash berbeda, berhenti dan kirim kedua file itu.
 
 **Mulai bagian 3, semua perintah dijalankan dari folder `ops/deploy-varial`.** Setiap kali membuka terminal baru, masuk dulu ke folder itu:
 
@@ -129,6 +136,7 @@ Mode latihan hanya bisa dipilih dengan `--rehearsal` sebagai argumen pertama, mi
 | Tulisan sesudah `REFUSED:` | Yang dilakukan |
 |---|---|
 | `HEAD has no annotated tag, so … is not anchored to a release. Check out the release tag and run build.sh again` | Di `~/lolipay-release`, jalankan `git checkout <tag rilis>` lalu `./build.sh`, lalu ulangi perintahnya dari sana |
+| `tag … does not hash to its id …` | Isi `.git` clone ini rusak atau sudah diubah. Jangan tanda tangani apa pun. Berhenti dan kirim seluruh keluarannya |
 | `the message of tag … does not contain: …` | Jalankan `./build.sh` lagi di tag rilis, lalu ulangi perintahnya. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
 | `… annotated tags point at HEAD, so it is not clear which one is the release: …` atau `… has a line that is not a build hash: …` | Clone ulang seperti di bagian 2, lalu ulangi perintahnya dari `~/lolipay-release/ops/deploy-varial`. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
 | `git cannot list the tags on HEAD` atau `git cannot read tag …` | Baris di atasnya adalah pesan `git` sendiri. Kirim keduanya |

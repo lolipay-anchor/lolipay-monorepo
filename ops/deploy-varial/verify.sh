@@ -44,6 +44,7 @@ require_tagged() {
   read -r tag id <<<"${tags[0]}"
   echo "tag: $tag $id"
   message=$(git -C "$here" cat-file tag "$id") || die "git cannot read tag $tag"
+  [[ "$(git -C "$here" cat-file tag "$id" | git -C "$here" hash-object -t tag --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
     grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"

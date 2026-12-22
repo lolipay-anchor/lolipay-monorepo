@@ -76,6 +76,7 @@ done <<<"$refs"
 read -r tag id <<<"${tags[0]}"
 echo "tag: $tag $id"
 message=$(git -C "$root" cat-file tag "$id") || die "git cannot read tag $tag"
+[[ "$(git -C "$root" cat-file tag "$id" | git -C "$root" hash-object -t tag --stdin)" == "$id" ]] || die "tag $tag does not hash to its id $id"
 while read -r line; do
   grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
 done <<<"$hashes"
