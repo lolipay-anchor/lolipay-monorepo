@@ -492,10 +492,24 @@ describe('a declined document is final when a person decided it or a fraud findi
   it.each([
     ['inside the decision', { reviews: [{ new_status: 'Approved' }] }, {}],
     ['at the top of the payload', {}, { reviews: [{ new_status: 'Approved' }] }],
-  ])('does not read a review that did not decline as a person declining, %s', (_where, decision, over) => {
+    ['inside the decision with the status In Review, which is neither Declined nor Approved', { reviews: [{ new_status: 'In Review' }] }, {}],
+    ['at the top of the payload with the status In Review, which is neither Declined nor Approved', {}, { reviews: [{ new_status: 'In Review' }] }],
+  ])('does not read a review whose new status is Approved or In Review as a person declining, %s', (_where, decision, over) => {
     const res = readDiditDecision(declinedDocument(decision, over));
     expect(res.status).toBe('NEEDS_INFO');
     expect(res.rejectionReason).toBeUndefined();
+  });
+
+  it('refuses a declined document when the review that declined it sits at the top of the payload rather than inside the decision', () => {
+    const res = readDiditDecision(declinedDocument({}, { reviews: [{ new_status: 'Declined' }] }));
+    expect(res.status).toBe('REJECTED');
+    expect(res.rejectionReason).toBe(FINAL_DECLINE);
+  });
+
+  it('refuses a declined document when a list of two reviews holds one that approved and then one that declined', () => {
+    const res = readDiditDecision(declinedDocument({ reviews: [{ new_status: 'Approved' }, { new_status: 'Declined' }] }));
+    expect(res.status).toBe('REJECTED');
+    expect(res.rejectionReason).toBe(FINAL_DECLINE);
   });
 
   it('does not refuse an approved session because a code appears in it', () => {
