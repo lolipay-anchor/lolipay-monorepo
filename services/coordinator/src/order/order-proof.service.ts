@@ -12,7 +12,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AppConfigService } from '../config/app-config.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
 import { OrderStatusService, REFRESH_FROM_CHAIN_STATUSES, PRE_CHAIN_STATUSES, settlementFieldsFrom } from './order-status.service';
-import { PROOF_NOT_RECORDED, PROOF_NOT_WAITING, PROOF_UNCHECKED } from './proof-upload.sentences';
+import { EVIDENCE_NEEDS_SUPPORT, EVIDENCE_NOT_NOW } from './evidence-upload.sentences';
+import { PROOF_NOT_RECORDED, PROOF_NOT_WAITING, PROOF_TIME_OVER, PROOF_UNCHECKED } from './proof-upload.sentences';
 import { requireLp } from './order.params';
 import {
   sniffFileType,
@@ -38,9 +39,6 @@ const ROUND_CLOCK_TOLERANCE_MS = 60_000;
 
 const EVIDENCE_LIMIT_SENTENCE =
   'You have already sent a file 10 times for this dispute, which is the limit, so nothing was sent now. Remove the file and submit your text without it.';
-
-const EVIDENCE_WINDOW_SENTENCE =
-  'dispute evidence can only be uploaded while FIAT_PAID or within the post-settlement dispute window';
 
 @Injectable()
 export class OrderProofService {
@@ -106,6 +104,9 @@ export class OrderProofService {
         throw new ConflictException(PROOF_NOT_WAITING(orderId));
       }
       throw new ConflictException(PROOF_NOT_RECORDED(orderId));
+    }
+    if (BigInt(Math.floor(Date.now() / 1000)) > currentOrder.confirmDeadline) {
+      throw new ConflictException(PROOF_TIME_OVER(orderId));
     }
 
     const rrn = meta.rrn ? meta.rrn.replace(/[^A-Za-z0-9]/g, '').toUpperCase() || null : null;
@@ -322,23 +323,26 @@ export class OrderProofService {
     const role: 'user' | 'lp' = isUser ? 'user' : 'lp';
     const refreshed = await this.status.withPostSettleDeadline(await this.status.refreshOrderStatus(orderId, order));
     if (!REFRESH_FROM_CHAIN_STATUSES.includes(refreshed.status) && !canDispute(refreshed)) {
-      throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
+      throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
     }
     if (PRE_CHAIN_STATUSES.includes(refreshed.status)) {
       const probe = await this.chain
         .getTradeStatusStrict(this.status.contractIdFor(refreshed), refreshed.tradeId)
         .catch(() => undefined);
-      if (probe === null) throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
+      if (probe === null) throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
+      if (probe && !(await this.status.tradeBindsToOrder(probe, refreshed))) {
+        throw new ConflictException(EVIDENCE_NEEDS_SUPPORT(orderId));
+      }
     }
     const live = await this.status.assertCallerMayRaise(refreshed, role);
-    if (!(await this.status.tradeBindsToOrder(live, refreshed))) throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
+    if (!(await this.status.tradeBindsToOrder(live, refreshed))) throw new ConflictException(EVIDENCE_NEEDS_SUPPORT(orderId));
     const currentOrder = await this.status.withPostSettleDeadline({
       ...refreshed,
       status: live.status,
       ...settlementFieldsFrom(live),
     });
     if (!canDispute(currentOrder)) {
-      throw new ConflictException(EVIDENCE_WINDOW_SENTENCE);
+      throw new ConflictException(EVIDENCE_NOT_NOW(orderId));
     }
     const closedAt = currentOrder.disputeClosedAt ?? null;
     let existing: string[];
