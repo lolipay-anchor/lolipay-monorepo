@@ -247,6 +247,11 @@ describe('how often the settled screen asks the browser to look again', () => {
 });
 
 describe('every screen wears the same small stylesheet', () => {
+  it('lets a link wrap, so a 64-character Stellar transaction link cannot push the column wider than a phone', () => {
+    const html = page('T', `<a href="https://stellar.expert/explorer/testnet/tx/${'ab'.repeat(32)}">${'ab'.repeat(32)}</a>`);
+    expect(html).toContain('a{overflow-wrap:break-word;overflow-wrap:anywhere}');
+  });
+
   it('wraps the body in a main column with the wordmark, a system font, no body margin, and unbreakable addresses that wrap', () => {
     const html = page('T', '<p>x</p>');
     expect(html).toContain('<style>');

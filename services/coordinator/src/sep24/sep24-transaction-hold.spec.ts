@@ -66,8 +66,8 @@ describe('a funded deposit whose person is not accepted is held back in the wall
     expect(matched.message ?? '').not.toBe(HOLD);
   });
 
-  it('the wallet message and the status page share their first sentence', () => {
+  it('the status page says one text to every reader, and it no longer shares its first sentence with the wallet message', () => {
+    expect(PAYMENT_HIDDEN_PARAGRAPHS[0]).toBe('Do not send rupiah for this deposit. This page does not show an account to pay.');
     expect(HOLD.startsWith('Do not send rupiah for this deposit now.')).toBe(true);
-    expect(PAYMENT_HIDDEN_PARAGRAPHS[0].startsWith('Do not send rupiah for this deposit now.')).toBe(true);
   });
 });

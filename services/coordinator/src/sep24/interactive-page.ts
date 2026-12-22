@@ -67,6 +67,7 @@ const STYLE = [
   'button:disabled{background:#767676;color:#fff;cursor:not-allowed}',
   '.hint{color:#555;font-size:.9rem}',
   'pre,code{white-space:pre-wrap;overflow-wrap:break-word;overflow-wrap:anywhere}',
+  'a{overflow-wrap:break-word;overflow-wrap:anywhere}',
 ].join('');
 
 export function page(title: string, body: string, refreshSecs?: number): string {

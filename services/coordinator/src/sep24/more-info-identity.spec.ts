@@ -1,8 +1,5 @@
 import { Sep24Service } from './sep24.service';
 
-const P1 = '<p>Do not send rupiah for this deposit now. This page has no account to show you at the moment. Open it again later to see if that has changed.</p>';
-const P2 = '<p>If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in as described below.</p>';
-
 const R1 = '<p>Do not send rupiah for this deposit. This page does not show an account to pay.</p>';
 const R2 = '<p>If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 
@@ -51,7 +48,7 @@ describe('the public more-info page of a funded deposit shows the account only t
   ])('for a person who is %s it tells them to write to support and shows nothing about the account', async (_name, rows) => {
     const html = await service(rows).moreInfo('tx-1');
     expect(html).toContain(`${R1}${R2}`);
-    expect(html).not.toContain(P1);
+    expect(html).not.toContain('at the moment');
     expect(html).not.toContain('How to pay');
     expect(html).not.toContain('BCA 1234567890');
     expect(html).not.toContain('Send the rupiah to the provider account');
@@ -63,7 +60,8 @@ describe('the public more-info page of a funded deposit shows the account only t
     ['stuck or with no record', []],
   ])('for a person who is %s it gives the neutral text and nothing about the account or the reason', async (_name, rows) => {
     const html = await service(rows).moreInfo('tx-1');
-    expect(html).toContain(`${P1}${P2}`);
+    expect(html).toContain(`${R1}${R2}`);
+    expect(html).not.toContain('app.lolipay.app');
     expect(html).not.toContain('How to pay');
     expect(html).not.toContain('BCA 1234567890');
     expect(html).not.toContain('Send the rupiah to the provider account');
@@ -74,13 +72,13 @@ describe('the public more-info page of a funded deposit shows the account only t
     const html = await service([{ personId: 'person-1', status: 'ACCEPTED' }]).moreInfo('tx-1');
     expect(html).toContain('How to pay');
     expect(html).toContain('BCA 1234567890');
-    expect(html).not.toContain(P1);
+    expect(html).not.toContain(R1);
   });
 
   it('a deposit that is claimed or past its pay deadline is not given the neutral text, since no account was on offer', async () => {
     const claimed = await service([], { ...funded, userClaimedPaidAt: new Date('2026-09-25T00:00:00.000Z') }).moreInfo('tx-1');
-    expect(claimed).not.toContain(P1);
+    expect(claimed).not.toContain(R1);
     const late = await service([], { ...funded, payDeadline: 1n, confirmDeadline: 2n }).moreInfo('tx-1');
-    expect(late).not.toContain(P1);
+    expect(late).not.toContain(R1);
   });
 });

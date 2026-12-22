@@ -128,11 +128,11 @@ describe('the more-info page for a refused depositor', () => {
     }
   });
 
-  it('positive control: a person who is not refused still gets the app footer and the first hidden paragraphs', async () => {
+  it('gives a person who is not refused the same hidden paragraphs and the same support footer', async () => {
     const html = await moreInfoService('plain', base('FUNDED', { settledAt: null })).moreInfo('tx-1');
-    expect(html).toContain('sign in as described below');
-    expect(html).toContain('app.lolipay.app');
-    expect(html).not.toContain(MI0);
+    expect(html).toContain(MI0);
+    expect(html).toContain(FOOTER);
+    expect(html).not.toContain('app.lolipay.app');
   });
 
   it('positive control: a screened person still sees the account at FUNDED', async () => {

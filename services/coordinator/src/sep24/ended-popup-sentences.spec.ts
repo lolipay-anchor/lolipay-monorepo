@@ -232,6 +232,14 @@ describe('a signing or paying page never prints an order that belongs to another
     expect(html).not.toContain('Confirm your rupiah arrived');
   });
 
+  it.each(['FIAT_PAID', 'RELEASED'])('a refused withdrawal holder whose row points at another person\'s %s order is shown the refused page, never an error and never that order', async (status) => {
+    const html = await render('refused', order(status, { personId: 'person-OTHER', flow: 'WITHDRAW', settledAt: null, userPaymentDetails: 'BNI-SECRET-111' }), 'WITHDRAW');
+    expect(html).toContain('Verification refused');
+    expect(html).not.toContain('BNI-SECRET-111');
+    expect(html).not.toContain('Confirm your rupiah arrived');
+    expect(html).toContain(CLOSE);
+  });
+
   it('instructions does not show the account of a foreign order', async () => {
     const html = await render('screened', order('FUNDED', { personId: 'person-OTHER', settledAt: null, lpPaymentDetails: 'ACCT-SECRET-999', lpPaymentLabel: 'BCA', rail: 'BANK' }));
     expect(html).not.toContain('ACCT-SECRET-999');

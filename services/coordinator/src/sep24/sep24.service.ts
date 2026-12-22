@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { providerPageOrNull } from '../kyc/provider-page';
 import { acceptedForFunds, popupMayOfferVendor } from '../kyc/screening-requirement';
-import { KycStatus, Prisma, Rail } from '../generated/prisma/client';
+import { KycStatus, OrderStatus, Prisma, Rail } from '../generated/prisma/client';
 import { RESOLVER_WINDOW_SECS, signingCutoffSecs } from '../config/contract-limits';
 import { refundOpensAt } from '../order/dispute.util';
 import { RefundSignerService } from '../stellar/refund-signer.service';
@@ -24,7 +24,7 @@ import { OrderStatusService, REFRESH_FROM_CHAIN_STATUSES } from '../order/order-
 import { accountOf } from '../sep10/account-signers.service';
 import { AppConfigService } from '../config/app-config.service';
 import { baseUnitsToUsdc, fiatDigits, fiatInputAccepted, FIAT_INPUT_REFUSAL, quoteFiat, splitFees } from '../money/money';
-import { DEPOSIT_CLOSED_REFUSED_MESSAGE, DEPOSIT_REFUNDED_REFUSED_MESSAGE, serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
+import { DEPOSIT_CLOSED_MESSAGE, DEPOSIT_REFUNDED_REFUSED_MESSAGE, serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
 import {
   SEP24_INTERACTIVE_LINK_TTL_SECS,
   mintInteractiveToken,
@@ -48,21 +48,19 @@ const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this d
 
 const DEPOSIT_ORDER_RECEIPT_REFUSED_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
 
-const DEPOSIT_CLOSED_PARAGRAPH = `<p>${DEPOSIT_CLOSED_REFUSED_MESSAGE}</p>`;
+const DEPOSIT_CLOSED_PARAGRAPH = `<p>${DEPOSIT_CLOSED_MESSAGE}</p>`;
 
 const CLOSE_WINDOW_PARAGRAPH = '<p>You may close this window.</p>';
 
 const DEPOSIT_RELEASED_REFUSED_PARAGRAPH = '<p>This deposit completed: the escrow released the USDC to this wallet. This refusal did not move it.</p>';
 
-export const PAYMENT_HIDDEN_REFUSED_PARAGRAPHS = [
+export const PAYMENT_HIDDEN_PARAGRAPHS = [
   'Do not send rupiah for this deposit. This page does not show an account to pay.',
   'If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app.',
 ] as const;
 
-export const PAYMENT_HIDDEN_PARAGRAPHS = [
-  'Do not send rupiah for this deposit now. This page has no account to show you at the moment. Open it again later to see if that has changed.',
-  'If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in as described below.',
-] as const;
+const MORE_INFO_REFUNDED_MESSAGE =
+  'This deposit closed without completing, so the escrow returned the USDC to the provider and sent none to you. If you sent no rupiah, there is nothing to do. If you did, keep your receipt and write to support@lolipay.app.';
 
 const ORDER_FIELDS = {
   status: true,
@@ -98,6 +96,12 @@ const SIGNING_SCREENS: InteractiveScreen[] = ['waiting_on_escrow', 'sign_funding
 
 function ownOrder<T extends { personId: string }>(row: { personId: string; order: T | null }): T | null {
   return row.order && row.order.personId === row.personId ? row.order : null;
+}
+
+function endedDepositText(status: string | undefined): string | null {
+  if (status === 'EXPIRED' || status === 'CANCELLED') return DEPOSIT_CLOSED_MESSAGE;
+  if (status === 'REFUNDED') return MORE_INFO_REFUNDED_MESSAGE;
+  return null;
 }
 
 function receiptClause(ref: string | null | undefined): string {
@@ -179,7 +183,7 @@ export class Sep24Service {
     return { screened: new Set(rows.filter((r) => r.status !== 'REJECTED' && !refused.has(r.personId)).map((r) => r.personId)), refused };
   }
 
-  private dressRow(row: Sep24RowWithOrder, people: { screened: Set<string>; refused: Set<string> }): Sep24TransactionJson {
+  private dressRow(row: Sep24RowWithOrder, people: { screened: Set<string>; refused: Set<string> }, now: number = Date.now()): Sep24TransactionJson {
     const record: Sep24Record = {
       id: row.id,
       stellarAccount: row.stellarAccount,
@@ -189,7 +193,7 @@ export class Sep24Service {
       flow: row.flow,
       order: ownOrder(row),
     };
-    return serializeSep24(record, this.assets());
+    return serializeSep24(record, this.assets(), now);
   }
 
   private async dress(rows: Sep24RowWithOrder[]): Promise<Sep24TransactionJson[]> {
@@ -374,7 +378,7 @@ export class Sep24Service {
       ? `<p>This withdrawal spends USDC from <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`
       : `<p>This deposit credits <code>${escapeHtml(row.stellarAccount)}</code>. If that is not your wallet, close this page.</p>`;
 
-    const own: any = ownOrder(row as any);
+    const own = ownOrder(row);
 
     if (screen === 'refused') {
       const escrowShown = withdrawing && own && !own.settledAt && ['FUNDED', 'DISPUTED'].includes(own.status);
@@ -407,10 +411,9 @@ export class Sep24Service {
         );
       }
       if (kyc?.status === 'PROCESSING' && popupMayOfferVendor(kyc)) {
-        const ownOrder = own;
         return page(
           'Your identity check cannot continue right now',
-          `<p>The problem is with us or our verification partner, not with the details you sent. We have no refusal of your identity on record.</p>${withdrawing && ownOrder ? (!ownOrder.settledAt && ownOrder.status === 'FUNDED' ? `<p>This page last saw the USDC you locked in escrow. You can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : '') : ownOrder && ownOrder.status !== 'RELEASED' ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}<p>There is nothing you need to do for this identity check now. This page refreshes itself. When there is a next step, you see it here, for example a button to go on with the check, or the form to send your details again.</p><p>You can close this page and come back later from your wallet. If you need help, write to support@lolipay.app.</p>`,
+          `<p>The problem is with us or our verification partner, not with the details you sent. We have no refusal of your identity on record.</p>${withdrawing && own ? (!own.settledAt && own.status === 'FUNDED' ? `<p>This page last saw the USDC you locked in escrow. You can check this withdrawal on its <a href="${escapeHtml(this.formAction(id, '/more-info'))}">status page</a>.</p>` : '') : own && own.status !== 'RELEASED' ? DEPOSIT_ORDER_RECEIPT_PARAGRAPH : ''}<p>There is nothing you need to do for this identity check now. This page refreshes itself. When there is a next step, you see it here, for example a button to go on with the check, or the form to send your details again.</p><p>You can close this page and come back later from your wallet. If you need help, write to support@lolipay.app.</p>`,
           10,
         );
       }
@@ -440,7 +443,7 @@ export class Sep24Service {
       );
     }
     if (screen === 'waiting_on_fiat') {
-      const o = own;
+      const o = own!;
       const until = o.confirmDeadline ? timeTag(o.confirmDeadline) : null;
       return page(
         'Your USDC is in escrow',
@@ -458,7 +461,7 @@ export class Sep24Service {
     if (screen === 'sign_funding' || screen === 'sign_release') {
       const funding = screen === 'sign_funding';
       const signer = accountOf(row.stellarAccount);
-      const o = own;
+      const o = own!;
       const idrPerUsdc = effectiveIdrPerUsdc(o.fiatAmount, o.usdcAmount);
       const signBy = funding ? new Date(signingCutoffSecs(Number(o.payDeadline)) * 1000) : null;
       const config = funding ? await this.prisma.config.findUnique({ where: { id: 1 } }) : null;
@@ -498,8 +501,8 @@ export class Sep24Service {
       );
     }
     if (screen === 'claim_received') {
-      const o = own;
-      const claimedSecs = Math.floor(new Date(o.userClaimedPaidAt).getTime() / 1000);
+      const o = own!;
+      const claimedSecs = Math.floor(new Date(o.userClaimedPaidAt!).getTime() / 1000);
       const refundAtSecs = Number(refundOpensAt(o));
       const confirmable = Math.floor(Date.now() / 1000) <= refundAtSecs;
       const middle = confirmable
@@ -524,13 +527,13 @@ export class Sep24Service {
       );
     }
     if (screen === 'refunded_claimed' || screen === 'refunded_unclaimed') {
-      const o = own;
+      const o = own!;
       const claimed = screen === 'refunded_claimed';
       const ref = o.ref ? escapeHtml(o.ref) : null;
       const txId = escapeHtml(id);
       const opening = claimed
         ? [
-            `<p>You told us at <strong>${timeTag(Math.floor(new Date(o.userClaimedPaidAt).getTime() / 1000))}</strong> that you had sent <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)}. This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong></p>`,
+            `<p>You told us at <strong>${timeTag(Math.floor(new Date(o.userClaimedPaidAt!).getTime() / 1000))}</strong> that you had sent <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)}. This deposit closed without completing, so the escrow returned the USDC to the provider. <strong>The escrow sent no USDC to you.</strong></p>`,
             `<p>If you did send that money, keep your transfer receipt. Keep ${ref ? `the reference <strong>${ref}</strong> and ` : ''}this transaction id: <strong>${txId}</strong>.</p>`,
           ]
         : [
@@ -551,8 +554,8 @@ export class Sep24Service {
       );
     }
     if (screen === 'instructions') {
-      const o = own;
-      const payment = this.paymentLine({ flow: row.flow, order: o });
+      const o = own!;
+      const payment = this.paymentLine({ flow: row.flow, order: o }, Date.now());
       if (!payment) {
         const [tx] = await this.dress([row]);
         const nowSecs = Math.floor(Date.now() / 1000);
@@ -606,7 +609,7 @@ export class Sep24Service {
       | null,
     state?: { screenedElsewhere?: unknown; refusedAnywhere?: unknown },
   ) {
-    const own: any = ownOrder(row);
+    const own = ownOrder<{ personId: string; status: OrderStatus; userClaimedPaidAt: Date | null }>(row);
     if (state?.refusedAnywhere) {
       return interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus: own?.status ?? null, flow: row.flow });
     }
@@ -625,7 +628,7 @@ export class Sep24Service {
     if (row.flow !== 'WITHDRAW') {
       throw new BadRequestException('only a withdrawal is funded by the person who opened it');
     }
-    const order = row.order as any;
+    const order = ownOrder(row);
     if (!order) {
       throw new ConflictException('name an amount before this withdrawal can be funded');
     }
@@ -637,7 +640,7 @@ export class Sep24Service {
     if (row.flow !== 'WITHDRAW') {
       throw new BadRequestException('only a withdrawal is released by the person who opened it');
     }
-    const order = row.order as any;
+    const order = ownOrder(row);
     if (!order) {
       throw new ConflictException('this withdrawal has no order to release');
     }
@@ -729,7 +732,7 @@ export class Sep24Service {
     const { row } = await this.interactiveState(id, token);
     const orderId = row.orderId;
     if (!orderId) return;
-    const o = row.order as any;
+    const o = ownOrder(row);
     if (row.flow !== 'TOP_UP' || !o || o.status !== 'FUNDED' || o.userClaimedPaidAt) return;
     if (Math.floor(Date.now() / 1000) > Number(refundOpensAt(o))) return;
     await this.prisma.$transaction(async (tx) => {
@@ -849,10 +852,10 @@ export class Sep24Service {
       payDeadline: bigint | null;
       userClaimedPaidAt: Date | null;
     } | null;
-  }): string {
+  }, now: number): string {
     const o = row.order;
     if (row.flow !== 'TOP_UP' || !o || o.status !== 'FUNDED' || o.userClaimedPaidAt) return '';
-    if (!o.payDeadline || Number(o.payDeadline) * 1000 <= Date.now()) return '';
+    if (!o.payDeadline || Number(o.payDeadline) * 1000 <= now) return '';
     const due = timeTag(o.payDeadline);
     const destination = o.lpPaymentLabel
       ? ` to the <span dir="ltr">${escapeHtml(o.lpPaymentLabel)}</span> ${escapeHtml(RAIL_WORDS[o.rail])} below`
@@ -889,25 +892,25 @@ export class Sep24Service {
     if (!row || (withdrawalOnly && row.flow !== 'WITHDRAW')) {
       throw new NotFoundException('this anchor holds no such transaction');
     }
+    const now = Date.now();
     const people = await this.screenedPeople([row.personId]);
-    const tx = this.dressRow(row, people);
-    const refused = people.refused.has(row.personId);
-    const settled = tx.status === 'completed' || tx.status === 'refunded' ? (row.order?.settlementTxHash ?? null) : null;
-    const noun = tx.kind === 'withdrawal' ? 'withdrawal' : 'deposit';
+    const tx = this.dressRow(row, { screened: people.screened, refused: new Set() }, now);
     const order = ownOrder(row);
-    const offered = this.paymentLine({ flow: row.flow, order });
-    const hidden = refused ? PAYMENT_HIDDEN_REFUSED_PARAGRAPHS : PAYMENT_HIDDEN_PARAGRAPHS;
-    const payment = offered && !people.screened.has(row.personId) ? `<p>${hidden[0]}</p><p>${hidden[1]}</p>` : offered;
-    const footer =
-      refused && row.flow === 'TOP_UP'
-        ? `<p>If something is wrong with this ${noun}, write to support@lolipay.app.</p>`
-        : `<p>If something is wrong with this ${noun}, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>`;
+    const settled = tx.status === 'completed' || tx.status === 'refunded' ? (order?.settlementTxHash ?? null) : null;
+    const deposit = row.flow === 'TOP_UP';
+    const noun = deposit ? 'deposit' : 'withdrawal';
+    const offered = this.paymentLine({ flow: row.flow, order }, now);
+    const payment = offered && !people.screened.has(row.personId) ? `<p>${PAYMENT_HIDDEN_PARAGRAPHS[0]}</p><p>${PAYMENT_HIDDEN_PARAGRAPHS[1]}</p>` : offered;
+    const ended = deposit ? endedDepositText(order?.status) : null;
+    const footer = deposit
+      ? '<p>If something is wrong with this deposit, write to support@lolipay.app.</p>'
+      : '<p>If something is wrong with this withdrawal, sign in with the same wallet at <a href="https://app.lolipay.app">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when.</p>';
     return page(
       `lolipay ${noun}`,
       [
         `<p>Status: <strong>${escapeHtml(tx.status)}</strong></p>`,
         `<p>Started: ${escapeHtml(tx.started_at)}</p>`,
-        payment || (tx.message ? `<p>${escapeHtml(tx.message)}</p>` : ''),
+        payment || (ended ? `<p>${ended}</p>` : tx.message ? `<p>${escapeHtml(tx.message)}</p>` : ''),
         this.settlementLine(tx.status, settled),
         footer,
       ].join(''),
