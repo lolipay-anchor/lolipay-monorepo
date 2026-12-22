@@ -4,6 +4,7 @@ import { mintInteractiveToken } from './interactive-token';
 
 const ORDER = {
   id: 'order-1',
+  personId: 'person-1',
   status: 'FIAT_PAID',
   fiatAmount: 16_000_000n,
   usdcAmount: 1_000_000_000n,

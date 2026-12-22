@@ -6,6 +6,10 @@ import type { DisputeNote, NoteApi } from '@/lib/dispute-notes'
 
 export function useDisputeNotes(orders: Order[] | undefined) {
   const [notes, setNotes] = React.useState<DisputeNote[]>([])
+  const listed = React.useRef(orders)
+  React.useLayoutEffect(() => {
+    listed.current = orders
+  })
   const kept = notes.filter((n) => {
     const seen = orders?.find((o) => o.id === n.orderId)
     if (!seen) return true
@@ -19,6 +23,7 @@ export function useDisputeNotes(orders: Order[] | undefined) {
     () => ({
       add: (n) => setNotes((cur) => [n, ...cur.filter((c) => !(c.orderId === n.orderId && c.kind === n.kind))]),
       press: (id) => setNotes((cur) => cur.filter((c) => !(c.orderId === id && c.kind === 'result'))),
+      current: (id) => listed.current?.find((o) => o.id === id),
       confirmed: (id) => setNotes((cur) => cur.filter((c) => !(c.orderId === id && c.kind === 'unconfirmed'))),
     }),
     [],

@@ -4,6 +4,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { bootAuthApp, anchorToken, sessionToken } from '../auth/auth-test-helpers';
 import { PrismaService } from '../prisma/prisma.service';
 import { KYC_FIELD_DESCRIPTORS } from './kyc-provider';
+import { IDENTITY_REFUSED_SENTENCE } from '../sep24/interactive-sentence';
 
 describe('GET /customer tells a caller where their verification stands', () => {
   let app: INestApplication;
@@ -230,11 +231,12 @@ describe('GET /customer tells a caller where their verification stands', () => {
       .expect(200);
 
     expect(res.body.status).toBe('REJECTED');
-    expect(res.body.message).toBe('sanctions or watchlist match');
+    expect(res.body.message).toBe(IDENTITY_REFUSED_SENTENCE);
+    expect(JSON.stringify(res.body)).not.toContain('sanctions');
     expect(res.body.fields).toBeUndefined();
   });
 
-  it('tells a customer whose session is still in flight what to do, including the way out after a day', async () => {
+  it('tells a customer whose session is in flight but has no stored link that the check cannot continue right now, and that no refusal is on record', async () => {
     const kp = Keypair.random();
     const jwt = await anchorToken(app, kp);
     await prisma.kycVerification.create({
@@ -252,7 +254,8 @@ describe('GET /customer tells a caller where their verification stands', () => {
       .expect(200);
 
     expect(res.body.status).toBe('PROCESSING');
-    expect(String(res.body.message)).toMatch(/submit your details again after a day/);
+    expect(String(res.body.message)).toMatch(/^Your identity check cannot continue right now\./);
+    expect(String(res.body.message)).toContain('we have no refusal of your identity on record');
   });
 
   it('hands an integrator the provider page while a session is open and the vendor has not spoken, so the SEP-12 door does not dead-end', async () => {
@@ -316,7 +319,7 @@ describe('GET /customer tells a caller where their verification stands', () => {
       .set('Authorization', `Bearer ${plainJwt}`)
       .expect(200);
     expect(plainRes.body.status).toBe('PROCESSING');
-    expect(String(plainRes.body.message)).toMatch(/submit your details again after a day/);
+    expect(String(plainRes.body.message)).toMatch(/^Your identity check cannot continue right now\./);
     expect(String(plainRes.body.message)).not.toContain('javascript:');
   });
 

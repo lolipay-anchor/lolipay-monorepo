@@ -640,13 +640,18 @@ describe('the write credential stays out of every log a URL lands in', () => {
 
 describe('the identity form says what to type, and names the partner that checks it', () => {
   let app: INestApplication;
+  let savedEnvironment: string | undefined;
 
   beforeAll(async () => {
+    savedEnvironment = process.env.DIDIT_ENVIRONMENT;
+    process.env.DIDIT_ENVIRONMENT = 'live';
     app = await bootAuthApp();
   });
 
   afterAll(async () => {
     await app.close();
+    if (savedEnvironment === undefined) delete process.env.DIDIT_ENVIRONMENT;
+    else process.env.DIDIT_ENVIRONMENT = savedEnvironment;
   });
 
   it('offers the document types as a list, fills the country with IDN, asks for the email as an email, and says Didit is next', async () => {
@@ -711,7 +716,7 @@ describe('after the identity form, the popup lands on the screen that keeps chec
         start: async () => ({
           status: 'PROCESSING',
           providerRef: 'fake-session',
-          verificationUrl: 'https://verify.example/session/abc123',
+          verificationUrl: 'https://verify.didit.me/session/abc123',
         }),
       }),
     );
@@ -749,7 +754,7 @@ describe('after the identity form, the popup lands on the screen that keeps chec
     expect(posted.headers.location).toBe(`/sep24/interactive/${id}`);
 
     const shown = await page().expect(200);
-    expect(shown.text).toContain('https://verify.example/session/abc123');
+    expect(shown.text).toContain('https://verify.didit.me/session/abc123');
     expect(shown.text).toContain('class="btn"');
     expect(shown.text).toContain('Verify your identity with Didit');
     expect(shown.text).toContain('Open Didit verification');
@@ -758,7 +763,7 @@ describe('after the identity form, the popup lands on the screen that keeps chec
     await prisma.kycVerification.update({ where: { customerRef: kp.publicKey() }, data: { deliveredAt: new Date() } });
     const delivered = await page().expect(200);
     expect(delivered.text).toContain('Checking your identity');
-    expect(delivered.text).not.toContain('https://verify.example/session/abc123');
+    expect(delivered.text).not.toContain('https://verify.didit.me/session/abc123');
     expect(delivered.text).not.toContain('Open Didit verification');
 
     await prisma.kycVerification.update({
@@ -767,15 +772,16 @@ describe('after the identity form, the popup lands on the screen that keeps chec
     });
     const accepted = await page().expect(200);
     expect(accepted.text).toContain('Checking your identity');
-    expect(accepted.text).not.toContain('https://verify.example/session/abc123');
+    expect(accepted.text).not.toContain('https://verify.didit.me/session/abc123');
     expect(accepted.text).not.toContain('Open Didit verification');
 
     await prisma.kycVerification.update({
       where: { customerRef: kp.publicKey() },
-      data: { status: 'PROCESSING', verificationUrl: 'http://verify.example/plain' },
+      data: { status: 'PROCESSING', verificationUrl: 'http://verify.didit.me/plain' },
     });
     const plain = await page().expect(200);
-    expect(plain.text).toContain('Checking your identity');
+    expect(plain.text).toContain('Your identity check cannot continue right now');
+    expect(plain.text).not.toContain('Checking your identity');
     expect(plain.text).not.toContain('class="btn"');
     expect(plain.text).not.toContain('href="http://');
   });

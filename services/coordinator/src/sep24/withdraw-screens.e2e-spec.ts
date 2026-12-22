@@ -80,7 +80,7 @@ describe('a withdrawal is never described to the user as a deposit', () => {
   it('the withdrawal more_info_url, followed without a session, serves the public withdrawal page; the acceptance suite fetches only the deposit one', async () => {
     const { id } = await openedWithdrawal(false);
     const res = await http().get(`/sep24/interactive/${id}/more-info`).expect(200);
-    expect(res.text).toMatch(/sign in with the same wallet at <a href="https:\/\/app\.lolipay\.app">app\.lolipay\.app<\/a>.*whether a dispute can still be opened and until when/);
+    expect(res.text).toMatch(/sign in with the same wallet at <a href="https:\/\/app\.lolipay\.app" target="_blank" rel="noopener">app\.lolipay\.app<\/a>.*whether a dispute can still be opened and until when/);
     expect(res.headers['content-type']).toMatch(/text\/html/);
     expect(res.text).toMatch(/lolipay withdrawal/);
     expect(res.text).not.toMatch(/lolipay deposit/);
@@ -429,7 +429,7 @@ describe('a withdrawal is never described to the user as a deposit', () => {
     const landed = await http().get(`/sep24/interactive/${id}`).set('Cookie', cookie);
     expect(landed.status).toBe(200);
     expect(landed.text).not.toMatch(
-      /Too many requests from this connection|This page can no longer be used|This cannot go ahead right now|This step did not go through/,
+      /Too many requests from this connection|Too many identity checks|This page can no longer be used|This cannot go ahead right now|This step did not go through/,
     );
     expect(landed.text).not.toMatch(/deposit status/i);
   });

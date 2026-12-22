@@ -114,6 +114,7 @@ const SCREEN_EXIT: Record<string, Exit> = {
   'Verification refused': 'REFUSED',
   'Verify your identity with Didit': 'WAITING',
   'Checking your identity': 'WAITING',
+  'Your identity check cannot continue right now': 'WAITING',
   'Verify your identity': 'ASKED',
 };
 

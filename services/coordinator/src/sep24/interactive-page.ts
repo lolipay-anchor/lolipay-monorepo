@@ -28,6 +28,10 @@ export function interactiveScreen(input: {
   if (input.flow === 'WITHDRAW' && (input.orderStatus === 'RELEASED' || input.orderStatus === 'REFUNDED' || input.orderStatus === 'EXPIRED' || input.orderStatus === 'CANCELLED')) return 'settled';
   if (input.flow === 'WITHDRAW' && input.orderStatus === 'DISPUTED' && input.kycStatus !== 'REJECTED') return 'settled';
   if (input.kycStatus === 'REJECTED') return 'refused';
+  if (input.orderStatus === 'REFUNDED') {
+    return input.userClaimedPaidAt ? 'refunded_claimed' : 'refunded_unclaimed';
+  }
+  if (input.orderStatus === 'RELEASED' || input.orderStatus === 'EXPIRED' || input.orderStatus === 'CANCELLED' || input.orderStatus === 'DISPUTED') return 'settled';
   if (input.kycStatus === null || input.kycStatus === 'NEEDS_INFO') return 'identity';
   if (!input.screened) return 'waiting_on_identity';
   if (input.orderStatus === null) return 'amount';
@@ -39,9 +43,6 @@ export function interactiveScreen(input: {
   if (input.orderStatus === 'FUNDED') {
     if (withdrawing) return 'waiting_on_fiat';
     return input.userClaimedPaidAt ? 'claim_received' : 'instructions';
-  }
-  if (input.orderStatus === 'REFUNDED' && !withdrawing) {
-    return input.userClaimedPaidAt ? 'refunded_claimed' : 'refunded_unclaimed';
   }
   return 'settled';
 }
@@ -66,6 +67,7 @@ const STYLE = [
   'button:disabled{background:#767676;color:#fff;cursor:not-allowed}',
   '.hint{color:#555;font-size:.9rem}',
   'pre,code{white-space:pre-wrap;overflow-wrap:break-word;overflow-wrap:anywhere}',
+  'a{overflow-wrap:break-word;overflow-wrap:anywhere}',
 ].join('');
 
 export function page(title: string, body: string, refreshSecs?: number): string {

@@ -29,6 +29,7 @@ import { submissionFailure, useWallet } from '@lolipay/wallet'
 import { Card, Button, StatusPill, BottomSheet, type PillTone, NAV_CLEARANCE_CLASS } from '@lolipay/ui'
 import {
   couldNotCheck,
+  couldNotCheckAfterWallet,
   readLimit,
   disputeNotConfirmed,
   orderLabel,
@@ -434,10 +435,6 @@ export function AssignmentCard({
   }
 
   const [disputeBusy, setDisputeBusy] = React.useState(false)
-  const latestOrder = React.useRef(order)
-  React.useEffect(() => {
-    latestOrder.current = order
-  })
   const [disputeError, setDisputeError] = React.useState<{
     status: Order['status']
     text: string
@@ -449,7 +446,15 @@ export function AssignmentCard({
     const key = disputeFormKey(order)
     const label = orderLabel(order, usdcDisplay, fiatDisplay)
     const say = (text: string, kind: 'unconfirmed' | 'result', tone: 'alert' | 'status', opens = false, refusal = false) => {
-      if (notes) notes.add({ orderId: order.id, text, kind, tone, opens, refusal, status: pressedAt, disputeAt: order.dispute_at ?? null })
+      if (notes) {
+        const note = { orderId: order.id, text, kind, tone, opens, disputeAt: order.dispute_at ?? null }
+        const arrived = notes.current(order.id)
+        notes.add(
+          refusal
+            ? { ...note, refusal, status: arrived?.status ?? pressedAt, disputeAt: arrived ? (arrived.dispute_at ?? null) : note.disputeAt }
+            : note,
+        )
+      }
       else setDisputeError({ status: pressedAt, text, unknown: kind === 'unconfirmed' })
     }
     const readOrder = () =>
@@ -483,10 +488,17 @@ export function AssignmentCard({
       }
       const signedXdr = await wallet.signTransaction(xdr, networkPassphrase)
       signed = true
-      const newest = (await readOrder()) ?? latestOrder.current
-      if (disputeFormKey(newest) !== key) {
+      const newest = await readOrder()
+      const listed = newest ?? notes?.current(order.id)
+      if (!newest && listed && disputeFormKey(listed) === key) {
         onRefetch()
-        say(stoppedAfterWallet(label, newest), 'result', 'status', newest.status === 'DISPUTED')
+        say(couldNotCheckAfterWallet(label), 'result', 'alert')
+        return
+      }
+      if (!listed || disputeFormKey(listed) !== key) {
+        onRefetch()
+        const shown = listed ?? order
+        say(stoppedAfterWallet(label, shown), 'result', 'status', shown.status === 'DISPUTED')
         return
       }
       await submitFn(signedXdr, networkPassphrase)

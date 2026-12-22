@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import { Sep24Service } from './sep24.service';
+import { IDENTITY_REFUSED_SENTENCE } from './interactive-sentence';
+import { IDENTITY_TRY_AGAIN_SENTENCE } from '../kyc/sep12.service';
 
 function harness(kycRow: any, refusedAnywhere: any) {
   const prisma = {
@@ -44,27 +46,52 @@ describe('the refusal page composes its sentence and never copies an internal ma
     const { mintInteractiveToken } = await import('./interactive-token');
     const html = await svc.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GABC'));
     expect(html).toContain('Verification refused');
-    expect(html).toContain('This identity was refused.');
+    expect(html).toContain(IDENTITY_REFUSED_SENTENCE);
+    expect(html).not.toContain('This identity was refused.');
     expect(html).not.toContain('the screening could not be read');
   });
 
-  it('still shows the refusal reason the refused row itself carries', async () => {
+  it('never shows the refusal reason the refused row itself carries, only the fixed sentence', async () => {
     const { svc, cfg } = harness(
       { status: 'REJECTED', rejectionReason: 'sanctions or watchlist match', screenedAt: null, deliveredAt: new Date() },
       { rejectionReason: 'sanctions or watchlist match' },
     );
     const { mintInteractiveToken } = await import('./interactive-token');
     const html = await svc.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GABC'));
-    expect(html).toContain('sanctions or watchlist match');
+    expect(html).toContain(IDENTITY_REFUSED_SENTENCE);
+    expect(html).not.toContain('sanctions');
   });
 
-  it('keeps the reason a refused wallet row carries itself when the sibling refusal the query happens to return has had its reason erased', async () => {
+  it('never shows the reason a refused wallet row carries, whether or not the sibling refusal has had its reason erased', async () => {
     const { svc, cfg } = harness(
       { status: 'REJECTED', rejectionReason: 'sanctions or watchlist match', screenedAt: null, deliveredAt: new Date() },
       { rejectionReason: null },
     );
     const { mintInteractiveToken } = await import('./interactive-token');
     const html = await svc.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GABC'));
-    expect(html).toContain('sanctions or watchlist match');
+    expect(html).toContain(IDENTITY_REFUSED_SENTENCE);
+    expect(html).not.toContain('sanctions');
+  });
+
+  it('says the try-again sentence above the form for a check that does not count, whatever the stored cause', async () => {
+    const { svc, cfg } = harness(
+      { status: 'NEEDS_INFO', rejectionReason: 'the required screening could not be carried out', screenedAt: null, deliveredAt: new Date() },
+      null,
+    );
+    const { mintInteractiveToken } = await import('./interactive-token');
+    const html = await svc.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GABC'));
+    expect(html).toContain(IDENTITY_TRY_AGAIN_SENTENCE);
+    expect(html).toContain(
+      'Your last identity check does not count at the moment. Send your details again to start a new one. ' +
+        'Enter your name the way it is on the document. Do the face check in good light, with nothing covering your face.',
+    );
+    expect(html).not.toContain('screening');
+  });
+
+  it('says no try-again sentence for a row no delivery has touched', async () => {
+    const { svc, cfg } = harness({ status: 'NEEDS_INFO', rejectionReason: null, screenedAt: null, deliveredAt: null }, null);
+    const { mintInteractiveToken } = await import('./interactive-token');
+    const html = await svc.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GABC'));
+    expect(html).not.toContain(IDENTITY_TRY_AGAIN_SENTENCE);
   });
 });

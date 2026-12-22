@@ -91,7 +91,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
   });
 
   it('carries all four amount fields the moment it reports any pending status', () => {
-    const out = serializeSep24(tx({ order: order() }), BASE);
+    const out = serializeSep24(tx({ kycVerified: true, order: order() }), BASE);
     expect(out.status).toBe('pending_user_transfer_start');
     expect(out.amount_in).toBe('4000000');
     expect(out.amount_in_asset).toBe('iso4217:IDR');
@@ -221,7 +221,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
       expect(wd.user_action_required_by).toBe('2001-09-09T01:35:40.000Z');
       expect(wd.message).toMatch(/signing window .* closed/i);
       expect(wd.message).not.toMatch(/finish in the withdrawal window/i);
-      const dep = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'FUNDED', ...past }) }), BASE);
+      const dep = serializeSep24(tx({ kycVerified: true, flow: 'TOP_UP', order: order({ status: 'FUNDED', ...past }) }), BASE);
       expect(dep.user_action_required_by).toBe('2001-09-09T01:46:40.000Z');
       expect(dep.message).toMatch(/can now return the escrow to them/i);
       expect(dep.message).not.toMatch(/^send the rupiah/i);
@@ -260,7 +260,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
     });
 
     it('on a deposit at FUNDED it is the pay deadline, the user\'s send-by, the same instant the instructions page prints and monitoring calls overdue', () => {
-      const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'FUNDED', ...deadlines }) }), BASE);
+      const out = serializeSep24(tx({ kycVerified: true, flow: 'TOP_UP', order: order({ status: 'FUNDED', ...deadlines }) }), BASE);
       expect(out.status).toBe('pending_user_transfer_start');
       expect(out.user_action_required_by).toBe('2096-10-02T07:06:40.000Z');
     });
@@ -297,7 +297,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
     });
 
     it('tells a depositing user at FUNDED to send the rupiah to the account on the deposit page they opened, because more_info_url cannot show that account', () => {
-      const out = serializeSep24(tx({ flow: 'TOP_UP', order: order({ status: 'FUNDED' }) }), BASE);
+      const out = serializeSep24(tx({ kycVerified: true, flow: 'TOP_UP', order: order({ status: 'FUNDED' }) }), BASE);
       expect(out.message).toMatch(/send the rupiah/i);
       expect(out.message).toMatch(/deposit page you opened from your wallet/i);
     });

@@ -121,15 +121,27 @@ describe('which screen a withdrawing user sees, which is never the depositor one
     expect(at('REJECTED', false)).toBe('refused');
   });
 
-  it('leaves a deposit that has ended exactly as it was', () => {
-    const d = (kycStatus: any, orderStatus: any) =>
-      interactiveScreen({ kycStatus, screened: false, orderStatus, flow: 'TOP_UP' });
-    expect(d('REJECTED', 'RELEASED')).toBe('refused');
-    expect(d(null, 'RELEASED')).toBe('identity');
-    expect(d(null, 'REFUNDED')).toBe('identity');
-    expect(d('REJECTED', 'DISPUTED')).toBe('refused');
-    expect(d('REJECTED', 'EXPIRED')).toBe('refused');
-    expect(d(null, 'CANCELLED')).toBe('identity');
+  it.each([null, 'NEEDS_INFO', 'PROCESSING', 'ACCEPTED'])('shows an ended deposit its status and never the identity form, at kyc %s and not screened', (kycStatus) => {
+    const d = (orderStatus: any, userClaimedPaidAt: Date | null = null) =>
+      interactiveScreen({ kycStatus: kycStatus as any, screened: false, orderStatus, flow: 'TOP_UP', userClaimedPaidAt });
+    expect(d('RELEASED')).toBe('settled');
+    expect(d('EXPIRED')).toBe('settled');
+    expect(d('CANCELLED')).toBe('settled');
+    expect(d('DISPUTED')).toBe('settled');
+    expect(d('REFUNDED')).toBe('refunded_unclaimed');
+    expect(d('REFUNDED', new Date(1_800_000_000_000))).toBe('refunded_claimed');
+  });
+
+  it('keeps a refused identity on the refusal page for every ended deposit', () => {
+    const d = (orderStatus: any) =>
+      interactiveScreen({ kycStatus: 'REJECTED', screened: false, orderStatus, flow: 'TOP_UP' });
+    for (const status of ['RELEASED', 'REFUNDED', 'DISPUTED', 'EXPIRED', 'CANCELLED']) expect(d(status)).toBe('refused');
+  });
+
+  it('still asks an open deposit at NEEDS_INFO for identity', () => {
+    const d = (orderStatus: any) =>
+      interactiveScreen({ kycStatus: 'NEEDS_INFO', screened: false, orderStatus, flow: 'TOP_UP' });
+    for (const status of ['CREATED', 'MATCHED', 'AWAITING_ONCHAIN', 'FUNDED', 'FIAT_PAID']) expect(d(status)).toBe('identity');
   });
 
   it('still refuses a refused identity before any other status, and a deposit at FIAT_PAID is not a release', () => {
@@ -235,6 +247,11 @@ describe('how often the settled screen asks the browser to look again', () => {
 });
 
 describe('every screen wears the same small stylesheet', () => {
+  it('lets a link wrap, so a 64-character Stellar transaction link cannot push the column wider than a phone', () => {
+    const html = page('T', `<a href="https://stellar.expert/explorer/testnet/tx/${'ab'.repeat(32)}">${'ab'.repeat(32)}</a>`);
+    expect(html).toContain('a{overflow-wrap:break-word;overflow-wrap:anywhere}');
+  });
+
   it('wraps the body in a main column with the wordmark, a system font, no body margin, and unbreakable addresses that wrap', () => {
     const html = page('T', '<p>x</p>');
     expect(html).toContain('<style>');

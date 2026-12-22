@@ -145,6 +145,16 @@ describe('what we serialise satisfies the acceptance suite own schemas, not our 
     expect(r.errors.map((e) => e.stack)).toEqual([]);
   });
 
+  it('a funded deposit held back because the person is not accepted satisfies the same pending_ required set, before and after the pay deadline', () => {
+    for (const over of [{}, { payDeadline: 1n, confirmDeadline: 2n }]) {
+      const json = serializeSep24(record({ kycVerified: false, order: { ...order, ...over } }), ASSETS);
+      expect(json.status).toBe('pending_anchor');
+      expect(json).not.toHaveProperty('user_action_required_by');
+      const r = conforms(json, 'deposit', 'pending_');
+      expect(r.errors.map((e) => e.stack)).toEqual([]);
+    }
+  });
+
   it('a completed withdrawal conforms, which is where the suite demands the withdraw_* keys back', () => {
     const json = serializeSep24(record({ flow: 'WITHDRAW', order: settled }), ASSETS);
     expect(json.status).toBe('completed');

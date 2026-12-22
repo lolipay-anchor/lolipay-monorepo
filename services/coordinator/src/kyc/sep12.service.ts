@@ -1,11 +1,14 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { IDENTITY_REFUSED_SENTENCE, withInteractiveSentence } from '../sep24/interactive-sentence';
+import { FINAL_DECLINE, HIT_REFUSAL } from './screening-requirement';
+import { providerPageOrNull } from './provider-page';
 import { awaitingProvider, popupMayOfferVendor, staleAcceptance, SESSION_LIFETIME_MS } from './screening-requirement';
 import { PrismaService } from '../prisma/prisma.service';
 import { PersonService } from '../person/person.service';
 import { AppConfigService } from '../config/app-config.service';
 import { DiditRefusalsService } from '../monitoring/didit-refusals.service';
 import { DiditConclusion } from './didit-decision';
+import { accountOf } from '../sep10/account-signers.service';
 import { customerTagKey, customerTagMatches } from './didit-signature';
 
 import {
@@ -40,6 +43,23 @@ export function needsNewSession(
 ): boolean {
   return (row?.status === 'PROCESSING' && !stillInFlight(row)) || staleAcceptance(row, requireAml);
 }
+
+function strongerThan(incoming: string | undefined, stored: string | null | undefined): boolean {
+  if (!stored || stored === HIT_REFUSAL) return false;
+  if (incoming === HIT_REFUSAL) return true;
+  return incoming === FINAL_DECLINE && stored !== FINAL_DECLINE;
+}
+
+export const IDENTITY_CHECK_STUCK_SENTENCE =
+  'Your identity check cannot continue right now. The problem is with us or our verification partner, not with the details you sent, and we have no refusal of your identity on record. ' +
+  'There is nothing you need to do for this identity check now. Check again later. When there is a next step, you see it in place of this message, for example a link to go on with the check, or the form to send your details again. ' +
+  'If you need help, write to support@lolipay.app.';
+
+export const IDENTITY_TRY_AGAIN_SENTENCE =
+  'Your last identity check does not count at the moment. Send your details again to start a new one. ' +
+  'Enter your name the way it is on the document. Do the face check in good light, with nothing covering your face.';
+
+const sessionLabel = (ref: unknown) => Buffer.from(String(ref ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40)).toString();
 
 const PROVIDED = Object.fromEntries(
   REQUIRED_KYC_FIELDS.map((f) => [f, KYC_FIELD_DESCRIPTORS[f]]),
@@ -95,8 +115,18 @@ export class Sep12Service {
     if (conclusion.unrecognisedStatus !== undefined) {
       return this.refusals.record('a delivery reported a status this anchor does not recognise');
     }
-    if (conclusion.environment !== this.cfg.diditEnvironment) {
+    if (!this.cfg.diditEnvironment || conclusion.environment !== this.cfg.diditEnvironment) {
       return this.refusals.record('a delivery came from an environment this deployment is not configured for');
+    }
+
+    try {
+      accountOf(customerRef);
+    } catch {
+      return this.refusals.droppedOutOfSession(
+        'a delivery named a customer this anchor cannot read',
+        conclusion.status === 'REJECTED',
+        sessionLabel(conclusion.providerRef),
+      );
     }
 
     const person = await this.people.lookupPerson(customerRef);
@@ -120,9 +150,24 @@ export class Sep12Service {
       }
 
       const standing = await tx.kycVerification.findUnique({ where: { customerRef } });
-      if (standing?.status === 'REJECTED') return;
       const followed = !!standing?.providerRef && standing.providerRef === conclusion.providerRef;
       const tagged = customerTagMatches(customerTagKey(this.cfg), customerRef, conclusion.customerTag);
+      if (standing?.status === 'REJECTED') {
+        if (!strongerThan(conclusion.rejectionReason, standing.rejectionReason)) return;
+        if (!followed && !(refusing && tagged)) {
+          this.log.warn(
+            `dropped a stronger refusal for session ${JSON.stringify(sessionLabel(conclusion.providerRef))}: the row does not follow that session and the delivery carries no valid tag`,
+          );
+          this.refusals.droppedOutOfSession(
+            'a delivery named a session this anchor cannot show it opened',
+            true,
+            sessionLabel(conclusion.providerRef),
+          );
+          return;
+        }
+        await tx.kycVerification.update({ where: { customerRef }, data: { rejectionReason: conclusion.rejectionReason } });
+        return 'strengthened' as const;
+      }
       if (!followed && !(refusing && tagged)) {
         this.log.warn(
           `dropped a delivery for session ${JSON.stringify(String(conclusion.providerRef ?? 'none').slice(0, 40))}: the row does not follow that session and the delivery is not a signed refusal`,
@@ -131,16 +176,16 @@ export class Sep12Service {
           this.refusals.droppedOutOfSession(
             'a delivery named a session this anchor cannot show it opened',
             refusing,
-            String(conclusion.providerRef ?? 'none').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40),
+            sessionLabel(conclusion.providerRef),
           );
         }
         return;
       }
       if (!refusing && standing?.deliveredAt && standing.deliveredAt > deliveredAt) return;
       await this.writeDelivery(tx, customerRef, person.id, conclusion, deliveredAt, standing);
-      return true;
+      return 'written';
     });
-    if (written) this.refusals.applied();
+    if (written === 'written') this.refusals.applied();
   }
 
   private async writeDelivery(
@@ -187,7 +232,7 @@ export class Sep12Service {
         return {
           id: customerRef,
           status: refusal.status,
-          message: refusal.rejectionReason ?? 'this identity was refused',
+          message: IDENTITY_REFUSED_SENTENCE,
         };
       }
       return { status: 'NEEDS_INFO', fields: KYC_FIELD_DESCRIPTORS };
@@ -196,18 +241,23 @@ export class Sep12Service {
       return {
         id: row.customerRef,
         status: row.status,
-        message: row.rejectionReason ?? 'this identity was refused',
+        message: IDENTITY_REFUSED_SENTENCE,
       };
     }
     const refusedElsewhere = await this.prisma.kycVerification.findFirst({
       where: { personId: row.personId, status: 'REJECTED' },
-      select: { rejectionReason: true },
+      select: { customerRef: true },
     });
     if (refusedElsewhere) {
-      return { id: row.customerRef, status: 'REJECTED', message: refusedElsewhere.rejectionReason ?? 'this identity was refused' };
+      return { id: row.customerRef, status: 'REJECTED', message: IDENTITY_REFUSED_SENTENCE };
     }
     if (row.status === 'NEEDS_INFO') {
-      return { id: row.customerRef, status: row.status, fields: KYC_FIELD_DESCRIPTORS };
+      return {
+        id: row.customerRef,
+        status: row.status,
+        fields: KYC_FIELD_DESCRIPTORS,
+        ...(row.deliveredAt !== null ? { message: IDENTITY_TRY_AGAIN_SENTENCE } : {}),
+      };
     }
     if (needsNewSession(row, this.cfg.kycRequireAml)) {
       return {
@@ -230,7 +280,15 @@ export class Sep12Service {
       };
     }
     if (row.status === 'PROCESSING') {
-      const providerPage = row.verificationUrl?.startsWith('https://') && popupMayOfferVendor(row) && stillInFlight(row) ? row.verificationUrl : null;
+      const providerPage = popupMayOfferVendor(row) && stillInFlight(row) ? providerPageOrNull(row.verificationUrl) : null;
+      if (popupMayOfferVendor(row) && !providerPageOrNull(row.verificationUrl)) {
+        return {
+          id: row.customerRef,
+          status: row.status,
+          provided_fields: PROVIDED,
+          message: IDENTITY_CHECK_STUCK_SENTENCE,
+        };
+      }
       return {
         id: row.customerRef,
         status: row.status,

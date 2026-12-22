@@ -28,6 +28,7 @@ export interface Sep24Record {
   stellarAccount: string;
   startedAt: Date;
   kycVerified: boolean;
+  kycRefused?: boolean;
   flow: Flow;
   order: Sep24Order | null;
 }
@@ -45,7 +46,7 @@ export interface Sep24TransactionJson {
   withdraw_memo_type?: string | null;
   deposit_memo?: string | null;
   deposit_memo_type?: string | null;
-  kyc_verified: boolean;
+  kyc_verified?: boolean;
   amount_in?: string;
   amount_in_asset?: string;
   amount_out?: string;
@@ -68,9 +69,10 @@ export interface Sep24Assets {
   usdcIssuer: string;
 }
 
-export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24TransactionJson {
+export function serializeSep24(record: Sep24Record, assets: Sep24Assets, now: number = Date.now()): Sep24TransactionJson {
   const withdrawing = record.flow === 'WITHDRAW';
-  const status = sep24Status(record.order, record.flow);
+  const held = !withdrawing && record.order?.status === 'FUNDED' && !record.order.userClaimedPaidAt && !record.kycVerified;
+  const status = held ? 'pending_anchor' : sep24Status(record.order, record.flow);
   const json: Sep24TransactionJson = {
     id: record.id,
     kind: withdrawing ? 'withdrawal' : 'deposit',
@@ -80,8 +82,8 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
       : `${assets.baseUrl}/sep24/more-info/${record.id}`,
     started_at: record.startedAt.toISOString(),
     to: withdrawing ? null : accountOf(record.stellarAccount),
-    kyc_verified: record.kycVerified,
   };
+  if (!ENDED_WIRE_STATUSES.has(status)) json.kyc_verified = record.kycVerified;
   if (withdrawing) {
     json.from = accountOf(record.stellarAccount);
     json.withdraw_anchor_account = null;
@@ -111,7 +113,7 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
   json.amount_out_asset = withdrawing ? fiatAsset : usdc;
   json.fee_details = { total: baseUnitsToUsdcString(withdrawing ? 0n : platformFee + lpFee), asset: usdc };
 
-  const awaited = userAction(withdrawing, order);
+  const awaited = userAction(withdrawing, order, now, held, record.kycRefused === true);
   if (awaited) {
     if (awaited.by !== undefined) json.user_action_required_by = new Date(Number(awaited.by) * 1000).toISOString();
     json.message = awaited.message;
@@ -138,14 +140,31 @@ export function serializeSep24(record: Sep24Record, assets: Sep24Assets): Sep24T
   return json;
 }
 
-function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; message: string } | null {
+const ENDED_WIRE_STATUSES: ReadonlySet<Sep24Status> = new Set<Sep24Status>(['completed', 'refunded', 'expired']);
+
+export const DEPOSIT_CLOSED_MESSAGE =
+  'This deposit was closed. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app.';
+
+export const DEPOSIT_REFUNDED_REFUSED_MESSAGE =
+  'This deposit closed without completing, so the escrow returned the USDC to the provider. Do not send rupiah for it. If you already sent some, do not send it again, keep your receipt and write to support@lolipay.app.';
+
+const DEPOSIT_HELD_REFUSED_MESSAGE =
+  'Do not send rupiah for this deposit. This anchor has refused the identity behind it, so it does not show you an account to pay. ' +
+  'If you already sent the rupiah, do not send it again, keep your receipt and write to support@lolipay.app. ' +
+  'This deposit runs to its own deadline, after which the escrow can be returned to the provider and it closes.';
+
+const DEPOSIT_HELD_MESSAGE =
+  'Do not send rupiah for this deposit now. There is no account to show you at the moment. Look at this deposit again later to see if that has changed. ' +
+  'If you already sent the rupiah, do not send it again, and keep your receipt. To see more about this order, sign in with this same wallet at app.lolipay.app.';
+
+function userAction(withdrawing: boolean, order: Sep24Order, now: number, held = false, refused = false): { by?: bigint; message: string } | null {
   if (withdrawing) {
     if (order.status === 'MATCHED' || order.status === 'AWAITING_ONCHAIN') {
       const cutoff = signingCutoffSecs(Number(order.payDeadline));
       return {
         by: BigInt(cutoff),
         message:
-          cutoff * 1000 > Date.now()
+          cutoff * 1000 > now
             ? `If you have not locked your USDC yet, finish in the withdrawal window before ${formatDeadline(cutoff)}. If it is not locked in time, nothing leaves your wallet and this withdrawal expires.`
             : 'The signing window for this withdrawal has closed; it will expire on its own. Start a new one from your wallet when you are ready.',
       };
@@ -165,7 +184,6 @@ function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; mes
     return null;
   }
   if (order.status === 'FUNDED') {
-    const now = Date.now();
     const nowSecs = Math.floor(now / 1000);
     const refundAtSecs = Number(refundOpensAt({ flow: 'TOP_UP', payDeadline: order.payDeadline, confirmDeadline: order.confirmDeadline }));
     if (order.userClaimedPaidAt) {
@@ -179,14 +197,24 @@ function userAction(withdrawing: boolean, order: Sep24Order): { by?: bigint; mes
       };
     }
     return {
-      by: order.payDeadline,
+      by: held ? undefined : order.payDeadline,
       message:
         Number(order.payDeadline) * 1000 > now
-          ? 'Send the rupiah to the provider account shown on the deposit page you opened from your wallet.'
+          ? held
+            ? refused
+              ? DEPOSIT_HELD_REFUSED_MESSAGE
+              : DEPOSIT_HELD_MESSAGE
+            : 'Send the rupiah to the provider account shown on the deposit page you opened from your wallet.'
           : refundAtSecs >= nowSecs
             ? `The time to send the rupiah has passed. Do not start a transfer now. One you already sent can still be confirmed by the anchor until ${formatDeadline(refundAtSecs)}; after that anyone, including the provider, can return the escrow to them.`
             : 'The time to send the rupiah has passed. Do not send it now; anyone, including the provider, can now return the escrow to them.',
     };
+  }
+  if (refused && (order.status === 'CANCELLED' || order.status === 'EXPIRED')) {
+    return { message: DEPOSIT_CLOSED_MESSAGE };
+  }
+  if (refused && order.status === 'REFUNDED') {
+    return { message: DEPOSIT_REFUNDED_REFUSED_MESSAGE };
   }
   if (order.status === 'CANCELLED' || order.status === 'EXPIRED') {
     return {
