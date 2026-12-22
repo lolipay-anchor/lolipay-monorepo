@@ -48,9 +48,13 @@ sudo apt install build-essential pkg-config libdbus-1-dev libudev-dev
 
 Daftar paket ini belum pernah dicoba di komputer yang benar-benar baru. Kalau `cargo install` gagal, kirim pesannya.
 
+**Jalankan semua perintah di README ini dari sesi login yang baru**, misalnya sesi SSH baru, dan jangan `export` variabel apa pun sebelumnya. Skrip di folder ini mempercayai lingkungan (environment) shell yang menjalankannya: loader program, dan interpreter seperti perl, membaca lingkungan itu sebelum baris pertama skrip berjalan, dan skrip sendiri memakai `HOME` untuk menemukan `stellar` dan `rustc`. Pemeriksaan di dalam skrip tidak bisa melihat apa yang terjadi sebelum baris pertamanya.
+
+Clone ke folder `~/lolipay-release`, bukan ke folder yang dipakai server:
+
 ```
-git clone https://github.com/lolipay-anchor/lolipay-monorepo.git
-cd lolipay-monorepo
+git clone https://github.com/lolipay-anchor/lolipay-monorepo.git ~/lolipay-release
+cd ~/lolipay-release
 git checkout <tag rilis>
 cargo install --locked stellar-cli --version 27.0.0
 ./ops/deploy-varial/build.sh
@@ -58,21 +62,47 @@ cargo install --locked stellar-cli --version 27.0.0
 
 Baris terakhir harus berbunyi `tag …: both hashes match the tag message`. Sebelumnya `build.sh` mencetak `tag: <nama tag> <id>`, yaitu tag yang dipakai. Kalau muncul `REFUSED`, berhenti dan kirim seluruh keluarannya. Jangan lanjut dengan hash yang berbeda.
 
+Cocokkan baris `tag:` itu. `<nama tag>` harus persis tag rilis yang Anda checkout. `<id>` harus sama dengan kolom pertama yang dicetak perintah ini:
+
+```
+git ls-remote https://github.com/lolipay-anchor/lolipay-monorepo.git refs/tags/<tag rilis>
+```
+
+Kalau berbeda atau perintah itu tidak mencetak apa pun, berhenti dan kirim keduanya.
+
 `build.sh` juga menolak kalau folder ini tidak persis sama dengan tag rilis:
 
 | Tulisan sesudah `REFUSED:` | Yang dilakukan |
 |---|---|
-| `files that are not in the commit sit among the contract sources, and cargo can still read them, first: contracts/escrow/test_snapshots/…` atau `…/staking/test_snapshots/…` | Ini sisa `cargo test`. Hapus keduanya dari folder `lolipay-monorepo` dengan `rm -rf contracts/escrow/test_snapshots contracts/staking/test_snapshots`, lalu jalankan `build.sh` lagi |
+| `files that are not in the commit sit among the contract sources, and cargo can still read them, first: contracts/escrow/test_snapshots/…` atau `…/staking/test_snapshots/…` | Ini sisa `cargo test`. Hapus keduanya dari folder `~/lolipay-release` dengan `rm -rf contracts/escrow/test_snapshots contracts/staking/test_snapshots`, lalu jalankan `build.sh` lagi |
 | `files that are not in the commit sit among the contract sources, …` dengan jalur lain | Jangan hapus apa pun. Berhenti dan kirim seluruh keluarannya |
-| `contract sources differ from the commit…` atau `a contract source in the commit cannot be read from disk` | Clone ulang ke folder baru dengan perintah di atas, lalu jalankan `build.sh` dari sana |
-| `… annotated tags point at HEAD, so it is not clear which one is the release: …` | Clone ulang ke folder baru dengan perintah di atas. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `contract sources differ from the commit…`, `a contract source in the commit cannot be read from disk`, `rust-toolchain.toml is not in the commit` atau `… is not a plain file in the commit` | Clone ulang, lihat di bawah tabel ini |
+| `… annotated tags point at HEAD, so it is not clear which one is the release: …` | Clone ulang, lihat di bawah tabel ini. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `HEAD has no annotated tag, so these hashes are provisional and prepare.sh will not use them` | Folder ini tidak berada di tag rilis. Di `~/lolipay-release`, jalankan `git checkout <tag rilis>`, lalu `build.sh` lagi |
+| `git cannot read the commit, exit code …`, `git cannot list the contract sources`, `git cannot list the files that are not in the commit`, `git cannot list the tags on HEAD` atau `git cannot read tag …` | Baris di atasnya adalah pesan `git` sendiri. Kirim keduanya |
+| `wrong stellar-cli: …` | Jalankan lagi perintah `cargo install` di atas, lalu `build.sh` lagi. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `wrong rustc: …` | Berhenti dan kirim seluruh keluarannya |
 | `a .env file exists at …, and stellar would load it` | `stellar` membaca file itu diam-diam dan memakai isinya. Jangan buka file itu. Berhenti dan kirim seluruh keluarannya |
-| `HOME is not set to an absolute path` atau `there is no stellar at …` | Buka terminal baru. Kalau masih muncul, jalankan lagi perintah `cargo install` di atas |
+| `HOME is not set to an absolute path` atau `there is no stellar at …` | Buka sesi login baru. Kalau masih muncul, jalankan lagi perintah `cargo install` di atas |
+
+**Clone ulang.** Pindahkan clone lama, jangan dihapus:
+
+```
+cd ~
+mv -T ~/lolipay-release ~/lolipay-release.lama
+```
+
+Kalau `mv` menolak karena `~/lolipay-release.lama` sudah ada, berhenti dan kirim pesannya. Kalau berhasil, jalankan lagi tiga baris pertama perintah di atas (`git clone`, `cd`, `git checkout`). Kalau clone lama sudah punya folder `ops/deploy-varial/out` (mulai bagian 3), salin folder itu ke clone baru sebelum `build.sh`, supaya `config.env` dan file lain di sana ikut:
+
+```
+cp -r ~/lolipay-release.lama/ops/deploy-varial/out ops/deploy-varial/
+./ops/deploy-varial/build.sh
+```
 
 **Mulai bagian 3, semua perintah dijalankan dari folder `ops/deploy-varial`.** Setiap kali membuka terminal baru, masuk dulu ke folder itu:
 
 ```
-cd lolipay-monorepo/ops/deploy-varial
+cd ~/lolipay-release/ops/deploy-varial
 ```
 
 ## 3. Isi konfigurasi
@@ -92,18 +122,20 @@ Token, platform wallet, biaya, dan batas waktu sudah tertanam di `prepare.sh` da
 
 Mode latihan hanya bisa dipilih dengan `--rehearsal` sebagai argumen pertama, misalnya `./verify.sh --rehearsal out/config.env deploy`. Tidak ada cara lain, dan mode ini tidak dipakai untuk deploy sungguhan. Kalau di terminal ada variabel `REHEARSAL`, walaupun kosong, kedua skrip menolak dengan `REHEARSAL is set in the environment. Unset it. A rehearsal is chosen only with --rehearsal as the first argument`. Jalankan `unset REHEARSAL`, lalu ulangi perintahnya.
 
-**Tag rilis.** `verify.sh` membaca lagi tag pada folder ini dan mencocokkan setiap baris `out/WASM.sha256` dengan pesan tag itu. `prepare.sh` melakukan hal yang sama pada `check`, `upload-escrow`, `upload-staking`, `deploy-escrow`, dan `deploy-staking`. Jadi folder ini harus tetap berada di tag rilis, dan `out/WASM.sha256` harus hasil `build.sh` di tag itu. Keduanya mencetak `tag: <nama tag> <id>`, yaitu tag yang dipakai.
+**Tag rilis.** `verify.sh` membaca lagi tag pada folder ini dan mencocokkan setiap baris `out/WASM.sha256` dengan pesan tag itu. `prepare.sh` melakukan hal yang sama pada `check`, `upload-escrow`, `upload-staking`, `deploy-escrow`, dan `deploy-staking`. Jadi folder ini harus tetap berada di tag rilis, dan `out/WASM.sha256` harus hasil `build.sh` di tag itu. Keduanya mencetak `tag: <nama tag> <id>`, yaitu tag yang dipakai. Cocokkan baris itu dengan `git ls-remote` seperti di bagian 2.
 
-**Selalu pakai clone terpisah. Jangan pernah menjalankan `git checkout` atau `build.sh` di folder yang dipakai server**, karena server menyajikan aplikasinya langsung dari folder itu, jadi checkout di sana sama dengan deploy. Penolakan yang bisa muncul:
+**Selalu pakai clone `~/lolipay-release` dari bagian 2. Jangan pernah menjalankan `git checkout` atau `build.sh` di folder yang dipakai server**, karena server menyajikan aplikasinya langsung dari folder itu, jadi checkout di sana sama dengan deploy. Penolakan yang bisa muncul:
 
 | Tulisan sesudah `REFUSED:` | Yang dilakukan |
 |---|---|
-| `HEAD has no annotated tag, so … is not anchored to a release. Check out the release tag and run build.sh again` | Di clone terpisah, jalankan `git checkout <tag rilis>` lalu `./build.sh`, lalu ulangi perintahnya dari sana |
+| `HEAD has no annotated tag, so … is not anchored to a release. Check out the release tag and run build.sh again` | Di `~/lolipay-release`, jalankan `git checkout <tag rilis>` lalu `./build.sh`, lalu ulangi perintahnya dari sana |
 | `the message of tag … does not contain: …` | Jalankan `./build.sh` lagi di tag rilis, lalu ulangi perintahnya. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
-| `… annotated tags point at HEAD, so it is not clear which one is the release: …` atau `… has a line that is not a build hash: …` | Clone ulang ke folder baru, jalankan `./build.sh` di tag rilis, lalu ulangi perintahnya dari sana. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
-| `git cannot list the tags on HEAD` | Baris di atasnya adalah pesan `git` sendiri. Kirim keduanya |
+| `… annotated tags point at HEAD, so it is not clear which one is the release: …` atau `… has a line that is not a build hash: …` | Clone ulang seperti di bagian 2, lalu ulangi perintahnya dari `~/lolipay-release/ops/deploy-varial`. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `git cannot list the tags on HEAD` atau `git cannot read tag …` | Baris di atasnya adalah pesan `git` sendiri. Kirim keduanya |
+| `….wasm hashes to …, which is not the tagged build` | Jangan tanda tangani apa pun. Jalankan `./build.sh` lagi di tag rilis, lalu ulangi perintahnya. Kalau tetap muncul, berhenti dan kirim seluruh keluarannya |
+| `the code of … on chain is …, which is not the tagged build` | Kontrak di jaringan tidak menjalankan build rilis. Jangan cutover dan jangan tanda tangani apa pun. Berhenti dan kirim seluruh keluarannya |
 | `a .env file exists at …, and stellar would load it` | `stellar` membaca file itu diam-diam dan memakai isinya. Jangan buka file itu. Berhenti dan kirim seluruh keluarannya |
-| `HOME is not set to an absolute path` atau `there is no stellar at …` | Buka terminal baru. Kalau masih muncul, jalankan lagi perintah `cargo install` di bagian 2 |
+| `HOME is not set to an absolute path` atau `there is no stellar at …` | Buka sesi login baru. Kalau masih muncul, jalankan lagi perintah `cargo install` di bagian 2 |
 
 ## 4. Cara menandatangani satu transaksi [BELUM dengan Varial dan Lab]
 
@@ -240,7 +272,7 @@ Kalau kunci B belum ada, **tunggu, dan tunda cutover**. `prepare.sh` juga menola
 
 **Setelah itu baru cutover**, yang dikerjakan pengelola server. Tepat sebelum server dipindahkan ke kontrak baru, pengelola menjalankan `verify.sh … final` sekali lagi. Kalau ada baris yang berbeda, peran admin mungkin sudah diambil: jangan pindah, deploy ulang. Perintah cutover lainnya ada pada pengelola server, jadi Anda tidak perlu menjalankan apa pun.
 
-Pengelola menjalankan `verify.sh … final` itu dari clone terpisah yang berada di tag rilis, dengan `out/WASM.sha256` hasil `build.sh` di tag itu. Dari folder lain `verify.sh` menolak, lihat "Tag rilis" di bagian 3. **Jangan jalankan `git checkout` atau `build.sh` di folder yang dipakai server**: server menyajikan aplikasinya langsung dari folder itu, jadi checkout di sana sama dengan deploy.
+Pengelola menjalankan `verify.sh … final` itu dari clone `~/lolipay-release` (bagian 2) yang berada di tag rilis, dengan `out/WASM.sha256` hasil `build.sh` di tag itu. Dari folder lain `verify.sh` menolak, lihat "Tag rilis" di bagian 3. **Jangan jalankan `git checkout` atau `build.sh` di folder yang dipakai server**: server menyajikan aplikasinya langsung dari folder itu, jadi checkout di sana sama dengan deploy.
 
 ## 8. Kalau ada kunci yang hilang atau dicuri
 
@@ -257,7 +289,7 @@ Pengelola menjalankan `verify.sh … final` itu dari clone terpisah yang berada 
 
 `<A>` dan `<B>` adalah alamat di baris `ADMIN_BACKUP` dan `ADMIN_BACKUP_2` di `out/config.env`. `<C>` adalah alamat kunci offline **baru**: dompet baru dengan frasa pemulihan sendiri, yang akunnya sudah berisi saldo. Jalankan dari folder `ops/deploy-varial`, lalu tanda tangani dan kirim seperti di bagian 4. **Tidak yakin hilang atau dicuri? Anggap dicuri.** Tabel ini berlaku setelah bagian 7 selesai. Sebelum itu, lihat "Sebelum bagian 7 selesai" di bawah.
 
-**Setiap `verify.sh` di bagian ini juga harus dijalankan dari clone terpisah yang berada di tag rilis**, dengan `out/WASM.sha256` hasil `build.sh` di tag itu, seperti di bagian 3. Jangan pernah menjalankan `git checkout` atau `build.sh` di folder yang dipakai server. Ini berlaku juga untuk komputer kedua di bagian 6. Langkah `prepare.sh` di tabel ini tidak membutuhkannya.
+**Setiap `verify.sh` di bagian ini juga harus dijalankan dari clone `~/lolipay-release` (bagian 2) yang berada di tag rilis**, dengan `out/WASM.sha256` hasil `build.sh` di tag itu, seperti di bagian 3. Jangan pernah menjalankan `git checkout` atau `build.sh` di folder yang dipakai server. Ini berlaku juga untuk komputer kedua di bagian 6. Langkah `prepare.sh` di tabel ini tidak membutuhkannya.
 
 **Cara menghentikan platform di konsol admin:** masuk dengan **dompet yang biasa Anda pakai untuk konsol admin**. Alamatnya terdaftar di server (`ADMIN_ADDRESSES`). Itu bukan salah satu dompet baru dari bagian 1: akun `admin`, A, B, dan `resolver` tidak bisa dipakai untuk ini. Pastikan sekarang bahwa Anda masih bisa masuk, jangan menunggu sampai ada pencurian. Lalu buka halaman **Config**, nyalakan tombol **Paused**, lalu klik **Save changes**. Ini menghentikan order baru di server. Ini bukan pause kontrak di bagian paling bawah.
 
