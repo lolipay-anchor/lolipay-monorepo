@@ -1,6 +1,10 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 set -euo pipefail
-PATH="$HOME/.cargo/bin:/usr/bin:/bin"
+PATH=/usr/bin:/bin
+die() { echo "REFUSED: $*" >&2; exit 1; }
+[[ "${HOME:-}" == /* ]] || die "HOME is not set to an absolute path"
+bin=$HOME/.cargo/bin
+[[ -x "$bin/stellar" ]] || die "there is no stellar at $bin/stellar"
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
 net=(--rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015")
@@ -13,18 +17,35 @@ MIN_STAKE=100000000
 COOLDOWN_SECS=432000'
 fixed_token=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
 
-die() { echo "REFUSED: $*" >&2; exit 1; }
-stellar() { "${clean[@]}" stellar "$@"; }
+stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
 curl() { "${clean[@]}" curl -q "$@"; }
 python3() { "${clean[@]}" python3 "$@"; }
 git() { "${clean[@]}" git "$@"; }
 
+no_dotenv() {
+  local dir=$work
+  while :; do
+    [[ ! -e "$dir/.env" && ! -L "$dir/.env" ]] || die "a .env file exists at $dir/.env, and stellar would load it"
+    [[ "$dir" != / ]] || return 0
+    dir=${dir%/*}
+    dir=${dir:-/}
+  done
+}
+
 require_tagged() {
-  local tag message line
-  tag=$(git -C "$here" describe --exact-match HEAD 2>/dev/null) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
-  message=$(git -C "$here" for-each-ref --format='%(contents)' "refs/tags/$tag")
+  local refs type id name tags=() tag message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
+  refs=$(git -C "$here" for-each-ref --points-at HEAD --format='%(objecttype) %(objectname) %(refname:strip=2)' refs/tags) || die "git cannot list the tags on HEAD"
+  while read -r type id name; do
+    [[ "$type" != tag ]] || tags+=("$name $id")
+  done <<<"$refs"
+  (( ${#tags[@]} > 0 )) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
+  (( ${#tags[@]} == 1 )) || die "${#tags[@]} annotated tags point at HEAD, so it is not clear which one is the release: ${tags[*]}"
+  read -r tag id <<<"${tags[0]}"
+  echo "tag: $tag $id"
+  message=$(git -C "$here" cat-file tag "$id") || die "git cannot read tag $tag"
   while IFS= read -r line || [[ -n "$line" ]]; do
-    grep -qxF "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
+    [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
+    grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
   done <"$hashes"
 }
 
@@ -68,8 +89,9 @@ hashes=${HASHES:-$here/out/WASM.sha256}
 [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/home"
-clean=(env -i HOME="$tmp/home" PATH="$HOME/.cargo/bin:/usr/bin:/bin")
+mkdir "$tmp/home" "$tmp/work"
+work=$(cd "$tmp/work" && pwd -P)
+clean=(env -i -C "$work" HOME="$tmp/home" PATH=/usr/bin:/bin STELLAR_NO_UPDATE_CHECK=1)
 [[ -n "$rehearsal" ]] || require_tagged
 token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
 [[ -n "$rehearsal" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
@@ -80,7 +102,7 @@ for pair in "lolipay_escrow $escrow" "lolipay_staking $staking"; do
   stellar contract fetch --id "$id" "${net[@]}" --out-file "$tmp/$name.wasm" >/dev/null || die "cannot read the code of $name"
   stellar contract invoke --id "$id" --source-account "$ADMIN" --send=no "${net[@]}" -- get_config >"$tmp/$name.json" || die "cannot read the settings of $name"
   code=$(shasum -a 256 "$tmp/$name.wasm" | cut -d' ' -f1)
-  grep -qxF "$code  $name.wasm" "$hashes" || die "the code of $name on chain is $code, which is not the tagged build"
+  grep -qxF -e "$code  $name.wasm" "$hashes" || die "the code of $name on chain is $code, which is not the tagged build"
   echo "ok   $name $id runs the tagged build $code"
 done
 for who in ADMIN RESOLVER PLATFORM_WALLET ATTESTOR; do

@@ -1,6 +1,10 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 set -euo pipefail
-PATH="$HOME/.cargo/bin:/usr/bin:/bin"
+PATH=/usr/bin:/bin
+die() { echo "REFUSED: $*" >&2; exit 1; }
+[[ "${HOME:-}" == /* ]] || die "HOME is not set to an absolute path"
+bin=$HOME/.cargo/bin
+[[ -x "$bin/stellar" ]] || die "there is no stellar at $bin/stellar"
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
 horizon=https://horizon-testnet.stellar.org
@@ -30,19 +34,36 @@ steps="steps: admin-signers prove-backup resolver-signers check upload-escrow de
   set-resolver <signer> <escrow|staking> <new resolver>
   restore-settings <signer> <escrow|staking>"
 
-die() { echo "REFUSED: $*" >&2; exit 1; }
-stellar() { "${clean[@]}" stellar "$@"; }
+stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
 curl() { "${clean[@]}" curl -q "$@"; }
 python3() { "${clean[@]}" python3 "$@"; }
 git() { "${clean[@]}" git "$@"; }
 
+no_dotenv() {
+  local dir=$work
+  while :; do
+    [[ ! -e "$dir/.env" && ! -L "$dir/.env" ]] || die "a .env file exists at $dir/.env, and stellar would load it"
+    [[ "$dir" != / ]] || return 0
+    dir=${dir%/*}
+    dir=${dir:-/}
+  done
+}
+
 require_tagged() {
-  local tag message line
+  local refs type id name tags=() tag message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
   [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
-  tag=$(git -C "$here" describe --exact-match HEAD 2>/dev/null) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
-  message=$(git -C "$here" for-each-ref --format='%(contents)' "refs/tags/$tag")
+  refs=$(git -C "$here" for-each-ref --points-at HEAD --format='%(objecttype) %(objectname) %(refname:strip=2)' refs/tags) || die "git cannot list the tags on HEAD"
+  while read -r type id name; do
+    [[ "$type" != tag ]] || tags+=("$name $id")
+  done <<<"$refs"
+  (( ${#tags[@]} > 0 )) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
+  (( ${#tags[@]} == 1 )) || die "${#tags[@]} annotated tags point at HEAD, so it is not clear which one is the release: ${tags[*]}"
+  read -r tag id <<<"${tags[0]}"
+  echo "tag: $tag $id"
+  message=$(git -C "$here" cat-file tag "$id") || die "git cannot read tag $tag"
   while IFS= read -r line || [[ -n "$line" ]]; do
-    grep -qxF "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
+    [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
+    grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
   done <"$hashes"
 }
 
@@ -208,7 +229,7 @@ require_built_hash() {
   local actual
   [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
   actual=$(wasm_hash "$1")
-  grep -qxF "$actual  $1.wasm" "$hashes" || die "$1.wasm hashes to $actual, which is not the tagged build"
+  grep -qxF -e "$actual  $1.wasm" "$hashes" || die "$1.wasm hashes to $actual, which is not the tagged build"
 }
 
 require_fresh() {
@@ -377,7 +398,7 @@ mode=real
 $steps"
 for argument in "$@"; do refuse_secret "an argument" "$argument"; done
 load_config "$1"
-config=$1
+config=$(realpath -m -- "$1")
 step=$2
 shift 2
 case "$step" in
@@ -396,14 +417,16 @@ $steps"
 echo "mode:  $mode"
 [[ -z "$rehearsal" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. Never sign this with a real role key." >&2
 require_distinct
-out=${OUT_DIR:-$here/out}
-wasm_dir=${WASM_DIR:-$here/out}
-hashes=${HASHES:-$here/out/WASM.sha256}
+out=$(realpath -m -- "${OUT_DIR:-$here/out}")
+wasm_dir=$(realpath -m -- "${WASM_DIR:-$here/out}")
+hashes=$(realpath -m -- "${HASHES:-$here/out/WASM.sha256}")
 admin_state=
 mkdir -p "$out"
 home=$(mktemp -d)
+mkdir "$home/home" "$home/work"
+work=$(cd "$home/work" && pwd -P)
 trap 'status=$?; [[ $status -eq 0 ]] || rm -f "$out/$step.xdr"; rm -rf "$home"' EXIT
-clean=(env -i HOME="$home" PATH="$HOME/.cargo/bin:/usr/bin:/bin")
+clean=(env -i -C "$work" HOME="$home/home" PATH=/usr/bin:/bin STELLAR_NO_UPDATE_CHECK=1)
 case "$step" in
   check | upload-escrow | upload-staking | deploy-escrow | deploy-staking) [[ -n "$rehearsal" ]] || require_tagged ;;
 esac
@@ -507,7 +530,8 @@ case "$step" in
     admin_options "$1" --signer "$2" --signer-weight 0
     ;;
   signed-by)
-    python3 -I "$here/who-signed.py" "$config" "$@" || exit 1
+    no_dotenv
+    "${clean[@]}" WHO_SIGNED_STELLAR="$bin/stellar" python3 -I "$here/who-signed.py" "$config" "$@" || exit 1
     exit 0
     ;;
   repair-admin)
