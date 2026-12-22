@@ -543,6 +543,7 @@ export class Sep24Service {
         ? [
             '<p>The provider has to see the money in their own account before the USDC can be released. We cannot tell you how long that takes.</p>',
             `<p>If it is not confirmed by <strong>${timeTag(refundAtSecs)}</strong>, the escrow can be returned to the provider and this deposit closes without one. <strong>Keep your transfer receipt.</strong></p>`,
+            '<p>If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.</p>',
           ]
         : [
             `<p>The provider was asked to check their own account for it, and the time for that ran out at <strong>${timeTag(refundAtSecs)}</strong>. This anchor can no longer record the transfer as received, and from that time the escrow can be returned to the provider — that route is open on chain to anyone, including them.</p>`,
@@ -832,7 +833,7 @@ export class Sep24Service {
     if (beforeDeadline) {
       return [
         '<h2>Already sent it?</h2>',
-        '<p>Tell us, and we will ask the provider to check their account. This does not move any USDC and it does not finish your deposit — it only records that you say the transfer is on its way.</p>',
+        '<p>Tell us, and we will ask the provider to check their account. This does not move any USDC and it does not finish your deposit. <strong>Once you press the button below, neither this window nor app.lolipay.app shows the account to pay again, and that cannot be undone.</strong></p>',
         form,
         '<p class="hint">Send the money first. Pressing this before you have sent it will not make the deposit arrive any sooner.</p>',
         '<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. The deposit itself carries on either way.</p>',

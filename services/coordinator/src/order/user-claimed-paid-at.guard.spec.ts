@@ -48,6 +48,7 @@ const TOP_LEVEL_SOURCE_DIRS = [
 ];
 
 const USER_CLAIMED_PAID_AT_ALLOWED_READERS = [
+  'order/order.service.ts',
   'sep24/interactive-page.ts',
   'sep24/sep24-status.ts',
   'sep24/sep24-transaction.ts',
@@ -70,7 +71,7 @@ const USER_CLAIMED_PAID_AT_FORBIDDEN_ALLOWLIST_ADDITIONS = [
   'order/order.serialize.ts',
 ];
 
-describe('userClaimedPaidAt is an unsigned, display-only claim — every LITERAL occurrence of the identifier in non-test src is guarded here; a full-row Prisma read that returns the field without ever naming it (such as admin/admin.service.ts listOrders(), which has no select) is invisible to this scan and is not covered by it', () => {
+describe('userClaimedPaidAt is an unsigned claim that may only display or withhold, never enable — every LITERAL occurrence of the identifier in non-test src is guarded here; a full-row Prisma read that returns the field without ever naming it (such as admin/admin.service.ts listOrders(), which has no select) is invisible to this scan and is not covered by it', () => {
   const srcRoot = join(__dirname, '..');
   const files = collectSourceFiles(srcRoot, '');
   const relFiles = files.map((f) => relative(srcRoot, f));
@@ -113,12 +114,24 @@ describe('userClaimedPaidAt is an unsigned, display-only claim — every LITERAL
   );
 
   it.each(files.map((f): [string, string] => [relative(srcRoot, f), f]))(
-    '%s reads userClaimedPaidAt if, and only if, it is one of the four allowlisted sep24 readers — an EQUALITY check, not a subset check: a new reader anywhere reddens this row because the set grew, and a listed reader that stops reading it also reddens its own row because the set shrank',
+    '%s reads userClaimedPaidAt if, and only if, it is one of the five allowlisted readers — the four sep24 readers and order/order.service.ts (getOrder and listOrders only; the count below binds the number of uses, and the location is held by C5-neg and the listLpAssignments twin) — an EQUALITY check, not a subset check: a new reader anywhere reddens this row because the set grew, and a listed reader that stops reading it also reddens its own row because the set shrank',
     (relPath, file) => {
       const readsClaim = readFileSync(file, 'utf8').includes('userClaimedPaidAt');
       expect(readsClaim).toBe(USER_CLAIMED_PAID_AT_ALLOWED_READERS.includes(relPath));
     },
   );
+
+  it('order/order.service.ts names userClaimedPaidAt exactly three times — the one getOrder claim read (hoisted as `claimed`, which gates the reveal), the getOrder depositor projection and the listOrders depositor projection — so a fourth reader in the same file (listLpAssignments, the dispute path, cancel) reddens although the file is allowlisted', () => {
+    const source = readFileSync(join(srcRoot, 'order/order.service.ts'), 'utf8');
+    expect(source.split('userClaimedPaidAt').length - 1).toBe(3);
+  });
+
+  it('the wire key user_claimed_paid_at appears exactly twice in order/order.service.ts, the getOrder and listOrders depositor projections, and never in order/order.serialize.ts', () => {
+    const service = readFileSync(join(srcRoot, 'order/order.service.ts'), 'utf8');
+    const serializer = readFileSync(join(srcRoot, 'order/order.serialize.ts'), 'utf8');
+    expect(service.split('user_claimed_paid_at').length - 1).toBe(2);
+    expect(serializer.split('user_claimed_paid_at').length - 1).toBe(0);
+  });
 
   it.each(USER_CLAIMED_PAID_AT_DENIED_READERS.map((p): [string] => [p]))(
     '%s is denied as a LITERAL, independent of the allowlist array above, so this assertion can witness its own exclusion breaking the same way the generated/ check above does; the admin/admin.service.ts row is a STRING denial only — listOrders() is a full-row findMany with no select, so it hands this column to the controller without any file naming it, and what keeps it off the admin API is serializeOrderBase being an explicit field allowlist that does not carry it',
@@ -128,7 +141,7 @@ describe('userClaimedPaidAt is an unsigned, display-only claim — every LITERAL
   );
 
   it.each(USER_CLAIMED_PAID_AT_FORBIDDEN_ALLOWLIST_ADDITIONS.map((p): [string] => [p]))(
-    '%s is present in the guarded set and must never be added to USER_CLAIMED_PAID_AT_ALLOWED_READERS, because allowlisting any of them would permanently license a non-sep24 file to read the column: the shared fixtures because they are non-spec, non-generated files this scan does not exclude and a claim-carrying fixture belongs in the spec file that needs it, and order/order.serialize.ts because lolipay own web app already ships a SIGNED I-have-paid with opposite powers and the unsigned claim deliberately does not reach that surface',
+    '%s is present in the guarded set and must never be added to USER_CLAIMED_PAID_AT_ALLOWED_READERS, because allowlisting any of them would permanently license a non-sep24 file to read the column: the shared fixtures because they are non-spec, non-generated files this scan does not exclude and a claim-carrying fixture belongs in the spec file that needs it, and order/order.serialize.ts because serializeOrderBase serves the provider (listLpAssignments, order-proof.service), the admin and resolver API (admin.controller listOrders) and every other order response, while the unsigned claim reaches only the depositor\'s own session, through getOrder and listOrders in order/order.service.ts (ADR 0064 Amendment 1); a claim on the provider\'s card is row 566\'s own item',
     (relPath) => {
       expect(relFiles).toContain(relPath);
       expect(USER_CLAIMED_PAID_AT_ALLOWED_READERS).not.toContain(relPath);
