@@ -31,7 +31,18 @@ export function isTerminal(status: OrderStatus): boolean {
   )
 }
 
-export function stepsFor(status: OrderStatus, flow: Flow = 'TOP_UP'): Step[] {
+export function formatDeadline(ms: number): string {
+  return new Date(ms).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  })
+}
+
+export function stepsFor(status: OrderStatus, flow: Flow = 'TOP_UP', claimed = false): Step[] {
   const LABELS = flow === 'WITHDRAW' ? LABELS_WITHDRAW : LABELS_TOP_UP
 
   if (
@@ -67,7 +78,8 @@ export function stepsFor(status: OrderStatus, flow: Flow = 'TOP_UP'): Step[] {
       activeStep = 1
   }
 
-  return LABELS.map((label, i) => {
+  return LABELS.map((base, i) => {
+    const label = claimed && flow === 'TOP_UP' && status === 'FUNDED' && i === 2 ? 'Transfer reported' : base
     let state: StepState
     if (i < activeStep) {
       state = 'done'
@@ -99,6 +111,7 @@ function windowFor(
     refund_opens_at: number
     expires_at: string
     sign_by?: number
+    user_claimed_paid_at?: string | null
   },
   now: number,
 ): CountdownWindow | null {
@@ -121,7 +134,11 @@ function windowFor(
         }
       }
       if (now < order.pay_deadline) {
-        return { deadline: order.pay_deadline, label: 'Pay within', past: null }
+        return {
+          deadline: order.pay_deadline,
+          label: order.user_claimed_paid_at ? '"I\'ve paid" closes in' : 'Pay within',
+          past: null,
+        }
       }
       return {
         deadline: order.refund_opens_at + 1,
@@ -141,6 +158,7 @@ export function activeCountdown(order: {
   refund_opens_at: number
   expires_at: string
   sign_by?: number
+  user_claimed_paid_at?: string | null
 }): ActiveCountdown | null {
   const now = Math.floor(Date.now() / 1000)
   const w = windowFor(order, now)

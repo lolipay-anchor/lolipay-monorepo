@@ -30,6 +30,13 @@ describe('submitErrorText', () => {
     }
   })
 
+  it('paid names the button of the sheet that shows it, in full for both', () => {
+    const unclaimed = submitErrorText('paid', new OutcomeUnknown(undefined))
+    const claimed = submitErrorText('paid', new OutcomeUnknown(undefined), true)
+    expect(unclaimed).toBe('Your "I\'ve paid" has not been confirmed yet. It may already have gone through: if so, this page changes by itself. Do not send the rupiah again, and keep your receipt. The payment window can run out, so do not wait: press "Yes, I\'ve paid — sign" again. The order cannot be marked as paid twice. If this form closes by itself, follow what the page says.')
+    expect(claimed).toBe('Your record on Stellar has not been confirmed yet. It may already have gone through: if so, this page changes by itself. What you told us earlier still stands. Do not send the rupiah again, and keep your receipt. The time to press "I\'ve paid" can run out, so do not wait: press "Yes, record it — sign" again. The order cannot be marked as paid twice. If this form closes by itself, follow what the page says.')
+  })
+
   it('the retry time is the next whole minute after the expiry plus 15 seconds', () => {
     expect(retryAtMs(0)).toBe(60_000)
     expect(retryAtMs(45)).toBe(60_000)

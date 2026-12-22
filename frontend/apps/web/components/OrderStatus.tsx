@@ -27,7 +27,7 @@ import {
 import { DarkHeroCard, StatusPill, Stepper, Countdown, HoldToRelease, SkeletonList } from '@lolipay/ui'
 import { client } from '@/lib/client'
 import { formatIDR, formatUSDC, effectiveIdrPerUsdc } from '@/lib/money'
-import { stepsFor, isTerminal, activeCountdown } from '@/lib/steps'
+import { stepsFor, isTerminal, activeCountdown, formatDeadline } from '@/lib/steps'
 import type { Flow, Rail } from '@lolipay/api-client'
 import { pillFor } from '@/lib/format'
 import { IvePaidSheet } from '@/components/IvePaidSheet'
@@ -56,17 +56,6 @@ function releasedTitle(flow: Flow): string {
 
 const STAKE_SENTENCE =
   " A dispute was then decided for you. You may be paid from the provider's stake, up to the trade amount, but a person has to sign that payment and the time for it is limited. If it is paid, the USDC goes to the wallet you used for this order. This page does not show it, so check your wallet."
-
-function formatDeadline(ms: number): string {
-  return new Date(ms).toLocaleString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  })
-}
 
 function caseId(orderId: string): string {
   return '#' + orderId.slice(-6).toUpperCase()
@@ -225,7 +214,8 @@ export function OrderStatus({ id, submitFn }: Props) {
   }
 
   const lpPaysFiat = order.flow !== 'TOP_UP'
-  const steps = stepsFor(order.status, order.flow)
+  const claimed = !!order.user_claimed_paid_at
+  const steps = stepsFor(order.status, order.flow, claimed)
   const pill = pillFor(order.status, order.flow)
 
   const postSettleDeadlineMs = order.post_settle_dispute_until
@@ -255,7 +245,7 @@ export function OrderStatus({ id, submitFn }: Props) {
     !!error || fetchStatus === 'paused' || wentOld || isPast(oldAtMs)
   const closedStale = cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && paymentWindowClosed
   const dangerousStale =
-    cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !!order.payment_instructions
+    cannotRefresh && !lpPaysFiat && order.status === 'FUNDED' && !paymentWindowClosed && !claimed && !!order.payment_instructions
   const refundWindowOpen = refundElapsed || isPast(refundOpensAtMs)
 
   return (
@@ -339,7 +329,37 @@ export function OrderStatus({ id, submitFn }: Props) {
         {}
         {!lpPaysFiat && order.status === 'FUNDED' && (
           <div className="flex flex-col gap-3" data-testid="ive-paid-slot">
-            {paymentWindowClosed ? (
+            {claimed ? (
+              <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4" data-testid="claimed-card">
+                <p className="mb-1 font-geist-mono text-[11px] uppercase tracking-[.08em] text-lp-muted">
+                  Transfer reported
+                </p>
+                <p className="mb-1 text-[13.5px] font-semibold text-lp-ink">
+                  You told us you sent the rupiah.
+                </p>
+                {refundWindowOpen ? (
+                  <p className="text-[13px] text-lp-ink-soft">
+                    {`You told us at ${formatDeadline(Date.parse(order.user_claimed_paid_at!))} that you sent ${formatIDR(fiatAmount)}. The time for the provider to confirm it ran out at ${formatDeadline(order.refund_opens_at * 1000)}, and from then the escrow can be returned to the provider. Do not send any more money for this order. Keep your transfer receipt. If the escrow is returned to the provider and you did pay, open a dispute from this page.`}
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-[13px] text-lp-ink-soft">
+                      {`You told us at ${formatDeadline(Date.parse(order.user_claimed_paid_at!))} that you sent ${formatIDR(fiatAmount)}. That is recorded on this order, and we have asked the provider to check their own account. `}
+                      <span className="font-semibold text-lp-ink">Do not send it again.</span>
+                      {' Keep your transfer receipt.'}
+                    </p>
+                    <p className="mt-2 text-[13px] text-lp-ink-soft">
+                      {`If it is not confirmed by ${formatDeadline(order.refund_opens_at * 1000)}, the escrow can be returned to the provider and this order closes without sending you USDC.`}
+                    </p>
+                    <p className="mt-2 text-[13px] text-lp-ink-soft">
+                      {paymentWindowClosed
+                        ? 'If you reported the transfer before sending any money, send nothing now. This order closes without moving anything of yours.'
+                        : 'If you reported the transfer before sending any money, send nothing now and do not press "I\'ve paid". This order then closes without moving anything of yours.'}
+                    </p>
+                  </>
+                )}
+              </div>
+            ) : paymentWindowClosed ? (
               <div className="rounded-lp-card border border-lp-line bg-lp-surface p-4">
                 <p className="mb-1 font-geist-mono text-[11px] uppercase tracking-[.08em] text-lp-muted">
                   Payment window closed
@@ -456,13 +476,15 @@ export function OrderStatus({ id, submitFn }: Props) {
 
             {!paymentWindowClosed && (
               <>
-                <div className="flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]">
-                  <AlertTriangle size={17} strokeWidth={1.8} className="mt-0.5 flex-none text-lp-amber" aria-hidden="true" />
-                  <span className="text-xs leading-[1.45] text-lp-ink">
-                    Send the rupiah from an account in your own name. lolipay does not check who
-                    sent it.
-                  </span>
-                </div>
+                {!claimed && (
+                  <div className="flex items-start gap-2.5 rounded-[14px] bg-lp-amber-soft px-[14px] py-[12px]">
+                    <AlertTriangle size={17} strokeWidth={1.8} className="mt-0.5 flex-none text-lp-amber" aria-hidden="true" />
+                    <span className="text-xs leading-[1.45] text-lp-ink">
+                      Send the rupiah from an account in your own name. lolipay does not check who
+                      sent it.
+                    </span>
+                  </div>
+                )}
 
                 <button
                   type="button"
