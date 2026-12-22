@@ -303,6 +303,14 @@ describe('OrderService — payment proof + dispute evidence uploads (Phase 5B Ta
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('C-2 twin: the proof return is deep-equal, apart from the stored object key, whether or not the order carries a depositor claim', async () => {
+      const fixed = makeOrder();
+      const plain = await makeSvc({ ...fixed, userClaimedPaidAt: null }).proofs.uploadProof('order-1', LP_ADDR, jpgFile());
+      const claimedBody = await makeSvc({ ...fixed, userClaimedPaidAt: new Date('2026-12-22T10:00:00.000Z') }).proofs.uploadProof('order-1', LP_ADDR, jpgFile());
+      expect(claimedBody).not.toHaveProperty('user_claimed_paid_at');
+      expect({ ...claimedBody, proof_url: null }).toEqual({ ...plain, proof_url: null });
+    });
+
     it('WITHDRAW: metadata is optional (proof still accepted without rrn)', async () => {
       const { svc, tx, proofs } = makeSvc({ flow: 'WITHDRAW' });
       const result = await proofs.uploadProof('order-1', LP_ADDR, jpgFile());

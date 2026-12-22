@@ -377,6 +377,7 @@ export class OrderService {
     if (!isUser && !isLp) throw new ForbiddenException('not your order');
 
     const currentOrder = await this.status.refreshOrderStatus(id, order);
+    const claimed = !!currentOrder.userClaimedPaidAt;
 
     const isFundedOrLater = FUNDED_OR_LATER.includes(currentOrder.status);
     const fiatPayer = currentOrder.lp
@@ -394,6 +395,7 @@ export class OrderService {
       isFundedOrLater &&
       fiatPayer !== undefined &&
       callerAddress === fiatPayer &&
+      !claimed &&
       !providerStandsDown &&
       !refundedFromStoodDown;
     const shouldReveal =
@@ -410,6 +412,8 @@ export class OrderService {
     } else if (refusedProvider && isFundedOrLater && fiatPayer === callerAddress) {
       serialized.payment_instructions_withheld = 'provider_refused';
     }
+
+    if (isUser) serialized.user_claimed_paid_at = currentOrder.userClaimedPaidAt ?? null;
 
     if (currentOrder.lpId && currentOrder.lp) {
       const reputation = await this.getLpReputation(currentOrder.lpId, currentOrder.lp);
@@ -452,7 +456,11 @@ export class OrderService {
     });
     const config = await this.getConfig();
 
-    return orders.map((o) => serializeOrderBase(o, config, 'user'));
+    return orders.map((o) => {
+      const serialized = serializeOrderBase(o, config, 'user');
+      serialized.user_claimed_paid_at = o.userClaimedPaidAt ?? null;
+      return serialized;
+    });
   }
 
   async cancelOrder(id: string, callerAddress: string) {

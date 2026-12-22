@@ -1,0 +1,96 @@
+import { Sep24Service } from './sep24.service';
+import { mintInteractiveToken } from './interactive-token';
+
+const cfg = {
+  anchorBaseUrl: 'https://api.lolipay.app',
+  usdcAssetCode: 'USDC',
+  usdcAssetIssuer: 'GISSUER',
+  networkPassphrase: 'Test SDF Network ; September 2015',
+  kycRequireAml: true,
+  jwtSecret: ['unit', 'test', 'key', '0123456789'].join('-'),
+  jwtIssuer: 'https://lolipay.app',
+  jwtAudience: 'lolipay-app',
+} as any;
+
+const EARLY_CLAIMER =
+  '<p>If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.</p>';
+const BUTTON_WARNING =
+  '<p>Tell us, and we will ask the provider to check their account. This does not move any USDC and it does not finish your deposit. <strong>Once you press the button below, neither this window nor app.lolipay.app shows the account to pay again, and that cannot be undone.</strong></p>';
+
+function render(
+  userClaimedPaidAt: Date | null,
+  timing: { payDeadlineOffset: number; confirmDeadlineOffset: number } = { payDeadlineOffset: 1800, confirmDeadlineOffset: 3600 },
+) {
+  const now = Math.floor(Date.now() / 1000);
+  const order = {
+    id: 'order-1',
+    status: 'FUNDED',
+    personId: 'person-1',
+    flow: 'TOP_UP',
+    usdcAmount: 111700000n,
+    fiatAmount: 200000n,
+    fiatCurrency: 'IDR',
+    platformFeeBps: 30,
+    lpFeeBps: 120,
+    payDeadline: BigInt(now + timing.payDeadlineOffset),
+    confirmDeadline: BigInt(now + timing.confirmDeadlineOffset),
+    ref: 'LP-42',
+    lpPaymentLabel: 'BCA',
+    lpPaymentDetails: '1231231231',
+    rail: 'BANK',
+    userClaimedPaidAt,
+  };
+  const row = { id: 'tx-1', orderId: 'order-1', stellarAccount: 'GUSER', personId: 'person-1', flow: 'TOP_UP', startedAt: new Date('2026-09-25T00:00:00.000Z'), order };
+  const accepted = { customerRef: 'GUSER', personId: 'person-1', status: 'ACCEPTED', screenedAt: new Date(), deliveredAt: new Date() };
+  const prisma: any = {
+    sep24Transaction: { findUnique: async () => row },
+    order: { findUnique: async () => order },
+    kycVerification: {
+      findUnique: async () => accepted,
+      findFirst: async (a: any) => (a?.where?.status === 'REJECTED' ? null : accepted),
+      findMany: async () => [],
+    },
+  };
+  const orderStatusService: any = { refreshOrderStatus: async () => order };
+  const people: any = { lookupPerson: async () => ({ id: 'person-1' }) };
+  const service = new Sep24Service(prisma, cfg, {} as any, {} as any, {} as any, people, {} as any, orderStatusService, { isConfigured: false } as any);
+  return service.renderInteractive('tx-1', mintInteractiveToken(cfg, 'tx-1', 'GUSER'));
+}
+
+describe('the popup warns a depositor, before and after they claim, what the claim does to the account', () => {
+  it('(a) tells an early claimer to send nothing, before the pay deadline, in one sentence', async () => {
+    expect(await render(new Date())).toContain(EARLY_CLAIMER);
+  });
+
+  it('(b) tells the same early claimer the same sentence between the pay deadline and the refund instant', async () => {
+    const html = await render(new Date(), { payDeadlineOffset: -60, confirmDeadlineOffset: 3600 });
+    expect(html).toContain('We have asked the provider to check their account');
+    expect(html).toContain(EARLY_CLAIMER);
+  });
+
+  it('(c) leaves the sentence off the screen shown after the confirmation time has passed', async () => {
+    const html = await render(new Date(), { payDeadlineOffset: -7200, confirmDeadlineOffset: -3600 });
+    expect(html).toContain('The time to confirm this deposit has passed');
+    expect(html).not.toContain('do not mark it as paid there');
+  });
+
+  it('(d) never carries the earlier wording that named a button the screen does not have', async () => {
+    for (const html of [await render(new Date()), await render(null)]) {
+      expect(html).not.toContain('If you pressed this before sending any money');
+    }
+  });
+
+  it('(e) warns above the claim button that pressing it hides the account here and in the app and cannot be undone', async () => {
+    const html = await render(null);
+    expect(html).toContain('<h2>Already sent it?</h2>');
+    expect(html).toContain(BUTTON_WARNING);
+    expect(html.indexOf(BUTTON_WARNING)).toBeLessThan(html.indexOf('I have sent the rupiah'));
+    expect(html).not.toContain('it only records that you say the transfer is on its way');
+  });
+
+  it('(f) leaves the warning off the claim control shown after the pay deadline, where the account is already gone', async () => {
+    const html = await render(null, { payDeadlineOffset: -60, confirmDeadlineOffset: 3600 });
+    expect(html).toContain('<h2>Did you already send it?</h2>');
+    expect(html).not.toContain('the account to pay again');
+  });
+});

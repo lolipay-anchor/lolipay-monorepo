@@ -133,7 +133,7 @@ describe('a deposit opened through SEP-24 is readable in the app by the base acc
     const fund = () => {
       stellar.getTradeStatus = jest.fn(async () => onChainTradeFor(order, 'FUNDED'));
     };
-    return { subject: row.stellarAccount, order, fund };
+    return { subject: row.stellarAccount, order, fund, id, cookie };
   }
 
   async function fundedDepositFor(kp: Keypair, subjectToken: string) {
@@ -166,6 +166,39 @@ describe('a deposit opened through SEP-24 is readable in the app by the base acc
     expect(res.body.status).toBe('FUNDED');
     expect(res.body.payment_instructions).toBe(PROVIDER_DETAILS);
     expect(res.body.payment_institution).toBe(PROVIDER_LABEL);
+  }, 30_000);
+
+  it('withholds the account and the label from the depositor once they press the popup claim, and says they claimed', async () => {
+    const kp = Keypair.random();
+    const { order, id, cookie } = await fundedDepositFor(kp, await anchorToken(app, kp));
+    const session = await sessionToken(app, kp);
+
+    const unclaimed = await read(order.id, session).expect(200);
+    expect(unclaimed.body.status).toBe('FUNDED');
+    expect(unclaimed.body.payment_instructions).toBe(PROVIDER_DETAILS);
+    expect(unclaimed.body.user_claimed_paid_at).toBeNull();
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('FUNDED');
+
+    await http()
+      .post(`/sep24/interactive/${id}/paid`)
+      .set('Cookie', cookie)
+      .set('Origin', 'https://api.lolipay.app')
+      .expect(302);
+    const stored = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    expect(stored.userClaimedPaidAt).not.toBeNull();
+
+    const claimedRead = await read(order.id, session).expect(200);
+    expect(claimedRead.body.status).toBe('FUNDED');
+    expect(claimedRead.body.payment_instructions).toBeUndefined();
+    expect(claimedRead.body.payment_institution).toBeUndefined();
+    expect(claimedRead.body.payment_instructions_withheld).toBeUndefined();
+    expect(JSON.stringify(claimedRead.body)).not.toContain(PROVIDER_DETAILS);
+    expect(JSON.stringify(claimedRead.body)).not.toContain(PROVIDER_LABEL);
+    expect(claimedRead.body.user_claimed_paid_at).toBe((stored.userClaimedPaidAt as Date).toISOString());
+
+    const providerRead = await read(order.id, await sessionToken(app, lpKp)).expect(200);
+    expect(providerRead.body).not.toHaveProperty('user_claimed_paid_at');
+    expect(JSON.stringify(providerRead.body)).not.toContain(PROVIDER_LABEL);
   }, 30_000);
 
   it('refuses an account that is neither the depositor nor the provider with 403, naming no details', async () => {
