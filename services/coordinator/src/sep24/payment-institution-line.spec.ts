@@ -157,7 +157,7 @@ describe('the popup instructions screen names the institution a bare account num
     expect(html).toContain('<pre dir="ltr">1231231231</pre>');
   });
 
-  it('never names an institution on a withdrawal, which has no LP-side label to show', async () => {
+  it('names no institution on the public withdrawal page, which no longer builds a payment line', async () => {
     const { svc } = projectingService({ ...rawOrder, flow: 'WITHDRAW' });
     const html = await svc.moreInfo('tx-1');
     expect(html).not.toContain('BCA');

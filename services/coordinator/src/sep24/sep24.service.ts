@@ -96,6 +96,10 @@ type Sep24RowWithOrder = Prisma.Sep24TransactionGetPayload<{
   include: { order: { select: typeof ORDER_FIELDS } };
 }>;
 
+const MORE_INFO_FIELDS = { ...ORDER_FIELDS, lpPaymentLabel: false } as const;
+
+type WireRow = Omit<Sep24RowWithOrder, 'order'> & { order: Omit<NonNullable<Sep24RowWithOrder['order']>, 'lpPaymentLabel'> | null };
+
 const RAIL_WORDS: Record<Rail, string> = {
   BANK: 'bank account',
   EWALLET: 'e-wallet',
@@ -213,7 +217,7 @@ export class Sep24Service {
     return { screened: new Set(rows.filter((r) => r.status !== 'REJECTED' && !refused.has(r.personId)).map((r) => r.personId)), refused };
   }
 
-  private dressRow(row: Sep24RowWithOrder, people: { screened: Set<string>; refused: Set<string> }, now: number = Date.now()): Sep24TransactionJson {
+  private dressRow(row: WireRow, people: { screened: Set<string>; refused: Set<string> }, now: number = Date.now()): Sep24TransactionJson {
     const record: Sep24Record = {
       id: row.id,
       stellarAccount: row.stellarAccount,
@@ -916,7 +920,7 @@ export class Sep24Service {
   async moreInfo(id: string, withdrawalOnly = false): Promise<string> {
     const row = await this.prisma.sep24Transaction.findUnique({
       where: { id },
-      include: { order: { select: ORDER_FIELDS } },
+      include: { order: { select: MORE_INFO_FIELDS } },
     });
     if (!row || (withdrawalOnly && row.flow !== 'WITHDRAW')) {
       throw new NotFoundException('this anchor holds no such transaction');

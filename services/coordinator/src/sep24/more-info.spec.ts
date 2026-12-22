@@ -2,6 +2,7 @@ import { Sep24Service } from './sep24.service';
 import { mintInteractiveToken } from './interactive-token';
 import { explorerTxUrl } from './explorer-url';
 
+const FROZEN_MS = 1_790_000_000_000;
 const TESTNET = 'Test SDF Network ; September 2015';
 const HASH = 'ab'.repeat(32);
 
@@ -75,6 +76,12 @@ describe('where a settlement can be seen', () => {
 });
 
 describe('the more-info page of a deposit', () => {
+  let clock: jest.SpyInstance;
+  beforeEach(() => {
+    clock = jest.spyOn(Date, 'now').mockReturnValue(FROZEN_MS);
+  });
+  afterEach(() => clock.mockRestore());
+
   it('links a completed deposit to its settlement on stellar.expert', async () => {
     const html = await service({ ...baseOrder, status: 'RELEASED', settlementTxHash: HASH, settledAt: new Date('2026-09-05T17:30:00.000Z') }).moreInfo('tx-1');
     expect(html).toContain('Settled on Stellar');

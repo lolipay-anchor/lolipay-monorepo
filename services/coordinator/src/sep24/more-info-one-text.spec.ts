@@ -154,7 +154,7 @@ describe('the public more-info page reads no identity: one page for a refused pe
   });
   afterEach(() => spy.mockRestore());
 
-  it('covers every flow, no order, every status, claimed or not, three deadlines and a hash or none', () => {
+  it('covers every flow, no order, every status, claimed or not, four deadlines and a hash or none', () => {
     expect(Object.values(OrderStatus)).toHaveLength(10);
     expect(matrix()).toHaveLength(2 * (1 + 10 * 2 * 4 * 2));
     expect(Object.keys(ARMS)).toHaveLength(4);
@@ -170,12 +170,13 @@ describe('the public more-info page reads no identity: one page for a refused pe
     }
   });
 
-  it('asks nothing of the identity tables and selects no payment account', async () => {
+  it('asks nothing of the identity tables and selects neither the payment account nor its institution', async () => {
     for (const cell of matrix().filter((c) => c.order)) {
       const svc = service('accepted', cell.flow, cell.order);
       await svc.moreInfo('tx-1');
       const args = lastPrisma.sep24Transaction.findUnique.mock.calls[0][0];
-      expect(args.include.order.select.lpPaymentDetails).toBeUndefined();
+      expect(args.include.order.select.lpPaymentDetails).toBeFalsy();
+      expect(args.include.order.select.lpPaymentLabel).toBeFalsy();
       expect(lastPrisma.kycVerification.findMany).not.toHaveBeenCalled();
       expect(lastPrisma.kycVerification.findFirst).not.toHaveBeenCalled();
       expect(lastPrisma.kycVerification.findUnique).not.toHaveBeenCalled();
