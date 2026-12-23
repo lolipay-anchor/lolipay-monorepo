@@ -14,6 +14,8 @@ const cfg = {
 
 const EARLY_CLAIMER =
   '<p>If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.</p>';
+const AFTER_DEADLINE_SEND_NOTHING =
+  '<p>If you reported the transfer before sending any money, send nothing now. This deposit closes without moving anything of yours.</p>';
 const BUTTON_WARNING =
   '<p>Tell us, and we will ask the provider to check their account. This does not move any USDC and it does not finish your deposit. <strong>Once you press the button below, neither this window nor app.lolipay.app shows the account to pay again, and that cannot be undone.</strong></p>';
 
@@ -59,23 +61,27 @@ function render(
 
 describe('the popup warns a depositor, before and after they claim, what the claim does to the account', () => {
   it('(a) tells an early claimer to send nothing, before the pay deadline, in one sentence', async () => {
-    expect(await render(new Date())).toContain(EARLY_CLAIMER);
+    const html = await render(new Date());
+    expect(html).toContain(EARLY_CLAIMER);
+    expect(html).not.toContain(AFTER_DEADLINE_SEND_NOTHING);
   });
 
-  it('(b) leaves the sentence off the screen between the pay deadline and the refund instant, where the app no longer offers the control, and keeps the rest of the screen', async () => {
+  it('(b) shows the send-nothing sentence without the app clause between the pay deadline and the refund instant, where the app no longer offers the control, and keeps the rest of the screen', async () => {
     const html = await render(new Date(), { payDeadlineOffset: -60, confirmDeadlineOffset: 3600 });
     expect(html).toContain('We have asked the provider to check their account');
     expect(html).toContain('The provider has to see the money in their own account before the USDC can be released.');
     expect(html).toContain('<strong>Keep your transfer receipt.</strong>');
+    expect(html).toContain(AFTER_DEADLINE_SEND_NOTHING);
     expect(html).not.toContain(EARLY_CLAIMER);
     expect(html).not.toMatch(/do not mark it as paid/i);
   });
 
-  it('(b2) drops the sentence at the very second the pay deadline is reached, as the wire message does', async () => {
+  it('(b2) swaps in the send-nothing sentence at the very second the pay deadline is reached', async () => {
     const spy = jest.spyOn(Date, 'now').mockReturnValue(1_900_000_000_000);
     try {
       const html = await render(new Date(), { payDeadlineOffset: 0, confirmDeadlineOffset: 3600 });
       expect(html).toContain('We have asked the provider to check their account');
+      expect(html).toContain(AFTER_DEADLINE_SEND_NOTHING);
       expect(html).not.toContain(EARLY_CLAIMER);
     } finally {
       spy.mockRestore();

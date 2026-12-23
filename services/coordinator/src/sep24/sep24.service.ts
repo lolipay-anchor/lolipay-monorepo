@@ -540,12 +540,13 @@ export class Sep24Service {
       const o = own!;
       const claimedSecs = Math.floor(new Date(o.userClaimedPaidAt!).getTime() / 1000);
       const refundAtSecs = Number(refundOpensAt(o));
-      const confirmable = Math.floor(Date.now() / 1000) <= refundAtSecs;
+      const now = Date.now();
+      const confirmable = Math.floor(now / 1000) <= refundAtSecs;
       const middle = confirmable
         ? [
             '<p>The provider has to see the money in their own account before the USDC can be released. We cannot tell you how long that takes.</p>',
             `<p>If it is not confirmed by <strong>${timeTag(refundAtSecs)}</strong>, the escrow can be returned to the provider and this deposit closes without one. <strong>Keep your transfer receipt.</strong></p>`,
-            ...(Number(o.payDeadline) * 1000 > Date.now() ? [`<p>${EARLY_CLAIMER_SENTENCES}</p>`] : []),
+            ...(Number(o.payDeadline) * 1000 > now ? [`<p>${EARLY_CLAIMER_SENTENCES}</p>`] : ['<p>If you reported the transfer before sending any money, send nothing now. This deposit closes without moving anything of yours.</p>']),
           ]
         : [
             `<p>The provider was asked to check their own account for it, and the time for that ran out at <strong>${timeTag(refundAtSecs)}</strong>. This anchor can no longer record the transfer as received, and from that time the escrow can be returned to the provider — that route is open on chain to anyone, including them.</p>`,
