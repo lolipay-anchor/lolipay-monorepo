@@ -94,6 +94,8 @@ load_config() {
     [[ ! "$line" =~ (^|[^A-Z2-7])S[A-Z2-7]{20,} ]] || die "config line $number holds a secret key. That key is burned: replace it and never use it again"
     [[ -z "$line" ]] && continue
     [[ "$line" =~ ^[A-Z0-9_]+=[A-Za-z0-9:./_-]*$ && "$allowed" == *" ${line%%=*} "* ]] || die "config line $number is not an allowed NAME=value"
+    name=${line%%=*}
+    [[ -z "${!name+set}" ]] || die "config line $number names $name a second time"
     printf -v "${line%%=*}" '%s' "${line#*=}"
   done <"$1"
   for name in $names; do
