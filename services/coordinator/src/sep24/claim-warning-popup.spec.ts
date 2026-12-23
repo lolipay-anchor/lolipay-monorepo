@@ -13,7 +13,7 @@ const cfg = {
 } as any;
 
 const EARLY_CLAIMER =
-  '<p>If you have not sent any rupiah yet, this deposit closes without moving anything of yours as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there. If you have sent it, do not send it again.</p>';
+  '<p>If you have not sent any rupiah yet, this deposit closes without moving anything of yours as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there. <strong>If you have sent the rupiah, do not send it again.</strong></p>';
 const AFTER_DEADLINE_SENTENCE =
   '<p>The time to send the rupiah has passed, so do not start a transfer now. If you have not sent any, this deposit closes without moving anything of yours. If you have, do not send it again.</p>';
 const BUTTON_WARNING =
@@ -68,8 +68,8 @@ describe('the popup warns a depositor, before and after they claim, what the cla
 
   it('(a2) tells a depositor who has already sent the money, before the pay deadline, not to send it again', async () => {
     const html = await render(new Date());
-    expect(html).toContain(' If you have sent it, do not send it again.</p>');
-    expect(html).toContain('as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there. If you have sent it, do not send it again.</p>');
+    expect(html).toContain(' <strong>If you have sent the rupiah, do not send it again.</strong></p>');
+    expect(html).toContain('as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there. <strong>If you have sent the rupiah, do not send it again.</strong></p>');
   });
 
   it('(b) shows the after-deadline do-not-start-a-transfer sentence without the app clause between the pay deadline and the refund instant, where the app no longer offers the control, and keeps the rest of the screen', async () => {

@@ -311,6 +311,7 @@ describe('a SEP-24 transaction as third-party wallet software reads it', () => {
         'You told this anchor you sent the rupiah, and the provider has been asked to check their account. Do not send it a second time. Keep your transfer receipt. If it is not confirmed by 2 October 2096 at 15:06 WIB, the escrow can be returned to the provider and this deposit closes. If you have not sent any rupiah yet, this deposit closes without moving anything of yours as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there.',
       );
       expect(out.message).not.toContain('If you have sent it, do not send it again.');
+      expect(out.message).not.toContain('If you have sent the rupiah, do not send it again.');
       expect(out.message).not.toMatch(/^send the rupiah/i);
       expect(out.message).not.toMatch(/nothing further is needed from you/i);
     });

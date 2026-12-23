@@ -546,7 +546,7 @@ export class Sep24Service {
         ? [
             '<p>The provider has to see the money in their own account before the USDC can be released. We cannot tell you how long that takes.</p>',
             `<p>If it is not confirmed by <strong>${timeTag(refundAtSecs)}</strong>, the escrow can be returned to the provider and this deposit closes without one. <strong>Keep your transfer receipt.</strong></p>`,
-            ...(Number(o.payDeadline) * 1000 > now ? [`<p>${EARLY_CLAIMER_SENTENCES} If you have sent it, do not send it again.</p>`] : ['<p>The time to send the rupiah has passed, so do not start a transfer now. If you have not sent any, this deposit closes without moving anything of yours. If you have, do not send it again.</p>']),
+            ...(Number(o.payDeadline) * 1000 > now ? [`<p>${EARLY_CLAIMER_SENTENCES} <strong>If you have sent the rupiah, do not send it again.</strong></p>`] : ['<p>The time to send the rupiah has passed, so do not start a transfer now. If you have not sent any, this deposit closes without moving anything of yours. If you have, do not send it again.</p>']),
           ]
         : [
             `<p>The provider was asked to check their own account for it, and the time for that ran out at <strong>${timeTag(refundAtSecs)}</strong>. This anchor can no longer record the transfer as received, and from that time the escrow can be returned to the provider — that route is open on chain to anyone, including them.</p>`,
