@@ -19,11 +19,14 @@ CLEAN = [
 
 
 class LoadConfig(unittest.TestCase):
+    script_name = "verify.sh"
+    args = ["final"]
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         kit = os.path.join(self.tmp, "repo", "ops", "deploy-varial")
         os.makedirs(kit)
-        self.script = shutil.copy2(os.path.join(HERE, "verify.sh"), kit)
+        self.script = shutil.copy2(os.path.join(HERE, self.script_name), kit)
         self.home = os.path.join(self.tmp, "home")
         os.makedirs(os.path.join(self.home, ".cargo", "bin"))
         stub = os.path.join(self.home, ".cargo", "bin", "stellar")
@@ -39,7 +42,7 @@ class LoadConfig(unittest.TestCase):
         with open(config, "w") as f:
             f.write("\n".join(lines) + "\n")
         return subprocess.run(
-            [self.script, config, "final"],
+            [self.script, config, *self.args],
             env={"HOME": self.home},
             capture_output=True,
             text=True,
@@ -68,6 +71,22 @@ class LoadConfig(unittest.TestCase):
 
     def test_a_fixed_value_named_twice_is_refused(self):
         self.assert_refused_twice(CLEAN + ["PLATFORM_FEE_BPS=30", "PLATFORM_FEE_BPS=30"], "PLATFORM_FEE_BPS", 10)
+
+
+class PrepareLoadConfig(LoadConfig):
+    script_name = "prepare.sh"
+    args = ["check", "stop-here"]
+    stop = "REFUSED: check got the wrong number of arguments"
+
+    def test_a_clean_config_loads(self):
+        r = self.run_with(CLEAN)
+        self.assertIn(self.stop, r.stderr)
+
+    def assert_refused_twice(self, lines, name, number):
+        r = self.run_with(lines)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn(self.stop, r.stderr)
+        self.assertIn(f"REFUSED: config line {number} names {name} a second time", r.stderr)
 
 
 if __name__ == "__main__":

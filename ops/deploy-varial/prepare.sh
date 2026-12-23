@@ -123,6 +123,8 @@ load_config() {
     refuse_secret "config line $number" "$line"
     [[ -z "$line" ]] && continue
     [[ "$line" =~ ^[A-Z0-9_]+=[A-Za-z0-9:./_-]*$ && "$allowed" == *" ${line%%=*} "* ]] || die "config line $number is not an allowed NAME=value"
+    name=${line%%=*}
+    [[ -z "${!name+set}" ]] || die "config line $number names $name a second time"
     printf -v "${line%%=*}" '%s' "${line#*=}"
   done <"$1"
   for name in $names; do
