@@ -7,6 +7,8 @@ import { signingCutoffSecs } from '../config/contract-limits';
 import { refundOpensAt } from '../order/dispute.util';
 import { formatDeadline } from './interactive-page';
 
+export const EARLY_CLAIMER_SENTENCES = 'If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.';
+
 export interface Sep24Order {
   status: OrderStatus;
   usdcAmount: bigint;
@@ -190,7 +192,7 @@ function userAction(withdrawing: boolean, order: Sep24Order, now: number, held =
       return {
         message:
           Number(order.payDeadline) * 1000 > now
-            ? `You told this anchor you sent the rupiah, and the provider has been asked to check their account. Do not send it a second time. Keep your transfer receipt. If it is not confirmed by ${formatDeadline(refundAtSecs)}, the escrow can be returned to the provider and this deposit closes.`
+            ? `You told this anchor you sent the rupiah, and the provider has been asked to check their account. Do not send it a second time. Keep your transfer receipt. If it is not confirmed by ${formatDeadline(refundAtSecs)}, the escrow can be returned to the provider and this deposit closes. ${EARLY_CLAIMER_SENTENCES}`
             : refundAtSecs >= nowSecs
               ? `You told this anchor you sent the rupiah, and the provider has been asked to check their account. The time to send it has passed — do not start a transfer now. Keep your transfer receipt. One already sent can still be confirmed until ${formatDeadline(refundAtSecs)}; after that anyone, including the provider, can return the escrow to them.`
               : 'You told this anchor you sent the rupiah. The time to confirm it has passed, and anyone, including the provider, can now return the escrow to them. Do not send any more money for this deposit. Keep your transfer receipt.',

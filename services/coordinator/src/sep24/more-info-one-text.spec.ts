@@ -50,6 +50,9 @@ function orderRow(status: string, flow: string, over: Record<string, unknown> = 
   };
 }
 
+const EARLY_CLAIMER_LIMB =
+  'If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.';
+
 let lastPrisma: any;
 
 function service(arm: Arm, flow: 'TOP_UP' | 'WITHDRAW', order: Record<string, unknown> | null) {
@@ -272,11 +275,13 @@ describe('the public more-info page reads no identity: one page for a refused pe
     for (const text of owned) expect(text.replace(/<[^>]*>/g, '')).not.toMatch(/[&<>"']/);
   });
 
-  it('never names the app on a deposit page, and never says refused, identity or verified', async () => {
+  it('names the app on a deposit page only inside the early-claimer limb of a claimed deposit still inside its pay window, and never says refused, identity or verified', async () => {
     for (const cell of matrix().filter((c) => c.flow === 'TOP_UP')) {
       for (const arm of Object.keys(ARMS) as Arm[]) {
         const html = await service(arm, 'TOP_UP', cell.order).moreInfo('tx-1');
-        if (html.includes('app.lolipay.app')) throw new Error(`names the app at ${cell.label} for ${arm}`);
+        const earlyClaimer = cell.label.startsWith('TOP_UP FUNDED claimed=true future');
+        if (earlyClaimer !== html.includes(EARLY_CLAIMER_LIMB)) throw new Error(`early-claimer limb wrong at ${cell.label} for ${arm}`);
+        if (html.replace(EARLY_CLAIMER_LIMB, '').includes('app.lolipay.app')) throw new Error(`names the app at ${cell.label} for ${arm}`);
         if (/refus|identity|verif/i.test(html) || html.includes('This anchor')) throw new Error(`names the identity at ${cell.label} for ${arm}`);
       }
     }

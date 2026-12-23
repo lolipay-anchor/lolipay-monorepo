@@ -24,7 +24,7 @@ import { OrderStatusService, REFRESH_FROM_CHAIN_STATUSES } from '../order/order-
 import { accountOf } from '../sep10/account-signers.service';
 import { AppConfigService } from '../config/app-config.service';
 import { baseUnitsToUsdc, fiatDigits, fiatInputAccepted, FIAT_INPUT_REFUSAL, quoteFiat, splitFees } from '../money/money';
-import { DEPOSIT_CLOSED_MESSAGE, DEPOSIT_REFUNDED_REFUSED_MESSAGE, serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
+import { DEPOSIT_CLOSED_MESSAGE, EARLY_CLAIMER_SENTENCES, DEPOSIT_REFUNDED_REFUSED_MESSAGE, serializeSep24, Sep24Record, Sep24TransactionJson } from './sep24-transaction';
 import {
   SEP24_INTERACTIVE_LINK_TTL_SECS,
   mintInteractiveToken,
@@ -43,6 +43,8 @@ import {
   TransactionsQueryDto,
   TransactionQueryDto,
 } from './sep24-query.dto';
+
+const SIGN_IN_REQUIREMENT_SENTENCE = 'Signing in needs a wallet the app can connect to, such as Varial (formerly called Freighter), and a key that can send funds from this account on its own.';
 
 const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a> to see the order.</p>';
 
@@ -538,12 +540,13 @@ export class Sep24Service {
       const o = own!;
       const claimedSecs = Math.floor(new Date(o.userClaimedPaidAt!).getTime() / 1000);
       const refundAtSecs = Number(refundOpensAt(o));
-      const confirmable = Math.floor(Date.now() / 1000) <= refundAtSecs;
+      const now = Date.now();
+      const confirmable = Math.floor(now / 1000) <= refundAtSecs;
       const middle = confirmable
         ? [
             '<p>The provider has to see the money in their own account before the USDC can be released. We cannot tell you how long that takes.</p>',
             `<p>If it is not confirmed by <strong>${timeTag(refundAtSecs)}</strong>, the escrow can be returned to the provider and this deposit closes without one. <strong>Keep your transfer receipt.</strong></p>`,
-            '<p>If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.</p>',
+            ...(Number(o.payDeadline) * 1000 > now ? [`<p>${EARLY_CLAIMER_SENTENCES}</p>`] : ['<p>The time to send the rupiah has passed, so do not start a transfer now. If you have not sent any, this deposit closes without moving anything of yours. If you have, do not send it again.</p>']),
           ]
         : [
             `<p>The provider was asked to check their own account for it, and the time for that ran out at <strong>${timeTag(refundAtSecs)}</strong>. This anchor can no longer record the transfer as received, and from that time the escrow can be returned to the provider — that route is open on chain to anyone, including them.</p>`,
@@ -556,7 +559,7 @@ export class Sep24Service {
         [
           `<p>You told us at <strong>${timeTag(claimedSecs)}</strong> that you sent <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)}. That is recorded on this deposit.</p>`,
           ...middle,
-          '<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. That changes nothing about the deposit itself. To check on it later, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence.</p>',
+          `<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. That changes nothing about the deposit itself. To check on it later, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there. ${SIGN_IN_REQUIREMENT_SENTENCE}</p>`,
         ].join(''),
         30,
       );
@@ -580,7 +583,7 @@ export class Sep24Service {
         [
           ...opening,
           this.settlementLine('refunded', o.settlementTxHash),
-          '<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. That needs a wallet that can sign on Stellar — Freighter, or one that connects over WalletConnect.</p>',
+          `<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. ${SIGN_IN_REQUIREMENT_SENTENCE}</p>`,
           claimed
             ? '<p>Do not send any more money for this deposit. Start a new one from your wallet when you are ready.</p>'
             : '<p>Start a new deposit from your wallet when you are ready.</p>',
@@ -837,6 +840,7 @@ export class Sep24Service {
         form,
         '<p class="hint">Send the money first. Pressing this before you have sent it will not make the deposit arrive any sooner.</p>',
         '<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. The deposit itself carries on either way.</p>',
+        `<p>Copy or write down the payment details above before you close this window: you may not be able to open this screen again. If you can sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>, the account is shown there too while this deposit is waiting for your transfer. ${SIGN_IN_REQUIREMENT_SENTENCE}</p>`,
       ].join('');
     }
     return [

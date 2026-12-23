@@ -29,21 +29,21 @@ describe('every anchor in the non-spec source under src/sep24 carries the attrib
   });
 
   it('counts the anchors in those files two ways, and the two counts agree', () => {
-    expect(raw).toBe(11);
+    expect(raw).toBe(12);
     expect(tags).toHaveLength(raw);
   });
 
   it('puts every anchor tag in exactly one named class, so a new one fails here until it is classified', () => {
     expect(byClass('unclassified')).toEqual([]);
     expect(byClass('same_origin')).toHaveLength(4);
-    expect(byClass('new_window')).toHaveLength(7);
+    expect(byClass('new_window')).toHaveLength(8);
   });
 
   it('gives every link that leaves this origin target="_blank" and a noopener rel, and the Didit link is one of them', () => {
     const vendor = tags.filter((t) => t.includes('class="btn"'));
     expect(vendor).toHaveLength(1);
     expect(classify(vendor[0])).toBe('new_window');
-    expect(tags.filter((t) => t.includes('href="https://app.lolipay.app"'))).toHaveLength(5);
+    expect(tags.filter((t) => t.includes('href="https://app.lolipay.app"'))).toHaveLength(6);
   });
 
   it('gives the same-origin links no target attribute', () => {
