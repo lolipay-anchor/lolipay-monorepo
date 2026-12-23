@@ -645,4 +645,4 @@ esac
 echo "step:  $step"
 echo "file:  $out/$step.xdr"
 echo "valid: 1 hour"
-h=$(stellar tx hash "${net[@]}" <"$out/$step.xdr"); [[ "$h" =~ ^[0-9a-f]{64}$ ]] || die "cannot compute the hash of $step"; echo "hash:  $h"
+h=$(stellar tx hash "${net[@]}" <"$out/$step.xdr") || die "cannot compute the hash of $step"; [[ "$h" =~ ^[0-9a-f]{64}$ ]] || die "cannot compute the hash of $step"; echo "hash:  $h"
