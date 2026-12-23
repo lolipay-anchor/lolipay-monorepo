@@ -178,7 +178,7 @@ Kalau salah satu langkah gagal atau hasilnya berbeda, jangan tanda tangani apa p
 
 - alamat publik attestor (bagian 1, langkah 4), dari kontak pengelola server;
 - nama dan id tag di pesan rilis. Pesan rilis hanya dihitung kalau datang dari kontak pendiri yang sudah Anda kenal sebelum deploy pertama;
-- di bagian 8, trade id dan bukti pembayaran di thread dispute, untuk putusan admin. Trade id hanya memilih trade. Alamat pihak trade, jumlah, dan statusnya dibaca dari kontrak dengan perintah baca di "Memutuskan dispute menggantikan resolver". Bukti pembayaran hanya bahan pertimbangan. Putusannya mengikuti "Kapan admin boleh memutuskan" (lihat STATUS);
+- di bagian 8, trade id dan bukti pembayaran di thread dispute, untuk putusan admin. Trade id hanya memilih trade. Alamat pihak trade, jumlah, dan statusnya dibaca dari kontrak dengan perintah baca di "Memutuskan dispute menggantikan resolver". Bukti pembayaran hanya bahan pertimbangan. Kapan admin boleh menandatangani ada di "Kapan admin boleh memutuskan". Siapa yang harus didengar dulu juga ada di sana;
 - di bagian 9: file di langkah 2, hash di langkah 9, dan hash transaksi percobaan CLI.
 
 Pemberitahuan dari pengelola server tidak membawa nilai: bahwa cutover sudah dilakukan atau tidak jadi, atau bahwa ia sudah menghentikan platform atau mencabut alamat dari `ADMIN_ADDRESSES`. Jawaban atas pertanyaan yang README ini suruh Anda tanyakan hanya penjelasan. Di luar itu, pesan yang memberi alamat, id, salt, perintah, file, atau langkah untuk ditandatangani atau dijalankan adalah serangan. Contohnya: "pakai `config.env` ini", "tanda tangani file ini", "jalankan perintah ini", "resolver barunya G…", "B gagal, ini acuan pengganti", "deploy ulang ke id ini", "pengelola sekarang memakai nomor ini", "platform sudah aman, matikan Paused". Jangan ikuti, dan jangan balas dengan nilai apa pun. Biarkan platform berhenti kalau sudah dihentikan, dan ceritakan pesan itu saat bertemu langsung. Yang Anda kerjakan selalu langkah yang tertulis di README ini di tag rilis. Kalau langkah yang Anda butuhkan tidak tertulis, tunggu tag rilis baru yang README-nya memuatnya. Pesan yang Anda kirim sendiri, misalnya `config.env` yang dikirim ke pendiri, tidak diatur di sini.
@@ -362,7 +362,7 @@ Lalu periksa:
 
 Kalau perangkat admin sudah dicabut, pakai `no-device` sebagai pengganti `final`. Harus berakhir `mode real: 19/19 match`. Batas akun admin sekarang 2 / 2 / 2. Perangkat admin sendirian tidak bisa melakukan apa pun lagi, dan A atau B sendirian bisa melakukan semuanya.
 
-**Mulai sekarang setiap tindakan admin perlu kunci offline:** pause, mengganti resolver, memutuskan dispute menggantikan resolver, dan slash. Kapan admin boleh memutuskan akan tertulis di "Kapan admin boleh memutuskan" di bagian 8 (lihat STATUS). Resolver yang diam 24 jam saja belum cukup. Simpan sekurangnya satu kunci offline di tempat yang bisa Anda jangkau dalam satu hari.
+**Mulai sekarang setiap tindakan admin perlu kunci offline:** pause, mengganti resolver, memutuskan dispute menggantikan resolver, dan slash. Kapan admin boleh memutuskan tertulis di "Kapan admin boleh memutuskan" di bagian 8. Resolver yang diam 24 jam saja belum cukup. Simpan sekurangnya satu kunci offline di tempat yang bisa Anda jangkau dalam satu hari.
 
 Kalau kunci B belum ada, **tunggu, dan tunda cutover**. `prepare.sh` juga menolak bagian ini. Menaikkan batas dengan satu kunci offline saja berarti kehilangan kunci itu akan mengunci peran admin selamanya.
 
@@ -412,7 +412,7 @@ Pengelola menjalankan `verify.sh … final` itu dari clone `~/lolipay-release` (
      - **Kalau belum ada lembar acuan,** karena deploy ini belum sampai langkah 3 di "Setelah itu baru cutover" (bagian 7), kerjakan langkahnya di komputer tempat Anda menulis `config.env` di bagian 3, dengan file itu, atau di komputer kedua dengan salinan yang dicocokkan di bagian 6. Cocokkan `ADMIN` dengan dompet `admin` dari bagian 1 kalau dompet itu masih Anda pegang. Kalau perangkat admin yang dicuri, file itu saja sudah cukup. Kalau tidak ada lagi komputer yang menyimpan file itu, tidak ada langkah `prepare.sh` yang bisa dijalankan: deploy ulang. Belum ada uang pengguna di kontrak baru sebelum cutover.
      - **Kalau lembar yang disimpan bersama kunci yang tidak dicuri tidak ada lagi,** jangan pakai lembar yang disimpan bersama kunci yang dicuri. Cocokkan `ADMIN` dengan dompet `admin` dari bagian 1, kalau masih Anda pegang. Kedua salt dan `ATTESTOR` boleh diambil dari salinan `config.env` mana pun dan dicoba. Salt yang salah biasanya membuat langkah `prepare.sh` menolak dengan `cannot read the settings of …`, dan `verify.sh` dengan `cannot read the code of …`. `ATTESTOR` yang salah membuat `restore-settings` menolak dengan `the network would reject …`, `set-resolver` menolak dengan `the escrow contract says another fiat_attestor`, `verify.sh` berhenti dengan `cannot read account ATTESTOR`, atau langkah menolak dengan `two roles share one key` kalau sama dengan baris lain. Di keadaan ini, untuk `says another fiat_attestor`: kontrak tidak diubah, karena attestor kontrak tidak bisa diganti; baris di salinan ini yang salah. Kalau `ADMIN` sudah cocok dengan dompet `admin`, dan `verify.sh` mencetak kedua baris `ok … runs the tagged build …` dan baris `staking.escrow_contract` yang `ok`, ambil `ATTESTOR` dari alamat sesudah `got` di baris `FAIL escrow.fiat_attestor`, lalu jalankan langkahnya lagi. Kalau `verify.sh` berhenti dengan `cannot read account ATTESTOR`, baris `FAIL escrow.fiat_attestor` tidak tercetak: coba salinan lain. Kalau tidak ada salinan yang berhasil, langkah kontrak menunggu pertemuan langsung dengan pengelola server, yang membacakan kedua salt dari acuannya dan alamat attestornya sendiri. Sesudah kunci A atau B dicuri, hasil `set-resolver`, `restore-settings` dan `admin-call` tanpa lembar ini belum pasti, juga kalau `ATTESTOR` diambil dari baris `FAIL`, karena pencuri bisa men-deploy kontrak lain dari `ADMIN` dengan salt yang ia tulis di salinan yang ia ubah. Tetap tanda tangani kalau butir di bawah mengizinkannya, anggap hasilnya belum pasti, dan ceritakan saat bertemu langsung dengan pengelola server.
      - **Kalau lembar dan dompet `admin` sama-sama tidak ada,** tetap tanda tangani `repair-admin` atau `remove-device` setiap kali README ini menyuruhnya, misalnya baris Anda di tabel, langkah 5 "Ada perubahan yang bukan dari Anda", "Sebelum batas akun admin dinaikkan", atau penolakan yang menyebut `repair-admin`. Sebelumnya nomor 1, nomor 3, dan baris `ADMIN_BACKUP` atau `ADMIN_BACKUP_2` untuk kunci yang menandatangani harus cocok, dan pemeriksaan biasa di terminal dan di Varial tetap dikerjakan, misalnya baris `keeps:` dan `removes:`. Keduanya hanya mengubah daftar kunci akun yang disebut `ADMIN`, jadi `ADMIN` yang salah hanya menghasilkan transaksi yang tidak berguna. Anggap hasilnya belum pasti. Penolakannya bukan putusan: jangan deploy ulang karenanya. Jangan tanda tangani langkah lain yang disiapkan dengan `config.env` ini, kecuali `admin-call` seperti butir berikut, dan anggap hasilnya juga belum pasti. Untuk langkah lain, berhenti dan kirim keluarannya.
-     - **`set-resolver`, `restore-settings` dan `admin-call`:** jangan menunggu pengelola server atau pendiri. Untuk `admin-call`, ini hanya berlaku untuk `set_paused`, `resolve` dan `slash` seperti tertulis di README ini. Syarat di langkahnya sendiri tetap berlaku, misalnya `resolver_deadline`, pertanyaan kepada resolver, dan "Kapan admin boleh memutuskan" (lihat STATUS). Ketiga syarat di bawah perlu, tetapi tidak cukup. Tanda tangani hanya kalau semuanya benar:
+     - **`set-resolver`, `restore-settings` dan `admin-call`:** jangan menunggu pengelola server atau pendiri. Untuk `admin-call`, ini hanya berlaku untuk `set_paused`, `resolve` dan `slash` seperti tertulis di README ini. Syarat di langkahnya sendiri tetap berlaku, misalnya `resolver_deadline`, pertanyaan kepada resolver, dan "Kapan admin boleh memutuskan". Ketiga syarat di bawah perlu, tetapi tidak cukup. Tanda tangani hanya kalau semuanya benar:
        1. `./verify.sh out/config.env final`, atau `no-device`, yang dijalankan tepat sebelumnya di komputer yang sama dengan file yang sama, mencetak `ok   lolipay_escrow … runs the tagged build …`, `ok   lolipay_staking … runs the tagged build …`, dan baris `staking.escrow_contract` yang `ok`.
        2. Id kontrak di Varial sama, karakter demi karakter, dengan id di baris `ok` itu untuk kontrak yang sama.
        3. Untuk `set-resolver` dan `restore-settings`: `resolver` di Varial sama dengan alamat yang tampil di dompet resolver itu sendiri (untuk `set-resolver`, dompet resolver baru), dan `admin` di Varial sama dengan `ADMIN` di lembar acuan, atau dengan dompet `admin` kalau masih Anda pegang. Kalau dompet resolver tidak ada lagi, kerjakan dulu langkah 1 dan 2 di "Kunci resolver hilang atau dicuri".
@@ -653,7 +653,7 @@ Ditandatangani A atau B, yaitu kunci offline yang sudah terpasang di akun admin.
 
 **[BELUM]** Trade yang belum selesai, dan putusan yang menguatkan hasil trade.
 
-Baca dulu "Kapan admin boleh memutuskan" di bawah. Kalau bagian itu belum ada di README ini, jangan putuskan sebagai admin: berhenti dan kirim. Perintah baca ini tidak mengirim apa pun dan tidak perlu kunci. Id escrow dan staking tercetak di awal hasil `./verify.sh out/config.env final`. Jalankan dari folder baru yang kosong, karena `stellar` diam-diam membaca file `.env` di folder tempat ia dijalankan atau di folder mana pun di atasnya:
+Baca dulu "Kapan admin boleh memutuskan" di bawah. Perintah baca ini tidak mengirim apa pun dan tidak perlu kunci. Id escrow dan staking tercetak di awal hasil `./verify.sh out/config.env final`. Jalankan dari folder baru yang kosong, karena `stellar` diam-diam membaca file `.env` di folder tempat ia dijalankan atau di folder mana pun di atasnya:
 
 ```
 cd "$(mktemp -d)"
@@ -722,7 +722,75 @@ Pada `resolve`, `#13` berarti tidak ada dispute yang terbuka, biasanya karena su
 
 Pada `slash`, `#12` berarti tidak pernah ada dispute yang dibuka sesudah trade ini selesai, atau trade id-nya salah. `#17` berarti `--lp` adalah pihak lain di trade itu, yang justru harus dibayar, atau trade itu belum selesai. `#13` berarti alamat itu bukan pihak trade ini. `#18` berarti `slash_deadline` sudah lewat.
 
-**Paling sedikit tiga akun bisa mengirim slash yang masuk:** resolver, dan A atau B sebagai sumber `admin-call`. Perangkat admin 1/1/2 dan akun admin sebagai sumber di Lab juga bisa. Tanyakan kepada resolver di thread dispute apakah ia sedang mengirim slash untuk trade ini. Jawaban tentang slash hanya berlaku kalau menjawab pertanyaan yang dikirim saat putusan sedang disiapkan, atau sesudahnya. Kalau admin sedang menyiapkan putusan, tanyakan soal slash saat itu juga, supaya batas 15 menit di bawah berjalan selama putusan ditandatangani. Kalau putusan resolver sudah ada di chain, tanyakan begitu Anda melihatnya. Baca `slashed` sesudah jawabannya datang, bukan sebelumnya. Kalau resolver belum menjawab dalam 15 menit, atau sisa waktu kurang dari 1 jam ke `slash_deadline` atau ke batas uang (*money limit* di "Kapan admin boleh memutuskan": settlement + 96 jam, atau `unbond_available_at` di `get_stake` kalau lebih awal dan `unbonding` lebih dari 0), mana yang lebih dulu, baca `slashed` dan tetap kirim P. Bertanya hanya perlindungan tambahan. Yang menjaga adalah selalu mengirim P penuh.
+**Paling sedikit tiga akun bisa mengirim slash yang masuk:** resolver, dan A atau B sebagai sumber `admin-call`. Perangkat admin 1/1/2 dan akun admin sebagai sumber di Lab juga bisa. Tanyakan kepada resolver di thread dispute apakah ia sedang mengirim slash untuk trade ini. Jawaban tentang slash hanya berlaku kalau menjawab pertanyaan yang dikirim saat putusan sedang disiapkan, atau sesudahnya. Kalau admin sedang menyiapkan putusan, tanyakan soal slash saat itu juga, supaya batas 15 menit di bawah berjalan selama putusan ditandatangani. Kalau putusan resolver sudah ada di chain, tanyakan begitu Anda melihatnya. Baca `slashed` sesudah jawabannya datang, bukan sebelumnya. Kalau resolver belum menjawab dalam 15 menit, atau sisa waktu kurang dari 1 jam ke `slash_deadline` atau ke batas uang (*money limit*, lihat "Kapan admin boleh memutuskan"), mana yang lebih dulu, baca `slashed` dan tetap kirim P. Bertanya hanya perlindungan tambahan. Yang menjaga adalah selalu mengirim P penuh.
+
+### Kapan admin boleh memutuskan
+
+Bagian ini berlaku untuk setiap putusan admin, di trade yang sudah selesai dan yang belum. Kontrak baru menerima putusan admin sesudah `resolver_deadline` lewat, yaitu 24 jam sesudah dispute dibuka. Kontrak tidak memeriksa aturan di bawah ini. Putusan yang melanggarnya bisa tetap masuk. Karena itu resolver yang diam 24 jam saja belum cukup. Tanda tangani hanya kalau aturan di bawah ini terpenuhi.
+
+Admin mengganti resolver hanya kalau kunci resolver hilang atau dicuri, tidak pernah untuk mendapat putusan lain. Dispute yang sudah terbuka saat resolver diganti tetap diputuskan menurut aturan di bawah ini, juga oleh resolver baru. Resolver baru tidak menandatangani putusan lain dari yang sudah dikatakan resolver lama di thread sebelum kuncinya dicuri. Kalau kuncinya hanya hilang, semua putusan yang sudah dikatakan resolver lama di thread mengikat.
+
+**Kata yang dipakai di sini.**
+
+- **Provider** adalah penyedia likuiditas, yaitu pihak yang punya stake. Di kontrak ia bisa ada di kolom `provider` atau `recipient`.
+- **Settlement** adalah saat trade selesai. Sesudah itu USDC dipegang `recipient` kalau `released` true, dan `provider` kalau `released` false. Pihak itu tertulis di kolom "Yang di-slash" di tabel di atas.
+- **Putusan melawan** sebuah pihak kalau pihak itu tidak mendapat apa pun dari putusan itu. Biaya yang dibayar ke `lp_wallet` tidak dihitung. Menguatkan hasil trade melawan pihak yang tidak memegang USDC. Membatalkan hasil trade melawan pihak yang memegang USDC. Di trade yang belum selesai, putusan 1 melawan `usdc_recipient` dan putusan 0 melawan `usdc_provider`.
+- **Didengar** berarti salah satu dari tiga hal ini. Hitung lagi untuk setiap dispute baru.
+  1. Pihak itu menulis alasan bersama dispute-nya. Dispute tanpa teks tidak dihitung. Tombol "Open dispute" di aplikasi provider tidak mengirim teks.
+  2. Pihak itu menjawab pertanyaan kita. Jawaban yang bilang bukti akan menyusul baru dihitung saat buktinya datang, atau saat waktu jawabnya berakhir.
+  3. Waktu jawab di pertanyaan kita sudah lewat.
+- **Tidak menjawab bukan bukti.** Putuskan menurut siapa yang berhak, bukan menurut siapa yang membuka dispute.
+
+**Batas uang** (*money limit*). Batas ini hanya ada di trade yang sudah selesai, kalau USDC-nya dipegang provider. Dengan `dispute_window` 24 jam yang dipasang `prepare.sh`, batasnya settlement + 96 jam. Sesudah itu tidak ada slash yang bisa membayar.
+
+- Kontrak menghitungnya sebagai `post_settle_deadline` ditambah 72 jam. Baca `post_settle_deadline` dengan `get_trade` dari perintah baca di "Memutuskan dispute menggantikan resolver". Lalu jalankan `date -u -d @$((<post_settle_deadline> + 259200))` di Linux atau `date -u -r $((<post_settle_deadline> + 259200))` di Mac.
+- Baca juga `get_stake --lp` untuk alamat di kolom "Yang di-slash", sekali, saat dispute terlihat. Kalau `staked` lebih kecil dari jumlah trade dan `unbonding` lebih dari 0, batasnya adalah `unbond_available_at`, kalau itu lebih awal. Batas ini hanya untuk bagian `unbonding`. Sesudah tanggal itu provider bisa menarik bagian itu, tetapi `staked` tetap bisa di-slash sampai settlement + 96 jam. Permintaan unstake baru tidak membuat batas ini lebih awal, karena dananya baru bisa ditarik lebih dari 96 jam sesudah permintaannya. Slash di trade lain mengurangi `staked` lebih dulu, jadi batasnya bisa jadi lebih awal dari yang Anda hitung. Di testnet itu diterima.
+- Resolver menuliskan batas uang di thread dispute. Kalau resolver tidak menjawab, baca sendiri.
+- Putusan melawan provider yang memegang USDC memulai jam. Slash harus masuk paling lambat 24 jam sesudah putusan (`slash_deadline` di `dispute_view`), juga kalau batas uang lebih lambat.
+
+**Waktu jawab.** Pendiri mengirim pertanyaan kepada kedua pihak, juga kepada pihak yang sudah menulis. Waktu jawabnya 24 jam sejak pertanyaan dikirim, bukan sejak dibaca. Kalau pesannya tidak sampai, pakai kontak lain dan mulai lagi.
+
+- Satu-satunya pengecualian adalah untuk putusan melawan provider yang memegang USDC. Waktu jawab provider berakhir 12 jam sebelum batas uang, kalau itu lebih cepat. Waktu jawab itu tidak pernah kurang dari 12 jam sejak pertanyaan dikirim.
+- Pihak yang lain selalu mendapat 24 jam penuh sebelum putusan yang menguatkan hasil trade.
+
+**Waktu tanda tangan admin.** Ada dua, satu untuk setiap arah putusan. Keduanya ditulis di thread bersama pertanyaan. Jawaban siapa pun tidak menggesernya.
+
+- Untuk putusan melawan provider yang memegang USDC, selama slash masih bisa membayar: 12 jam sesudah waktu jawab provider berakhir, tetapi tidak pernah lebih lambat dari 4 jam sebelum batas uang.
+- Untuk putusan lain: 12 jam sesudah waktu jawab pihak yang dikalahkan berakhir.
+- Slash masih bisa membayar selama settlement + 96 jam belum lewat dan `get_stake` untuk alamat di kolom "Yang di-slash" masih menunjukkan `staked` atau `unbonding` lebih dari 0. Itu tetap benar sesudah `unbond_available_at` lewat. Kalau `unbond_available_at` sudah lewat, hitung lagi waktu tanda tangan dengan batas uang settlement + 96 jam, dan ganti waktunya di thread. Waktu jawab yang sudah dikirim tetap. Kalau slash memang tidak bisa membayar lagi, pakai waktu untuk putusan lain, dan ganti waktunya di thread.
+- Berapa lama dua kali tanda tangan di Varial atau Lab belum pernah diukur. Jadi 4 jam itu belum terbukti cukup.
+
+**Admin boleh menandatangani** kalau ketiga hal ini benar:
+
+1. Waktu tanda tangan admin untuk putusan itu sudah lewat.
+2. Pihak yang dikalahkan putusan itu sudah didengar.
+3. Sudah 24 jam sejak dispute dibuka, yaitu `resolver_deadline` di `get_trade` sudah lewat.
+
+Di trade withdrawal (`flow` 1 di `get_trade`) yang belum selesai, kalau pengguna tidak menjawab, putusan 0 baru boleh ditandatangani 24 jam sesudah `resolver_deadline`. Saat itu sudah lewat paling sedikit 48 jam sejak pembayaran ditandai terkirim. Aturan ini tetap berlaku kalau resolver bilang tidak bisa memutuskan.
+
+Kalau resolver bilang tidak bisa memutuskan, admin tidak perlu menunggu waktu tanda tangan. Kalau resolver sudah bilang putusan apa yang akan ia ambil, admin tidak menandatangani putusan lain. Putusan yang sudah ada di chain mengakhiri putusan admin. Slash sesudahnya tetap dikerjakan seperti di atas.
+
+**Pada 24 jam sesudah dispute**, kerjakan ketiga hal ini sekaligus, kalau belum:
+
+1. Tanyakan kepada resolver di thread: "Bisakah Anda memutuskan dispute ini, dan kapan waktu jawabnya berakhir?" Pertanyaan tentang slash baru dikirim saat putusan disiapkan, seperti di atas.
+2. Ambil kunci offline.
+3. Baca thread. Kalau belum ada yang ditanya, minta pendiri menanyai kedua pihak sekarang.
+
+- Baca thread sejak hari pertama, dan pegang kunci offline saat waktu jawab berakhir. Kalau batas uang kurang dari 48 jam sesudah pertanyaan, ambil kuncinya segera.
+- Kalau batas dari `unbond_available_at` datang sebelum 24 jam sesudah dispute, hanya resolver yang bisa memutuskan sebelum batas itu. Jangan ganti resolver karena itu. Kalau resolver diam, admin tetap menunggu sampai ketiga hal di "Admin boleh menandatangani" benar, termasuk pihak yang dikalahkan sudah didengar, dan memutuskan menurut siapa yang berhak. Kalau putusannya melawan provider yang memegang USDC, kirim slash P dari stake yang tersisa langsung sesudah putusan, sebelum `slash_deadline` di `dispute_view`. Bagian `unbonding` yang sudah ditarik provider tidak bisa diambil lagi. Pengguna menanggung kerugian itu, bukan platform. Kerugian ini diterima hanya di testnet.
+
+Contoh, dalam jam sesudah settlement, dengan batas uang di jam 96:
+
+| Kasus | Waktu jawab berakhir | Admin boleh menandatangani mulai | Sisa untuk slash |
+|---|---|---|---|
+| Ditanya di jam 48 | 72 | 84 | 12 jam |
+| Ditanya di jam 70, dijawab atau tidak | 84 | 92 | 4 jam |
+| Ditanya di jam 83, provider menjawab di jam 84 | 95 | 92 | 4 jam |
+| Ditanya di jam 83, tidak dijawab | 95 | 95, langsung | 1 jam |
+| Ditanya di jam 86, tidak dijawab | 98 | 110. Ganti waktunya di thread begitu slash tidak bisa membayar lagi | Tidak ada. Slash tidak bisa membayar lagi |
+| Untuk menguatkan hasil trade, ditanya di jam 70 | 94, waktu jawab pengguna | 106 | Tidak ada slash |
+
+**Catatan di thread.** Ada satu thread e-mail untuk setiap order, antara pendiri, resolver, dan admin, dengan nomor kasus sebagai subjek. Isinya: siapa yang ditanya, lewat apa, dan jam berapa (UTC), waktu jawab, batas uang, kedua waktu tanda tangan, jawaban-jawabannya, dan hash putusan.
 
 ### Memindahkan peran admin
 
