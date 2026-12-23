@@ -588,6 +588,10 @@ case "$step" in
     admin_options "$1" --master-weight 0
     ;;
   admin-call)
+    case "$2 $3" in
+      "escrow set_paused" | "staking set_paused" | "escrow resolve" | "staking slash") ;;
+      *) die "admin-call only builds set_paused, resolve on escrow, or slash on staking. Change settings with set-resolver or restore-settings" ;;
+    esac
     require_offline_key "$1"
     require_reach 1
     id=$(contract_of "$2")
@@ -641,4 +645,4 @@ esac
 echo "step:  $step"
 echo "file:  $out/$step.xdr"
 echo "valid: 1 hour"
-echo "hash:  $(stellar tx hash "${net[@]}" <"$out/$step.xdr")"
+h=$(stellar tx hash "${net[@]}" <"$out/$step.xdr"); [[ "$h" =~ ^[0-9a-f]{64}$ ]] || die "cannot compute the hash of $step"; echo "hash:  $h"
