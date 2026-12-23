@@ -7,7 +7,7 @@ import { signingCutoffSecs } from '../config/contract-limits';
 import { refundOpensAt } from '../order/dispute.util';
 import { formatDeadline } from './interactive-page';
 
-export const EARLY_CLAIMER_SENTENCES = 'If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.';
+export const EARLY_CLAIMER_SENTENCES = 'If you have not sent any rupiah yet, this deposit closes without moving anything of yours as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there.';
 
 export interface Sep24Order {
   status: OrderStatus;

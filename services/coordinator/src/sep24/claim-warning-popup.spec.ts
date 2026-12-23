@@ -13,8 +13,8 @@ const cfg = {
 } as any;
 
 const EARLY_CLAIMER =
-  '<p>If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.</p>';
-const AFTER_DEADLINE_SEND_NOTHING =
+  '<p>If you have not sent any rupiah yet, this deposit closes without moving anything of yours as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there. If you have sent it, do not send it again.</p>';
+const AFTER_DEADLINE_SENTENCE =
   '<p>The time to send the rupiah has passed, so do not start a transfer now. If you have not sent any, this deposit closes without moving anything of yours. If you have, do not send it again.</p>';
 const BUTTON_WARNING =
   '<p>Tell us, and we will ask the provider to check their account. This does not move any USDC and it does not finish your deposit. <strong>Once you press the button below, neither this window nor app.lolipay.app shows the account to pay again, and that cannot be undone.</strong></p>';
@@ -63,7 +63,13 @@ describe('the popup warns a depositor, before and after they claim, what the cla
   it('(a) tells an early claimer to send nothing, before the pay deadline, and does not carry the after-deadline sentence', async () => {
     const html = await render(new Date());
     expect(html).toContain(EARLY_CLAIMER);
-    expect(html).not.toContain(AFTER_DEADLINE_SEND_NOTHING);
+    expect(html).not.toContain(AFTER_DEADLINE_SENTENCE);
+  });
+
+  it('(a2) tells a depositor who has already sent the money, before the pay deadline, not to send it again', async () => {
+    const html = await render(new Date());
+    expect(html).toContain(' If you have sent it, do not send it again.</p>');
+    expect(html).toContain('as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there. If you have sent it, do not send it again.</p>');
   });
 
   it('(b) shows the after-deadline do-not-start-a-transfer sentence without the app clause between the pay deadline and the refund instant, where the app no longer offers the control, and keeps the rest of the screen', async () => {
@@ -71,7 +77,7 @@ describe('the popup warns a depositor, before and after they claim, what the cla
     expect(html).toContain('We have asked the provider to check their account');
     expect(html).toContain('The provider has to see the money in their own account before the USDC can be released.');
     expect(html).toContain('<strong>Keep your transfer receipt.</strong>');
-    expect(html).toContain(AFTER_DEADLINE_SEND_NOTHING);
+    expect(html).toContain(AFTER_DEADLINE_SENTENCE);
     expect(html).not.toContain(EARLY_CLAIMER);
     expect(html).not.toMatch(/do not mark it as paid/i);
   });
@@ -81,7 +87,7 @@ describe('the popup warns a depositor, before and after they claim, what the cla
     try {
       const html = await render(new Date(), { payDeadlineOffset: 0, confirmDeadlineOffset: 3600 });
       expect(html).toContain('We have asked the provider to check their account');
-      expect(html).toContain(AFTER_DEADLINE_SEND_NOTHING);
+      expect(html).toContain(AFTER_DEADLINE_SENTENCE);
       expect(html).not.toContain(EARLY_CLAIMER);
     } finally {
       spy.mockRestore();
@@ -92,7 +98,8 @@ describe('the popup warns a depositor, before and after they claim, what the cla
     const html = await render(new Date(), { payDeadlineOffset: -7200, confirmDeadlineOffset: -3600 });
     expect(html).toContain('The time to confirm this deposit has passed');
     expect(html).not.toContain('do not mark it as paid there');
-    expect(html).not.toContain(AFTER_DEADLINE_SEND_NOTHING);
+    expect(html).not.toMatch(/do not start a transfer now|send nothing now/i);
+    expect(html).not.toContain(AFTER_DEADLINE_SENTENCE);
   });
 
   it('(d) never carries the earlier wording that named a button the screen does not have', async () => {

@@ -51,7 +51,7 @@ function orderRow(status: string, flow: string, over: Record<string, unknown> = 
 }
 
 const EARLY_CLAIMER_LIMB =
-  'If you reported the transfer before sending any money, send nothing now, and if you open this deposit at app.lolipay.app, do not mark it as paid there. This deposit then closes without moving anything of yours.';
+  'If you have not sent any rupiah yet, this deposit closes without moving anything of yours as long as you send none now and, if you open it at app.lolipay.app, do not mark it as paid there.';
 
 let lastPrisma: any;
 
