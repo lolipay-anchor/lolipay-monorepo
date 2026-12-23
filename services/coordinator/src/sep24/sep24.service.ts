@@ -44,6 +44,8 @@ import {
   TransactionQueryDto,
 } from './sep24-query.dto';
 
+const SIGN_IN_REQUIREMENT_SENTENCE = 'Signing in needs a wallet the app can connect to, such as Varial (formerly called Freighter), and a key that can send funds from this account on its own.';
+
 const DEPOSIT_ORDER_RECEIPT_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, keep your receipt and sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a> to see the order.</p>';
 
 const DEPOSIT_ORDER_RECEIPT_REFUSED_PARAGRAPH = '<p>You already have an order for this deposit. Do not send rupiah for it now. If you already sent it, do not send it again, keep your receipt and write to support@lolipay.app.</p>';
@@ -556,7 +558,7 @@ export class Sep24Service {
         [
           `<p>You told us at <strong>${timeTag(claimedSecs)}</strong> that you sent <strong>${escapeHtml(formatFiat(o.fiatAmount))}</strong> ${escapeHtml(o.fiatCurrency)}. That is recorded on this deposit.</p>`,
           ...middle,
-          '<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. That changes nothing about the deposit itself. To check on it later, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence.</p>',
+          `<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. That changes nothing about the deposit itself. To check on it later, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there. ${SIGN_IN_REQUIREMENT_SENTENCE}</p>`,
         ].join(''),
         30,
       );
@@ -580,7 +582,7 @@ export class Sep24Service {
         [
           ...opening,
           this.settlementLine('refunded', o.settlementTxHash),
-          '<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. That needs a wallet that can sign on Stellar — Freighter, or one that connects over WalletConnect.</p>',
+          `<p>If you sent the rupiah, sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>: the order appears there with its evidence, and it shows whether a dispute can still be opened and until when. ${SIGN_IN_REQUIREMENT_SENTENCE}</p>`,
           claimed
             ? '<p>Do not send any more money for this deposit. Start a new one from your wallet when you are ready.</p>'
             : '<p>Start a new deposit from your wallet when you are ready.</p>',
@@ -837,6 +839,7 @@ export class Sep24Service {
         form,
         '<p class="hint">Send the money first. Pressing this before you have sent it will not make the deposit arrive any sooner.</p>',
         '<p>Keep this window open: it updates itself until the deposit completes or closes. If it is closed, your wallet may stop following this deposit. The deposit itself carries on either way.</p>',
+        `<p>Copy or write down the payment details above before you close this window: you may not be able to open this screen again. If you can sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>, the account is shown there too while this deposit is waiting for your transfer. ${SIGN_IN_REQUIREMENT_SENTENCE}</p>`,
       ].join('');
     }
     return [
