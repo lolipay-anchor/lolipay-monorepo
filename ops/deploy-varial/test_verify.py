@@ -1,6 +1,8 @@
+import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -37,13 +39,13 @@ class LoadConfig(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def run_with(self, lines):
+    def run_with(self, lines, locale=None):
         config = os.path.join(self.tmp, "config.env")
-        with open(config, "w") as f:
+        with open(config, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
         return subprocess.run(
             [self.script, config, *self.args],
-            env={"HOME": self.home},
+            env={"HOME": self.home, **({"LC_ALL": locale} if locale else {})},
             capture_output=True,
             text=True,
             timeout=30,
@@ -72,6 +74,14 @@ class LoadConfig(unittest.TestCase):
     def test_a_fixed_value_named_twice_is_refused(self):
         self.assert_refused_twice(CLEAN + ["PLATFORM_FEE_BPS=30", "PLATFORM_FEE_BPS=30"], "PLATFORM_FEE_BPS", 10)
 
+    def test_an_empty_line_then_a_value_is_refused(self):
+        self.assert_refused_twice(["ADMIN="] + CLEAN, "ADMIN", 2)
+
+    @unittest.skipUnless("en_US.utf8" in subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout, "needs the en_US.UTF-8 locale")
+    def test_a_letter_outside_ascii_is_refused_in_a_utf8_locale(self):
+        r = self.run_with(CLEAN[:1] + ["ADMIN_BACKUP=G\u00c9"] + CLEAN[2:], locale="en_US.UTF-8")
+        self.assertIn("REFUSED: config line 2 is not an allowed NAME=value", r.stderr)
+
 
 class PrepareLoadConfig(LoadConfig):
     script_name = "prepare.sh"
@@ -87,6 +97,38 @@ class PrepareLoadConfig(LoadConfig):
         self.assertEqual(r.returncode, 1)
         self.assertNotIn(self.stop, r.stderr)
         self.assertIn(f"REFUSED: config line {number} names {name} a second time", r.stderr)
+
+
+class WhoSignedReadKeys(unittest.TestCase):
+    def setUp(self):
+        sys.dont_write_bytecode = True
+        spec = importlib.util.spec_from_file_location("who_signed", os.path.join(HERE, "who-signed.py"))
+        self.who = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.who)
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def refusal(self, lines):
+        config = os.path.join(self.tmp, "config.env")
+        with open(config, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        with self.assertRaises(SystemExit) as stopped:
+            self.who.read_keys(config)
+        return str(stopped.exception.code)
+
+    def test_a_clean_config_reaches_the_address_check(self):
+        self.assertEqual(self.refusal(CLEAN), "REFUSED: ADMIN in the config is not a public address")
+
+    def test_a_key_named_twice_is_refused(self):
+        self.assertEqual(self.refusal(CLEAN + ["ADMIN=GOTHERADMIN"]), "REFUSED: config line 9 names ADMIN a second time")
+
+    def test_an_empty_line_then_a_value_is_refused(self):
+        self.assertEqual(self.refusal(["ADMIN="] + CLEAN), "REFUSED: config line 2 names ADMIN a second time")
+
+    def test_a_value_then_an_empty_line_is_refused(self):
+        self.assertEqual(self.refusal(CLEAN[:2] + ["ADMIN="] + CLEAN[2:]), "REFUSED: config line 3 names ADMIN a second time")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 #!/bin/bash -p
 set -euo pipefail
 PATH=/usr/bin:/bin
+export LC_ALL=C
 die() { echo "REFUSED: $*" >&2; exit 1; }
 [[ "${HOME:-}" == /* ]] || die "HOME is not set to an absolute path"
 bin=$HOME/.cargo/bin

@@ -23,9 +23,16 @@ def fetch(url):
 
 def read_keys(path):
     try:
-        lines = dict(line.split("=", 1) for line in pathlib.Path(path).read_text().splitlines() if "=" in line)
+        text = pathlib.Path(path).read_text()
     except OSError:
         stop("cannot read the config file")
+    lines = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if "=" in line:
+            name, value = line.split("=", 1)
+            if name in lines:
+                stop(f"config line {number} names {name} a second time")
+            lines[name] = value
     keys = {}
     for role in ROLES:
         if role == "ADMIN_BACKUP_2" and not lines.get(role):
