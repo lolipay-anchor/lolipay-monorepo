@@ -1,9 +1,15 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 set -euo pipefail
+PATH=/usr/bin:/bin
+die() { echo "REFUSED: $*" >&2; exit 1; }
+[[ "${HOME:-}" == /* ]] || die "HOME is not set to an absolute path"
+bin=$HOME/.cargo/bin
+[[ -x "$bin/stellar" ]] || die "there is no stellar at $bin/stellar"
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
-net=(--network testnet)
-names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT'
+root=$(cd "$here/../.." && pwd -P)
+net=(--rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015")
+names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT RELEASE_TAG'
 fixed='PLATFORM_WALLET=GDCPLKM7CKTQZVKJY4UXBNFLF6N3MT3ENKPTUG4FUGPIUTOQLXZISC6X
 PAYMENT_ASSET=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
 PLATFORM_FEE_BPS=30
@@ -12,13 +18,76 @@ MIN_STAKE=100000000
 COOLDOWN_SECS=432000'
 fixed_token=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA
 
-die() { echo "REFUSED: $*" >&2; exit 1; }
+stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
+curl() { "${clean[@]}" curl -q "$@"; }
+python3() { "${clean[@]}" python3 "$@"; }
+git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 git --work-tree="$root" -c core.fsmonitor= "$@"; }
+shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
+
+no_dotenv() {
+  local dir=$work
+  while :; do
+    [[ ! -e "$dir/.env" && ! -L "$dir/.env" ]] || die "a .env file exists at $dir/.env, and stellar would load it"
+    [[ "$dir" != / ]] || return 0
+    dir=${dir%/*}
+    dir=${dir:-/}
+  done
+}
+
+same_as_commit() {
+  local what=$1 rc=0 listed mode type blob path paths=() blobs=() bytes i
+  shift
+  git -C "$root" diff --cached --quiet --ita-visible-in-index HEAD -- "$@" || rc=$?
+  (( rc != 1 )) || die "$what differ from the commit"
+  (( rc == 0 )) || die "git cannot read the commit, exit code $rc"
+  listed=$(git -C "$root" ls-tree -r HEAD -- "$@") || die "git cannot read the commit, exit code $?"
+  [[ -n "$listed" ]] || die "$what are not in the commit"
+  while read -r mode type blob path; do
+    [[ "$mode" == 100644 || "$mode" == 100755 ]] || die "$path is not a plain file in the commit"
+    blobs+=("$blob")
+    paths+=("$path")
+  done <<<"$listed"
+  bytes=$(printf '%s\n' "${paths[@]}" | git -C "$root" hash-object --no-filters --stdin-paths) || die "$what differ from the commit"
+  mapfile -t bytes <<<"$bytes"
+  for i in "${!blobs[@]}"; do
+    [[ "${bytes[i]}" == "${blobs[i]}" ]] || die "$what differ from the commit, first: ${paths[i]}"
+  done
+}
+require_kit() {
+  local extra
+  extra=$(git -C "$root" ls-files --others --exclude-standard -- ops/deploy-varial) || die "git cannot list the files that are not in the commit"
+  [[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
+  same_as_commit "the files of the kit" ops/deploy-varial
+}
+
+require_release() {
+  local refs type id name tags=()
+  refs=$(git -C "$here" for-each-ref --points-at HEAD --format='%(objecttype) %(objectname) %(refname:strip=2)' refs/tags) || die "git cannot list the tags on HEAD"
+  while read -r type id name; do
+    [[ "$type" != tag ]] || tags+=("$name $id")
+  done <<<"$refs"
+  (( ${#tags[@]} > 0 )) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
+  (( ${#tags[@]} == 1 )) || die "${#tags[@]} annotated tags point at HEAD, so it is not clear which one is the release: ${tags[*]}"
+  read -r tag release_id <<<"${tags[0]}"
+  echo "tag: $tag $release_id"
+  [[ "$tag" == "$RELEASE_TAG" ]] || die "the release tag on HEAD is $tag, but RELEASE_TAG in the config is $RELEASE_TAG"
+  [[ "$(git -C "$here" cat-file tag "$release_id" | git -C "$here" hash-object -t tag --literally --stdin)" == "$release_id" ]] || die "tag $tag does not hash to its id $release_id"
+}
+
+require_tagged() {
+  local message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
+  message=$(git -C "$here" cat-file tag "$release_id") || die "git cannot read tag $tag"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
+    grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
+  done <"$hashes"
+}
 
 load_config() {
   local allowed=" $names " line name number=0
   [[ -f "$1" ]] || die "there is no such config file"
   while read -r line; do allowed+="${line%%=*} "; done <<<"$fixed"
-  [[ -z "${REHEARSAL:-}" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
+  [[ -z "$rehearsal" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
   unset $allowed OUT_DIR WASM_DIR HASHES
   while IFS= read -r line || [[ -n "$line" ]]; do
     number=$((number + 1))
@@ -29,28 +98,38 @@ load_config() {
   done <"$1"
   for name in $names; do
     printf -v "$name" '%s' "${!name:-}"
-    [[ -n "${!name}" || ( "$name" == ADMIN_BACKUP_2 && "$phase" == deploy ) ]] || die "$name is empty"
+    [[ -n "${!name}" || ( "$name" == ADMIN_BACKUP_2 && "$phase" == deploy ) || ( "$name" == RELEASE_TAG && -n "$rehearsal" ) ]] || die "$name is empty"
   done
   while read -r line; do
     name=${line%%=*}
-    [[ -n "${REHEARSAL:-}" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
+    [[ -n "$rehearsal" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
     printf -v "$name" '%s' "${!name:-${line#*=}}"
   done <<<"$fixed"
 }
 
-[[ $# -eq 2 && "$2" =~ ^(deploy|final|no-device)$ ]] || die "usage: verify.sh <config.env> <deploy|final|no-device>"
+[[ -z "${REHEARSAL+set}" ]] || die "REHEARSAL is set in the environment. Unset it. A rehearsal is chosen only with --rehearsal as the first argument"
+rehearsal=
+mode=real
+[[ "${1:-}" != --rehearsal ]] || { rehearsal=1; mode=REHEARSAL; shift; }
+[[ $# -eq 2 && "$2" =~ ^(deploy|final|no-device)$ ]] || die "usage: verify.sh [--rehearsal] <config.env> <deploy|final|no-device>"
 phase=$2
 load_config "$1"
 roles=("$ADMIN" "$ADMIN_BACKUP" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET")
 [[ -z "$ADMIN_BACKUP_2" ]] || roles+=("$ADMIN_BACKUP_2")
 [[ -z "$(printf '%s\n' "${roles[@]}" | sort | uniq -d)" ]] || die "two roles share one key"
-[[ -z "${REHEARSAL:-}" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. This proves nothing about the real deployment." >&2
+echo "mode: $mode"
+[[ -z "$rehearsal" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. This proves nothing about the real deployment." >&2
 hashes=${HASHES:-$here/out/WASM.sha256}
 [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
 tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/home" "$tmp/work"
+work=$(cd "$tmp/work" && pwd -P)
+clean=(env -i -C "$work" HOME="$tmp/home" PATH=/usr/bin:/bin STELLAR_NO_UPDATE_CHECK=1)
+[[ -n "$rehearsal" ]] || { require_kit; require_release; require_tagged; }
 token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
-[[ -n "${REHEARSAL:-}" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
+[[ -n "$rehearsal" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
 escrow=$(stellar contract id wasm --salt "$ESCROW_SALT" --source-account "$ADMIN" "${net[@]}")
 staking=$(stellar contract id wasm --salt "$STAKING_SALT" --source-account "$ADMIN" "${net[@]}")
 for pair in "lolipay_escrow $escrow" "lolipay_staking $staking"; do
@@ -58,7 +137,7 @@ for pair in "lolipay_escrow $escrow" "lolipay_staking $staking"; do
   stellar contract fetch --id "$id" "${net[@]}" --out-file "$tmp/$name.wasm" >/dev/null || die "cannot read the code of $name"
   stellar contract invoke --id "$id" --source-account "$ADMIN" --send=no "${net[@]}" -- get_config >"$tmp/$name.json" || die "cannot read the settings of $name"
   code=$(shasum -a 256 "$tmp/$name.wasm" | cut -d' ' -f1)
-  grep -qxF "$code  $name.wasm" "$hashes" || die "the code of $name on chain is $code, which is not the tagged build"
+  grep -qxF -e "$code  $name.wasm" "$hashes" || die "the code of $name on chain is $code, which is not the tagged build"
   echo "ok   $name $id runs the tagged build $code"
 done
 for who in ADMIN RESOLVER PLATFORM_WALLET ATTESTOR; do
@@ -67,9 +146,9 @@ done
 for who in ADMIN RESOLVER; do
   stellar ledger entry fetch account --account "${!who}" "${net[@]}" --output json >"$tmp/$who.rpc.json" || die "cannot read account $who through RPC"
 done
-python3 -I - "$tmp" "$token" "$escrow" "$ADMIN" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET" "$PLATFORM_FEE_BPS" "$DISPUTE_WINDOW" "$MIN_STAKE" "$COOLDOWN_SECS" "$ADMIN_BACKUP" "$ADMIN_BACKUP_2" "$phase" <<'PY'
+python3 -I - "$tmp" "$token" "$escrow" "$ADMIN" "$RESOLVER" "$ATTESTOR" "$PLATFORM_WALLET" "$PLATFORM_FEE_BPS" "$DISPUTE_WINDOW" "$MIN_STAKE" "$COOLDOWN_SECS" "$ADMIN_BACKUP" "$ADMIN_BACKUP_2" "$phase" "$mode" <<'PY'
 import json, sys
-tmp, token, escrow, admin, resolver, attestor, wallet, fee, window, stake, cooldown, backup, backup_2, phase = sys.argv[1:]
+tmp, token, escrow, admin, resolver, attestor, wallet, fee, window, stake, cooldown, backup, backup_2, phase, mode = sys.argv[1:]
 load = lambda n: json.load(open(f"{tmp}/{n}.json"))
 e, s = load("lolipay_escrow"), load("lolipay_staking")
 def horizon_shape(n):
@@ -111,6 +190,6 @@ for name, got, want in rows:
     ok = got == want
     bad += not ok
     print("ok  " if ok else "FAIL", name, got if ok else f"got {got} want {want}")
-print(f"{len(rows) - bad}/{len(rows)} match")
+print(f"mode {mode}: {len(rows) - bad}/{len(rows)} match")
 sys.exit(1 if bad else 0)
 PY

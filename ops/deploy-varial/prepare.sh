@@ -1,10 +1,16 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 set -euo pipefail
+PATH=/usr/bin:/bin
+die() { echo "REFUSED: $*" >&2; exit 1; }
+[[ "${HOME:-}" == /* ]] || die "HOME is not set to an absolute path"
+bin=$HOME/.cargo/bin
+[[ -x "$bin/stellar" ]] || die "there is no stellar at $bin/stellar"
 unset STELLAR_RPC_URL STELLAR_NETWORK_PASSPHRASE
 here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd -P)
 horizon=https://horizon-testnet.stellar.org
-net=(--network testnet)
-names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT'
+net=(--rpc-url https://soroban-testnet.stellar.org --network-passphrase "Test SDF Network ; September 2015")
+names='ADMIN ADMIN_BACKUP ADMIN_BACKUP_2 RESOLVER ATTESTOR ESCROW_SALT STAKING_SALT RELEASE_TAG'
 fixed='PLATFORM_WALLET=GDCPLKM7CKTQZVKJY4UXBNFLF6N3MT3ENKPTUG4FUGPIUTOQLXZISC6X
 PAYMENT_ASSET=USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5
 PLATFORM_FEE_BPS=30
@@ -29,7 +35,71 @@ steps="steps: admin-signers prove-backup resolver-signers check upload-escrow de
   set-resolver <signer> <escrow|staking> <new resolver>
   restore-settings <signer> <escrow|staking>"
 
-die() { echo "REFUSED: $*" >&2; exit 1; }
+stellar() { no_dotenv; "${clean[@]}" "$bin/stellar" "$@"; }
+curl() { "${clean[@]}" curl -q "$@"; }
+python3() { "${clean[@]}" python3 "$@"; }
+git() { "${clean[@]}" GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 git --work-tree="$root" -c core.fsmonitor= "$@"; }
+shasum() { env -i PATH=/usr/bin:/bin shasum "$@"; }
+
+no_dotenv() {
+  local dir=$work
+  while :; do
+    [[ ! -e "$dir/.env" && ! -L "$dir/.env" ]] || die "a .env file exists at $dir/.env, and stellar would load it"
+    [[ "$dir" != / ]] || return 0
+    dir=${dir%/*}
+    dir=${dir:-/}
+  done
+}
+
+same_as_commit() {
+  local what=$1 rc=0 listed mode type blob path paths=() blobs=() bytes i
+  shift
+  git -C "$root" diff --cached --quiet --ita-visible-in-index HEAD -- "$@" || rc=$?
+  (( rc != 1 )) || die "$what differ from the commit"
+  (( rc == 0 )) || die "git cannot read the commit, exit code $rc"
+  listed=$(git -C "$root" ls-tree -r HEAD -- "$@") || die "git cannot read the commit, exit code $?"
+  [[ -n "$listed" ]] || die "$what are not in the commit"
+  while read -r mode type blob path; do
+    [[ "$mode" == 100644 || "$mode" == 100755 ]] || die "$path is not a plain file in the commit"
+    blobs+=("$blob")
+    paths+=("$path")
+  done <<<"$listed"
+  bytes=$(printf '%s\n' "${paths[@]}" | git -C "$root" hash-object --no-filters --stdin-paths) || die "$what differ from the commit"
+  mapfile -t bytes <<<"$bytes"
+  for i in "${!blobs[@]}"; do
+    [[ "${bytes[i]}" == "${blobs[i]}" ]] || die "$what differ from the commit, first: ${paths[i]}"
+  done
+}
+require_kit() {
+  local extra
+  extra=$(git -C "$root" ls-files --others --exclude-standard -- ops/deploy-varial) || die "git cannot list the files that are not in the commit"
+  [[ -z "$extra" ]] || die "the files of the kit differ from the commit, first: ${extra%%$'\n'*}"
+  same_as_commit "the files of the kit" ops/deploy-varial
+}
+
+require_release() {
+  local refs type id name tags=()
+  refs=$(git -C "$here" for-each-ref --points-at HEAD --format='%(objecttype) %(objectname) %(refname:strip=2)' refs/tags) || die "git cannot list the tags on HEAD"
+  while read -r type id name; do
+    [[ "$type" != tag ]] || tags+=("$name $id")
+  done <<<"$refs"
+  (( ${#tags[@]} > 0 )) || die "HEAD has no annotated tag, so $hashes is not anchored to a release. Check out the release tag and run build.sh again"
+  (( ${#tags[@]} == 1 )) || die "${#tags[@]} annotated tags point at HEAD, so it is not clear which one is the release: ${tags[*]}"
+  read -r tag release_id <<<"${tags[0]}"
+  echo "tag: $tag $release_id"
+  [[ "$tag" == "$RELEASE_TAG" ]] || die "the release tag on HEAD is $tag, but RELEASE_TAG in the config is $RELEASE_TAG"
+  [[ "$(git -C "$here" cat-file tag "$release_id" | git -C "$here" hash-object -t tag --literally --stdin)" == "$release_id" ]] || die "tag $tag does not hash to its id $release_id"
+}
+
+require_tagged() {
+  local message line shape='^[0-9a-f]{64}  lolipay_(escrow|staking)\.wasm$'
+  [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
+  message=$(git -C "$here" cat-file tag "$release_id") || die "git cannot read tag $tag"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" =~ $shape ]] || die "$hashes has a line that is not a build hash: $line"
+    grep -qxF -e "$line" <<<"$message" || die "the message of tag $tag does not contain: $line"
+  done <"$hashes"
+}
 
 refuse_secret() {
   [[ ! "$2" =~ (^|[^A-Z2-7])S[A-Z2-7]{20,} ]] || die "$1 holds a secret key. That key is burned: replace it and never use it again"
@@ -46,7 +116,7 @@ load_config() {
   local allowed=" $names " line name number=0
   [[ -f "$1" ]] || die "there is no such config file"
   while read -r line; do allowed+="${line%%=*} "; done <<<"$fixed"
-  [[ -z "${REHEARSAL:-}" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
+  [[ -z "$rehearsal" ]] || allowed+="OUT_DIR WASM_DIR HASHES "
   unset $allowed OUT_DIR WASM_DIR HASHES
   while IFS= read -r line || [[ -n "$line" ]]; do
     number=$((number + 1))
@@ -57,11 +127,11 @@ load_config() {
   done <"$1"
   for name in $names; do
     printf -v "$name" '%s' "${!name:-}"
-    [[ -n "${!name}" || "$name" == ADMIN_BACKUP_2 ]] || die "$name is empty"
+    [[ -n "${!name}" || "$name" == ADMIN_BACKUP_2 || ( "$name" == RELEASE_TAG && -n "$rehearsal" ) ]] || die "$name is empty"
   done
   while read -r line; do
     name=${line%%=*}
-    [[ -n "${REHEARSAL:-}" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
+    [[ -n "$rehearsal" || "${!name:-${line#*=}}" == "${line#*=}" ]] || die "$name must be ${line#*=}"
     printf -v "$name" '%s' "${!name:-${line#*=}}"
   done <<<"$fixed"
 }
@@ -193,7 +263,7 @@ require_built_hash() {
   local actual
   [[ -s "$hashes" ]] || die "no $hashes; run build.sh on the tagged commit first"
   actual=$(wasm_hash "$1")
-  grep -qxF "$actual  $1.wasm" "$hashes" || die "$1.wasm hashes to $actual, which is not the tagged build"
+  grep -qxF -e "$actual  $1.wasm" "$hashes" || die "$1.wasm hashes to $actual, which is not the tagged build"
 }
 
 require_fresh() {
@@ -354,11 +424,15 @@ admin_call() {
   echo "call:  $id $*"
 }
 
-[[ $# -ge 2 ]] || die "usage: prepare.sh <config.env> <step> [arguments]
+[[ -z "${REHEARSAL+set}" ]] || die "REHEARSAL is set in the environment. Unset it. A rehearsal is chosen only with --rehearsal as the first argument"
+rehearsal=
+mode=real
+[[ "${1:-}" != --rehearsal ]] || { rehearsal=1; mode=REHEARSAL; shift; }
+[[ $# -ge 2 ]] || die "usage: prepare.sh [--rehearsal] <config.env> <step> [arguments]
 $steps"
 for argument in "$@"; do refuse_secret "an argument" "$argument"; done
 load_config "$1"
-config=$1
+config=$(realpath -m -- "$1")
 step=$2
 shift 2
 case "$step" in
@@ -374,16 +448,26 @@ $steps" ;;
 esac
 [[ $# -eq $expected ]] || die "$step got the wrong number of arguments
 $steps"
-[[ -z "${REHEARSAL:-}" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. Never sign this with a real role key." >&2
+echo "mode:  $mode"
+[[ -z "$rehearsal" ]] || echo "REHEARSAL: fixed values and build hashes come from the config. Never sign this with a real role key." >&2
 require_distinct
-out=${OUT_DIR:-$here/out}
-wasm_dir=${WASM_DIR:-$here/out}
-hashes=${HASHES:-$here/out/WASM.sha256}
+out=$(realpath -m -- "${OUT_DIR:-$here/out}")
+wasm_dir=$(realpath -m -- "${WASM_DIR:-$here/out}")
+hashes=$(realpath -m -- "${HASHES:-$here/out/WASM.sha256}")
 admin_state=
 mkdir -p "$out"
-trap '[[ $? -eq 0 ]] || rm -f "$out/$step.xdr"' EXIT
+home=$(mktemp -d)
+home=$(cd "$home" && pwd -P)
+mkdir "$home/home" "$home/work"
+work=$(cd "$home/work" && pwd -P)
+trap 'status=$?; [[ $status -eq 0 ]] || rm -f "$out/$step.xdr"; rm -rf "$home"' EXIT
+clean=(env -i -C "$work" HOME="$home/home" PATH=/usr/bin:/bin STELLAR_NO_UPDATE_CHECK=1)
+[[ -n "$rehearsal" ]] || { require_kit; require_release; }
+case "$step" in
+  check | upload-escrow | upload-staking | deploy-escrow | deploy-staking) [[ -n "$rehearsal" ]] || require_tagged ;;
+esac
 token=$(stellar contract id asset --asset "$PAYMENT_ASSET" "${net[@]}")
-[[ -n "${REHEARSAL:-}" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
+[[ -n "$rehearsal" || "$token" == "$fixed_token" ]] || die "the USDC contract is not $fixed_token"
 escrow=$(contract_id "$ESCROW_SALT")
 staking=$(contract_id "$STAKING_SALT")
 
@@ -482,7 +566,8 @@ case "$step" in
     admin_options "$1" --signer "$2" --signer-weight 0
     ;;
   signed-by)
-    python3 -I "$here/who-signed.py" "$config" "$@" || exit 1
+    no_dotenv
+    "${clean[@]}" WHO_SIGNED_STELLAR="$bin/stellar" python3 -I "$here/who-signed.py" "$config" "$@" || exit 1
     exit 0
     ;;
   repair-admin)
@@ -503,6 +588,10 @@ case "$step" in
     admin_options "$1" --master-weight 0
     ;;
   admin-call)
+    case "$2 $3" in
+      "escrow set_paused" | "staking set_paused" | "escrow resolve" | "staking slash") ;;
+      *) die "admin-call only builds set_paused, resolve on escrow, or slash on staking. Change settings with set-resolver or restore-settings" ;;
+    esac
     require_offline_key "$1"
     require_reach 1
     id=$(contract_of "$2")
@@ -556,4 +645,4 @@ esac
 echo "step:  $step"
 echo "file:  $out/$step.xdr"
 echo "valid: 1 hour"
-echo "hash:  $(stellar tx hash "${net[@]}" <"$out/$step.xdr")"
+h=$(stellar tx hash "${net[@]}" <"$out/$step.xdr") || die "cannot compute the hash of $step"; [[ "$h" =~ ^[0-9a-f]{64}$ ]] || die "cannot compute the hash of $step"; echo "hash:  $h"
