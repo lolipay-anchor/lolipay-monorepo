@@ -78,8 +78,8 @@ const when = (ms: number) =>
 
 const paragraphs = (el: HTMLElement) => Array.from(el.querySelectorAll('p')).map((p) => p.textContent)
 const claimedLine = `You told us at ${when(Date.parse(CLAIMED_AT))} that you sent Rp 1.600.000.`
-const EARLY_BEFORE = 'If you reported the transfer before sending any money, send nothing now and do not press "I\'ve paid". This order then closes without moving anything of yours.'
-const EARLY_AFTER = 'If you reported the transfer before sending any money, send nothing now. This order closes without moving anything of yours.'
+const EARLY_BEFORE = 'If you have not sent any rupiah yet, this order closes without moving anything of yours as long as you send none now and do not press "I\'ve paid".'
+const EARLY_AFTER = 'The time to send the rupiah has passed, so do not start a transfer now. If you have not sent any, this order closes without moving anything of yours.'
 const SHEET_BOX = `You already told us at ${when(Date.parse(CLAIMED_AT))} that you sent Rp 1.600.000. Signing here also records it on the Stellar network. After that, the escrow is no longer returned to the provider when the time for the provider to confirm runs out: it moves only when the provider releases the USDC to you, or when a dispute decides where it goes. Only sign if the money has actually left your account. If the provider does not find it, they can open a dispute.`
 
 async function show(order: Order) {

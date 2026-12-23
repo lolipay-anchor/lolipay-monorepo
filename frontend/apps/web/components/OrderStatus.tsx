@@ -353,8 +353,8 @@ export function OrderStatus({ id, submitFn }: Props) {
                     </p>
                     <p className="mt-2 text-[13px] text-lp-ink-soft">
                       {paymentWindowClosed
-                        ? 'If you reported the transfer before sending any money, send nothing now. This order closes without moving anything of yours.'
-                        : 'If you reported the transfer before sending any money, send nothing now and do not press "I\'ve paid". This order then closes without moving anything of yours.'}
+                        ? 'The time to send the rupiah has passed, so do not start a transfer now. If you have not sent any, this order closes without moving anything of yours.'
+                        : 'If you have not sent any rupiah yet, this order closes without moving anything of yours as long as you send none now and do not press "I\'ve paid".'}
                     </p>
                   </>
                 )}
