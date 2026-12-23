@@ -24,7 +24,7 @@ def fetch(url):
 
 def read_keys(path):
     try:
-        text = pathlib.Path(path).read_text()
+        text = pathlib.Path(path).read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError):
         stop("cannot read the config file")
     lines = {}

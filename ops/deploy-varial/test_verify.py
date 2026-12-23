@@ -165,6 +165,20 @@ class WhoSignedReadKeys(unittest.TestCase):
     def test_a_form_feed_does_not_split_one_line_into_two(self):
         self.assert_not_allowed(CLEAN[:3] + ["RESOLVER=GRESOLVER\x0cATTESTOR=GATTESTOR"] + CLEAN[5:], 4)
 
+    def test_a_carriage_return_does_not_split_one_line_into_two(self):
+        self.assert_not_allowed(CLEAN[:3] + ["RESOLVER=GRESOLVER\rATTESTOR=GATTESTOR"] + CLEAN[5:], 4)
+
+    def test_a_file_with_crlf_line_ends_is_refused(self):
+        self.assert_not_allowed([line + "\r" for line in CLEAN], 1)
+
+    def test_a_file_that_is_not_utf8_is_refused(self):
+        config = os.path.join(self.tmp, "config.env")
+        with open(config, "wb") as f:
+            f.write(b"ADMIN=G\xe9\n")
+        with self.assertRaises(SystemExit) as stopped:
+            self.who.read_keys(config)
+        self.assertEqual(str(stopped.exception.code), "REFUSED: cannot read the config file")
+
 
 if __name__ == "__main__":
     unittest.main()
