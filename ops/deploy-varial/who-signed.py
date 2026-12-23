@@ -5,6 +5,7 @@ HORIZON = "https://horizon-testnet.stellar.org"
 NETWORK = hashlib.sha256(b"Test SDF Network ; September 2015").digest()
 ROLES = ("ADMIN", "ADMIN_BACKUP", "ADMIN_BACKUP_2")
 OPENSSL = "openssl"
+NAME_VALUE = "^[A-Z0-9_]+=[A-Za-z0-9:./_-]*$"
 STELLAR = os.environ.get("WHO_SIGNED_STELLAR", "stellar")
 KNOWN = [bytes.fromhex(text) for text in (
     "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
@@ -24,15 +25,18 @@ def fetch(url):
 def read_keys(path):
     try:
         text = pathlib.Path(path).read_text()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         stop("cannot read the config file")
     lines = {}
-    for number, line in enumerate(text.splitlines(), 1):
-        if "=" in line:
-            name, value = line.split("=", 1)
-            if name in lines:
-                stop(f"config line {number} names {name} a second time")
-            lines[name] = value
+    for number, line in enumerate(text.split("\n"), 1):
+        if not line:
+            continue
+        if not re.fullmatch(NAME_VALUE, line):
+            stop(f"config line {number} is not an allowed NAME=value")
+        name, value = line.split("=", 1)
+        if name in lines:
+            stop(f"config line {number} names {name} a second time")
+        lines[name] = value
     keys = {}
     for role in ROLES:
         if role == "ADMIN_BACKUP_2" and not lines.get(role):

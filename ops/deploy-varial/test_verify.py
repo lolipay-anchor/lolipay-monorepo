@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,9 +78,20 @@ class LoadConfig(unittest.TestCase):
     def test_an_empty_line_then_a_value_is_refused(self):
         self.assert_refused_twice(["ADMIN="] + CLEAN, "ADMIN", 2)
 
-    @unittest.skipUnless("en_US.utf8" in subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout, "needs the en_US.UTF-8 locale")
+    def wide_locale(self):
+        try:
+            names = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+        except FileNotFoundError:
+            self.fail("there is no locale program, so no UTF-8 locale can be found for this test")
+        for name in names:
+            if "utf8" in name.lower().replace("-", ""):
+                probe = subprocess.run(["/bin/bash", "-c", '[[ $1 =~ ^[A-Z]$ ]]', "bash", "\u00c9"], env={"LC_ALL": name})
+                if probe.returncode == 0:
+                    return name
+        self.fail("no UTF-8 locale in locale -a lets bash match \u00c9 with [A-Z], so this test would prove nothing. Install en_US.UTF-8")
+
     def test_a_letter_outside_ascii_is_refused_in_a_utf8_locale(self):
-        r = self.run_with(CLEAN[:1] + ["ADMIN_BACKUP=G\u00c9"] + CLEAN[2:], locale="en_US.UTF-8")
+        r = self.run_with(CLEAN[:1] + ["ADMIN_BACKUP=G\u00c9"] + CLEAN[2:], locale=self.wide_locale())
         self.assertIn("REFUSED: config line 2 is not an allowed NAME=value", r.stderr)
 
 
@@ -112,7 +124,7 @@ class WhoSignedReadKeys(unittest.TestCase):
 
     def refusal(self, lines):
         config = os.path.join(self.tmp, "config.env")
-        with open(config, "w") as f:
+        with open(config, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
         with self.assertRaises(SystemExit) as stopped:
             self.who.read_keys(config)
@@ -129,6 +141,29 @@ class WhoSignedReadKeys(unittest.TestCase):
 
     def test_a_value_then_an_empty_line_is_refused(self):
         self.assertEqual(self.refusal(CLEAN[:2] + ["ADMIN="] + CLEAN[2:]), "REFUSED: config line 3 names ADMIN a second time")
+
+    def test_the_line_check_is_the_one_the_shell_scripts_use(self):
+        shape = re.search(r'\[\[ "\$line" =~ (\S+) && "\$allowed"', open(os.path.join(HERE, "prepare.sh")).read()).group(1)
+        for script in ("verify.sh", "prepare.sh", "who-signed.py"):
+            self.assertIn(shape, open(os.path.join(HERE, script)).read(), script)
+
+    def assert_not_allowed(self, lines, number):
+        self.assertEqual(self.refusal(lines), f"REFUSED: config line {number} is not an allowed NAME=value")
+
+    def test_a_nul_byte_in_a_name_is_refused(self):
+        self.assert_not_allowed(CLEAN[:2] + ["ADMIN_BACKUP_2\0=GBACKUPTWO"] + CLEAN[3:], 3)
+
+    def test_a_space_before_the_equals_sign_is_refused(self):
+        self.assert_not_allowed(CLEAN + ["ADMIN =GOTHERADMIN"], 9)
+
+    def test_a_byte_order_mark_on_the_first_line_is_refused(self):
+        self.assert_not_allowed(["\ufeff" + CLEAN[0]] + CLEAN[1:], 1)
+
+    def test_a_line_without_an_equals_sign_is_refused(self):
+        self.assert_not_allowed(CLEAN + ["ADMIN"], 9)
+
+    def test_a_form_feed_does_not_split_one_line_into_two(self):
+        self.assert_not_allowed(CLEAN[:3] + ["RESOLVER=GRESOLVER\x0cATTESTOR=GATTESTOR"] + CLEAN[5:], 4)
 
 
 if __name__ == "__main__":
