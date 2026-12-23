@@ -62,10 +62,24 @@ describe('the popup warns a depositor, before and after they claim, what the cla
     expect(await render(new Date())).toContain(EARLY_CLAIMER);
   });
 
-  it('(b) tells the same early claimer the same sentence between the pay deadline and the refund instant', async () => {
+  it('(b) leaves the sentence off the screen between the pay deadline and the refund instant, where the app no longer offers the control, and keeps the rest of the screen', async () => {
     const html = await render(new Date(), { payDeadlineOffset: -60, confirmDeadlineOffset: 3600 });
     expect(html).toContain('We have asked the provider to check their account');
-    expect(html).toContain(EARLY_CLAIMER);
+    expect(html).toContain('The provider has to see the money in their own account before the USDC can be released.');
+    expect(html).toContain('<strong>Keep your transfer receipt.</strong>');
+    expect(html).not.toContain(EARLY_CLAIMER);
+    expect(html).not.toMatch(/do not mark it as paid/i);
+  });
+
+  it('(b2) drops the sentence at the very second the pay deadline is reached, as the wire message does', async () => {
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(1_900_000_000_000);
+    try {
+      const html = await render(new Date(), { payDeadlineOffset: 0, confirmDeadlineOffset: 3600 });
+      expect(html).toContain('We have asked the provider to check their account');
+      expect(html).not.toContain(EARLY_CLAIMER);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('(c) leaves the sentence off the screen shown after the confirmation time has passed', async () => {

@@ -60,7 +60,7 @@ const COPY_AND_SIGN_IN =
   '<p>Copy or write down the payment details above before you close this window: you may not be able to open this screen again. If you can sign in with this same wallet at <a href="https://app.lolipay.app" target="_blank" rel="noopener">app.lolipay.app</a>, the account is shown there too while this deposit is waiting for your transfer. Signing in needs a wallet the app can connect to, such as Varial (formerly called Freighter), and a key that can send funds from this account on its own.</p>';
 
 describe('the popup tells the depositor to keep it open, because the reference wallet stops polling once it is closed', () => {
-  it('on the claim_received screen, where it replaces the invitation to close it', async () => {
+  it('on the claim_received screen, where it replaces the invitation to close it, ends with the sign-in requirement sentence and no longer promises evidence', async () => {
     const html = await renderDeposit(new Date());
     expect(html).toContain('That is recorded on this deposit.');
     expect(html).toContain(
@@ -82,10 +82,9 @@ describe('the payment-account warning before the pay deadline', () => {
   it('follows the keep-open paragraph with the copy-down sentence, the sign-in clause and the requirement, as one paragraph', async () => {
     const html = await renderDeposit(null);
     expect(html).toContain(KEEP_OPEN_BEFORE_DEADLINE + COPY_AND_SIGN_IN);
-    expect(html).toMatch(/Varial \(formerly called Freighter\)/);
   });
 
-  it('is on the screen that shows the account and on no other screen of the deposit', async () => {
+  it('is on the screen that shows the account, and not on the deadline-passed, claim_received or more-info screens', async () => {
     const needles = ['Copy or write down', 'If you can sign in with this same wallet at'];
     const before = await renderDeposit(null);
     for (const n of needles) expect(before).toContain(n);
