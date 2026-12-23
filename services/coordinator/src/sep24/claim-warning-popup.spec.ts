@@ -1,5 +1,6 @@
 import { Sep24Service } from './sep24.service';
 import { mintInteractiveToken } from './interactive-token';
+import { EARLY_CLAIMER_SENTENCES } from './sep24-transaction';
 
 const cfg = {
   anchorBaseUrl: 'https://api.lolipay.app',
@@ -97,8 +98,9 @@ describe('the popup warns a depositor, before and after they claim, what the cla
   it('(c) leaves both the early-claimer and the after-deadline sentences off the screen shown after the confirmation time has passed', async () => {
     const html = await render(new Date(), { payDeadlineOffset: -7200, confirmDeadlineOffset: -3600 });
     expect(html).toContain('The time to confirm this deposit has passed');
-    expect(html).not.toContain('do not mark it as paid there');
-    expect(html).not.toMatch(/do not start a transfer now|send nothing now/i);
+    expect(html).not.toContain(EARLY_CLAIMER_SENTENCES);
+    expect(html).not.toMatch(/do not mark it as paid|as long as you send none now/i);
+    expect(html).not.toMatch(/do not start a transfer now/i);
     expect(html).not.toContain(AFTER_DEADLINE_SENTENCE);
   });
 
