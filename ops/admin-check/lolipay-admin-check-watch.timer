@@ -1,0 +1,9 @@
+[Unit]
+Description=Look every six hours whether the lolipay admin account check still runs
+
+[Timer]
+OnCalendar=*-*-* 00/6:10:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

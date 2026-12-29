@@ -1,0 +1,20 @@
+[Unit]
+Description=lolipay warning when the daily admin account check has stopped
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=lolipay-adminchk
+StateDirectory=lolipay-admin-check
+WorkingDirectory=/var/lib/lolipay-admin-check
+EnvironmentFile=/etc/lolipay/admin-check.env
+ExecStart=/usr/local/lib/lolipay-admin-check/repo/ops/admin-check/check.sh watch
+TimeoutStartSec=3600
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/run/docker.sock -/run/user -/home/lolipay/.config -/home/lolipay/.ssh
+CapabilityBoundingSet=
+PrivateTmp=true
+PrivateUsers=true
